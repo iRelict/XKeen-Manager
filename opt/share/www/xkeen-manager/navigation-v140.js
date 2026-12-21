@@ -48,9 +48,9 @@
     const buttons = {};
 
     const sections = [
-        ['vpn', 'VPN-профили'],
-        ['routing', 'Маршрутизация'],
-        ['sources', 'Источники']
+        ['vpn', xkmT("vpn_profiles")],
+        ['routing', xkmT("routing")],
+        ['sources', xkmT("sources")]
     ];
 
     header.after(nav);

@@ -16,8 +16,8 @@ async function switchProfile(name, action = 'connect') {
 
     document.getElementById('status').textContent =
         action === 'disconnect'
-            ? '⏳ Отключение: ' + title
-            : '⏳ Подключение: ' + title;
+            ? xkmT("disconnecting") + title
+            : xkmT("connecting") + title;
 
     let success = false;
 
@@ -33,7 +33,7 @@ async function switchProfile(name, action = 'connect') {
 
         const result = await response.json();
 
-        if (!response.ok) throw new Error(result.message);
+        if (!response.ok) throw new Error(xkmApiMessage(result.message));
 
         success = true;
 
@@ -41,7 +41,7 @@ async function switchProfile(name, action = 'connect') {
 
     } catch (e) {
         await loadProfiles();
-        alert('Ошибка управления XKeen: ' + e.message);
+        alert(xkmT("xkeen_control_error") + e.message);
     } finally {
         switching = false;
     }

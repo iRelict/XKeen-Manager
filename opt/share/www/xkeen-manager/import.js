@@ -16,19 +16,19 @@ function parseImport(text, importing) {
         const network = q.get('type') || 'tcp';
 
         if (!address || !id || !port || port > 65535) {
-            throw new Error('В ссылке отсутствуют обязательные параметры');
+            throw new Error(xkmT("the_link_is_missing_required_parameters"));
         }
 
         if (!['tcp', 'raw'].includes(network)) {
-            throw new Error('Пока поддерживается транспорт TCP/RAW');
+            throw new Error(xkmT("tcp_and_raw_are_the_supported_transports"));
         }
 
         if (!['reality', 'tls'].includes(security)) {
-            throw new Error('Поддерживается VLESS Reality и TLS');
+            throw new Error(xkmT("vless_reality_and_tls_are_supported"));
         }
 
         if (q.get('headerType') && q.get('headerType') !== 'none') {
-            throw new Error('Неподдерживаемый тип заголовка TCP');
+            throw new Error(xkmT("unsupported_tcp_header_type"));
         }
 
         const vpn = {
@@ -49,7 +49,7 @@ function parseImport(text, importing) {
 
         if (security === 'reality') {
             if (!q.get('pbk') || !q.get('sni')) {
-                throw new Error('Отсутствует Reality public key или SNI');
+                throw new Error(xkmT("missing_reality_public_key_or_sni"));
             }
 
             vpn.streamSettings.realitySettings = {
@@ -101,13 +101,13 @@ function parseImport(text, importing) {
     const candidates = outbounds.filter(o => o.protocol === 'vless');
 
     if (candidates.length !== 1) {
-        throw new Error('В JSON должен присутствовать один VLESS outbound');
+        throw new Error(xkmT("the_json_must_contain_a_single_vless_outbound"));
     }
 
     const vpn = candidates[0];
 
     if (vpn.proxySettings || vpn.streamSettings?.sockopt?.dialerProxy) {
-        throw new Error('Цепочки прокси пока не поддерживаются при конвертации');
+        throw new Error(xkmT("proxy_chains_are_not_supported_for_conversion"));
     }
 
     return {

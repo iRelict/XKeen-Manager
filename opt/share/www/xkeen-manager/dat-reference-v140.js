@@ -12,31 +12,31 @@
     };
 
     const legacy = {
-        'geosite_refilter.dat': ['refilter', 'Домены из списков Re:filter'],
-        'geoip_refilter.dat': ['refilter', 'IP-адреса и подсети из списков Re:filter'],
-        'geosite_zkeen.dat': ['zkeen', 'Тематические списки доменов XKeen'],
-        'zkeen.dat': ['zkeen', 'Тематические списки доменов XKeen'],
-        'geoip_zkeenip.dat': ['zkeen-ip', 'Подсети сервисов, хостингов и CDN'],
-        'zkeenip.dat': ['zkeen-ip', 'Подсети сервисов, хостингов и CDN'],
-        'geosite_v2fly.dat': ['v2fly-geosite', 'Доменные категории V2Fly'],
+        'geosite_refilter.dat': ['refilter', xkmT("domains_from_re_filter_lists")],
+        'geoip_refilter.dat': ['refilter', xkmT("ip_addresses_and_subnets_from_re_filter_lists")],
+        'geosite_zkeen.dat': ['zkeen', xkmT("xkeen_domain_lists_by_topic")],
+        'zkeen.dat': ['zkeen', xkmT("xkeen_domain_lists_by_topic")],
+        'geoip_zkeenip.dat': ['zkeen-ip', xkmT("subnets_for_services_hosting_providers_and_cdns")],
+        'zkeenip.dat': ['zkeen-ip', xkmT("subnets_for_services_hosting_providers_and_cdns")],
+        'geosite_v2fly.dat': ['v2fly-geosite', xkmT("v2fly_domain_categories")],
         // XKeen uses the Loyalsoldier build for this legacy filename.
-        'geoip_v2fly.dat': ['loyalsoldier-geoip', 'Географические и специальные категории IP']
+        'geoip_v2fly.dat': ['loyalsoldier-geoip', xkmT("geographic_and_special_ip_categories")]
     };
 
     const descriptions = {
         'v2fly-geosite': {
-            'category-ads': 'Распространённые рекламные домены',
-            'category-ads-all': 'Расширенный список рекламных доменов и поставщиков рекламы',
-            cn: 'Домены сайтов и доменные зоны материкового Китая',
-            'geolocation-cn': 'Домены сайтов материкового Китая',
-            'geolocation-!cn': 'Домены сайтов за пределами материкового Китая',
-            'tld-cn': 'Домены в зонах материкового Китая'
+            'category-ads': xkmT("common_advertising_domains"),
+            'category-ads-all': xkmT("expanded_list_of_advertising_and_ad_provider_domains"),
+            cn: xkmT("mainland_china_website_domains_and_top_level_domains"),
+            'geolocation-cn': xkmT("mainland_china_website_domains"),
+            'geolocation-!cn': xkmT("website_domains_outside_mainland_china"),
+            'tld-cn': xkmT("domains_under_mainland_china_s_top_level_domains")
         },
-        'refilter': {refilter: 'Категория Re:filter'},
-        'zkeen': {youtube: 'Домены YouTube'},
-        'zkeen-ip': {cdn77: 'IP-подсети CDN77', youtube: 'IP-подсети YouTube'},
-        'v2fly-geoip': {private: 'Частные и локальные IP-сети'},
-        'loyalsoldier-geoip': {private: 'Частные и локальные IP-сети'}
+        'refilter': {refilter: xkmT("re_filter_category")},
+        'zkeen': {youtube: xkmT("youtube_domains")},
+        'zkeen-ip': {cdn77: xkmT("cdn77_ip_ranges"), youtube: xkmT("youtube_ip_ranges")},
+        'v2fly-geoip': {private: xkmT("private_and_local_ip_networks")},
+        'loyalsoldier-geoip': {private: xkmT("private_and_local_ip_networks")}
     };
 
     // ISO 3166-1 alpha-2. Excludes CLDR macroregions and reserved codes.
@@ -49,8 +49,9 @@
         'RU RW SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW ' +
         'TZ UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS YE YT ZA ZM ZW'
     ).split(' '));
+    const regionLocales = xkmLocale() === 'en-US' ? ['en', 'ru'] : ['ru', 'en'];
     const regionNames = typeof Intl.DisplayNames === 'function'
-        ? ['ru', 'en'].flatMap(locale => ['long', 'short'].map(style =>
+        ? regionLocales.flatMap(locale => ['long', 'short'].map(style =>
             new Intl.DisplayNames([locale], {type:'region', style, fallback:'none'})))
         : [];
     const countries = new Map();
@@ -64,7 +65,7 @@
         return countries.get(iso);
     }
 
-    function repositoryLink(id, label = 'Официальный репозиторий') {
+    function repositoryLink(id, label = xkmT("official_repository")) {
         if (!Object.hasOwn(repositories, id)) return null;
         const link = document.createElement('a');
         link.href = repositories[id];
@@ -76,14 +77,16 @@
 
     function database(db) {
         if (db.metadata) {
+            const id = db.metadata.source === 'repository' ? db.metadata.repositoryId : undefined;
+            const description = db.metadata.description || xkmT("no_description");
             return {
-                description: db.metadata.description || 'Описание не задано',
-                id: db.metadata.source === 'repository' ? db.metadata.repositoryId : undefined
+                description: Object.hasOwn(repositories, id) ? xkmApiMessage(description) : description,
+                id
             };
         }
         const file = [db.file, ...(db.aliases || [])].map(name => name.toLowerCase())
             .find(name => Object.hasOwn(legacy, name));
-        const [id, description = 'Описание не задано'] = legacy[file] || [];
+        const [id, description = xkmT("no_description")] = legacy[file] || [];
         return {id, description};
     }
 
@@ -95,7 +98,7 @@
             family === 'v2fly-geosite' && ['cn', 'geolocation-cn', 'geolocation-!cn', 'tld-cn'].includes(codeKey)
                 ? country('CN') : [];
         const documented = known && Object.hasOwn(known, codeKey) ? known[codeKey] : '';
-        const description = annotation || documented || (terms.length ? 'Код страны · ' + terms[0] : '');
+        const description = annotation || documented || (terms.length ? xkmT("country_code") + terms[0] : '');
         return {description, terms};
     }
 

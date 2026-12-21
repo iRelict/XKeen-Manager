@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>XKeen Manager locale tests</title>
+<pre id="result">RUNNING</pre>
+<iframe title="XKeen Manager fixture" style="width:100%;height:1000px"></iframe>
+<script>
+    const frame = document.querySelector('iframe');
+    const result = document.querySelector('#result');
+    const manager = '/opt/share/www/xkeen-manager/';
+    const stamp = 1738602245000;
+
+    function assert(condition, title) {
+        if (!condition) throw new Error(title);
+    }
+
+    async function until(predicate, title) {
+        for (let i = 0; i < 250; i++) {
+            if (predicate()) return;
+            await new Promise(resolve => setTimeout(resolve, 20));
+        }
+        throw new Error(title);
+    }
+
+    async function ready(language) {
+        await until(() => frame.contentDocument?.documentElement.lang === language &&
+            frame.contentDocument.querySelector('#profiles .name')?.value === 'Сохранить',
+            'The manager did not load in ' + language);
+    }
+
+    async function choose(language, confirmed) {
+        const view = frame.contentWindow;
+        let asked = '';
+        view.confirm = text => {
+            asked = text;
+            return confirmed;
+        };
+        const picker = frame.contentDocument.querySelector('#xkm-language');
+        picker.value = language;
+        picker.dispatchEvent(new view.Event('change'));
+        assert(asked.length > 0, 'Switching language requests reload confirmation');
+        if (confirmed) await ready(language);
+    }
+
+    function verifyVPN(language) {
+        const doc = frame.contentDocument;
+        const row = doc.querySelector('#profiles tr');
+        assert(row.querySelector('.name').value === 'Сохранить' &&
+            row.cells[6].querySelector('input').value === 'Профиль обновлён',
+            'User profile name and comment remain verbatim');
+        const locale = language === 'ru' ? 'ru-RU' : 'en-US';
+        assert(row.cells[5].textContent === (1234).toLocaleString(locale) + (language === 'ru' ? ' мс' : ' ms'),
+            'Latency follows the active number locale');
+        assert(row.cells[3].title.includes(new Date(stamp).toLocaleString(locale)),
+            'Check timestamp follows the active date locale');
+        const labels = [...doc.querySelectorAll('.xkm-nav button')].map(button => button.textContent);
+        const expected = language === 'ru' ? ['VPN-профили', 'Маршрутизация', 'Источники'] : ['VPN profiles', 'Routing', 'Sources'];
+        assert(labels.join('|') === expected.join('|'), 'All tabs use ' + language + ' labels');
+        assert(row.cells[9].querySelector('button').textContent.trim() ===
+            (language === 'ru' ? 'Отключить' : 'Disconnect'), 'VPN action uses the selected language');
+    }
+
+    async function verifyTabs(language) {
+        const doc = frame.contentDocument;
+        frame.contentWindow.xkmNavigate('routing');
+        const field = language === 'ru' ? 'Блокируемые домены' : 'Blocked domains';
+        const textarea = doc.querySelector('textarea[aria-label="' + field + '"]');
+        assert(textarea, 'Routing field is translated');
+        await until(() => doc.querySelector('.routing-category-action'), 'Routing CGI fixture did not load');
+        assert(doc.querySelector('#xkm-routing').textContent.includes(language === 'ru' ? 'IP-подсети CDN77' : 'CDN77 IP ranges'),
+            'Built-in category description is translated');
+        assert(doc.querySelector('#xkm-routing').textContent.includes('Частные и локальные IP-сети'),
+            'A user description matching a built-in message stays verbatim');
+
+        textarea.value = 'blocked.example';
+        textarea.dispatchEvent(new frame.contentWindow.Event('input'));
+        const apply = doc.querySelector('.routing-save');
+        await until(() => !apply.disabled, 'The routing editor did not enable Apply');
+        apply.click();
+        const error = language === 'ru' ? 'Другая операция уже выполняется' : 'Another operation is already running';
+        await until(() => doc.querySelector('.routing-message').textContent.includes(error),
+            'An unchanged CGI message is translated in the UI');
+        assert(textarea.value === 'blocked.example', 'Rejected apply preserves the draft');
+        frame.contentWindow.xkmNavigate('sources');
+        await until(() => doc.querySelector('#source-rows tr'), 'Sources CGI fixture did not load');
+        const rows = [...doc.querySelectorAll('#source-rows tr')];
+        assert(rows[0].textContent.includes(language === 'ru' ? 'Доменные категории V2Fly' : 'V2Fly domain categories'),
+            'A built-in source description is translated');
+        assert(rows[1].textContent.includes('Универсальная база доменных категорий'),
+            'User-supplied DAT description stays verbatim');
+        const locale = language === 'ru' ? 'ru-RU' : 'en-US';
+        assert(rows[0].cells[5].textContent === new Date(stamp).toLocaleString(locale),
+            'DAT file date is formatted using the selected locale');
+        assert(rows[0].cells[4].textContent === (language === 'ru' ? '1,5 КБ' : '1.5 KB'),
+            'DAT size follows the selected decimal and unit formats');
+    }
+
+    async function run() {
+        localStorage.removeItem('xkm-language');
+        frame.src = manager + 'index.html';
+        await ready('ru');
+        verifyVPN('ru');
+        await verifyTabs('ru');
+        await choose('en', false);
+        assert(frame.contentDocument.documentElement.lang === 'ru' &&
+            !localStorage.getItem('xkm-language') &&
+            frame.contentDocument.querySelector('#xkm-language').value === 'ru' &&
+            frame.contentDocument.querySelector('textarea[aria-label="Блокируемые домены"]').value === 'blocked.example',
+            'Cancelling keeps the language and draft');
+        result.append('\nPASS Russian default, all three tabs and draft preservation');
+
+        await choose('en', true);
+        assert(localStorage.getItem('xkm-language') === 'en', 'English selection is persisted');
+        verifyVPN('en');
+        await verifyTabs('en');
+        result.append('\nPASS English navigation, actions, errors, dates and numbers with user text preserved');
+
+        frame.src = manager + 'index-v140.html';
+        await ready('en');
+        verifyVPN('en');
+        assert(frame.contentDocument.querySelector('#xkm-language').value === 'en',
+            'The second entry point reads the same persisted choice');
+        await choose('ru', true);
+        assert(localStorage.getItem('xkm-language') === 'ru', 'Switching back to Russian is persisted');
+        verifyVPN('ru');
+        result.append('\nPASS reload, both entry points and switching back to Russian');
+
+        frame.contentWindow.Storage.prototype.setItem = () => { throw new Error('Storage disabled'); };
+        await choose('en', true);
+        assert(frame.contentWindow.location.search === '?xkm-language=en' &&
+            localStorage.getItem('xkm-language') === 'ru', 'Disallowed storage falls back to the URL');
+        verifyVPN('en');
+        result.append('\nPASS language selection works when saving to local storage is unavailable');
+    }
+
+    run().then(() => {
+        document.documentElement.dataset.result = 'passed';
+    }).catch(error => {
+        document.documentElement.dataset.result = 'failed';
+        result.append('\nFAIL ' + error.message);
+    });
+</script>

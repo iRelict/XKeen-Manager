@@ -45,30 +45,30 @@
     page.innerHTML = `
         <div class="source-header">
             <div>
-                <h2>Источники</h2>
+                <h2>${xkmT("sources")}</h2>
                 <div class="source-muted" id="source-summary">
-                    Загрузка...
+                    ${xkmT("loading")}
                 </div>
             </div>
 
             <button type="button" id="source-refresh">
-                ⟳ Обновить список
+                ${xkmT("refresh_list")}
             </button>
         </div>
 
-        <h3>Установленные базы и списки</h3>
+        <h3>${xkmT("installed_databases_and_lists")}</h3>
 
         <div class="table-wrap">
             <table aria-describedby="sources-category-legend">
                 <thead>
                     <tr>
-                        <th>Источник</th>
-                        <th>Тип</th>
-                        <th>Описание</th>
-                        <th>Категории в маршрутизации</th>
-                        <th>Размер</th>
-                        <th>Дата файла</th>
-                        <th>Действия</th>
+                        <th>${xkmT("source")}</th>
+                        <th>${xkmT("type")}</th>
+                        <th>${xkmT("description")}</th>
+                        <th>${xkmT("routing_categories")}</th>
+                        <th>${xkmT("size")}</th>
+                        <th>${xkmT("file_date")}</th>
+                        <th>${xkmT("actions")}</th>
                     </tr>
                 </thead>
                 <tbody id="source-rows"></tbody>
@@ -76,7 +76,7 @@
         </div>
 
         <div class="source-muted" style="margin-top:15px">
-            Показаны категории, зарегистрированные в конфигурации.
+            ${xkmT("only_categories_registered_in_the_configuration_are_sho")}
         </div>
     `;
 
@@ -101,14 +101,14 @@
         if (typeof n !== 'number') return '—';
 
         if (n >= 1048576) {
-            return (n / 1048576).toFixed(2) + ' МБ';
+            return xkmNumber(n / 1048576, {minimumFractionDigits:2, maximumFractionDigits:2}) + xkmT("mb_2");
         }
 
         if (n >= 1024) {
-            return (n / 1024).toFixed(1) + ' КБ';
+            return xkmNumber(n / 1024, {minimumFractionDigits:1, maximumFractionDigits:1}) + xkmT("kb_2");
         }
 
-        return n + ' Б';
+        return xkmNumber(n) + xkmT("b_2");
     }
 
     async function renderSources() {
@@ -116,7 +116,7 @@
 
         loading = true;
         refresh.disabled = true;
-        summary.textContent = 'Загрузка...';
+        summary.textContent = xkmT("loading");
 
         try {
             const response = await fetch('sources-v140.cgi', {
@@ -149,7 +149,7 @@
             }
 
             if (!Array.isArray(data.installed)) {
-                throw new Error('Некорректный ответ API');
+                throw new Error(xkmT("invalid_api_response"));
             }
 
             rows.replaceChildren();
@@ -163,14 +163,14 @@
                 const name = cell(row, db.file);
                 const origin = document.createElement('div');
                 origin.className = 'source-muted';
-                origin.textContent = db.metadata ? 'Добавлена менеджером' : 'Без метаданных менеджера';
+                origin.textContent = db.metadata ? xkmT("added_by_the_manager") : xkmT("no_manager_metadata");
                 name.appendChild(origin);
                 if (db.aliases.length) {
                     const aliases = document.createElement('div');
 
                     aliases.className = 'source-muted';
                     aliases.textContent =
-                        'Псевдоним: ' + db.aliases.join(', ');
+                        xkmT("alias") + db.aliases.join(', ');
 
                     name.appendChild(aliases);
                 }
@@ -183,14 +183,14 @@
                 const reference = datReference.database(db);
                 const details = cell(row, reference.description);
                 const link = datReference.repositoryLink(reference.id,
-                    db.metadata ? 'Официальный репозиторий' : 'Репозиторий по справочнику');
+                    db.metadata ? xkmT("official_repository") : xkmT("reference_repository"));
                 if (link) {
                     const repository = document.createElement('div');
                     repository.appendChild(link);
                     details.appendChild(repository);
                 }
 
-                const categoryCell = cell(row, db.categories.length ? 'Зарегистрировано: ' + db.categories.length : '');
+                const categoryCell = cell(row, db.categories.length ? xkmT("registered") + xkmNumber(db.categories.length) : '');
                 if (db.categories.length) categoryCell.appendChild(document.createElement('br'));
 
                 for (const category of db.categories) {
@@ -221,14 +221,14 @@
                 }
 
                 if (!db.categories.length) {
-                    categoryCell.textContent = 'Не зарегистрированы';
+                    categoryCell.textContent = xkmT("no_registered_categories");
                 }
 
                 cell(row, sizeText(db.size));
 
                 cell(row, db.modified
                     ? new Date(db.modified * 1000)
-                        .toLocaleString('ru-RU')
+                        .toLocaleString(xkmLocale())
                     : '—'
                 );
 
@@ -236,14 +236,14 @@
                 if (db.kind !== "unknown") {
                     const button = document.createElement("button");
                     button.type = "button";
-                    button.textContent = "+ Категория";
+                    button.textContent = xkmT("category");
                     button.onclick = () => openCategory(db);
                     actions.appendChild(button);
                 }
                 const removeButton = document.createElement('button');
                 removeButton.type = 'button';
                 removeButton.className = 'delete';
-                removeButton.textContent = 'Удалить базу';
+                removeButton.textContent = xkmT("delete_database");
                 removeButton.style.marginLeft = '8px';
                 removeButton.onclick = () => removeSource(db, removeButton);
                 actions.appendChild(removeButton);
@@ -252,7 +252,7 @@
                      db.metadata.source === "url")) {
                     const versions = document.createElement("button");
                     versions.type = "button";
-                    versions.textContent = "Версии";
+                    versions.textContent = xkmT("versions");
                     versions.onclick = () => openSourceUpdate(db);
                     actions.insertBefore(versions, actions.lastChild);
                 }
@@ -261,13 +261,13 @@
 
             summary.style.color = '';
             summary.textContent =
-                'Установлено баз: ' + data.installed.length +
-                ' · Категорий: ' + categories +
-                ' · Системных категорий: ' + system;
+                xkmT("installed_databases") + xkmNumber(data.installed.length) +
+                xkmT("categories_2") + xkmNumber(categories) +
+                xkmT("system_categories") + xkmNumber(system);
 
         } catch(e) {
             summary.style.color = '#ef6868';
-            summary.textContent = 'Ошибка: ' + e.message;
+            summary.textContent = xkmT("error") + e.message;
         } finally {
             loading = false;
             refresh.disabled = false;
@@ -319,28 +319,28 @@
 
         <div class="xkm-category-fields">
             <label>
-                Код категории
+                ${xkmT("category_code")}
                 <input id="category-code"
                     placeholder="github">
             </label>
             <label>
-                Название
+                ${xkmT("name")}
                 <input id="category-name"
                     placeholder="GitHub">
             </label>
             <label>
-                Описание
+                ${xkmT("description")}
                 <input id="category-description"
-                    placeholder="Домены GitHub">
+                    placeholder="${xkmT("github_domains")}">
             </label>
         </div>
 
         <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
             <button type="button" class="primary" id="category-save">
-                Добавить категорию
+                ${xkmT("add_category")}
             </button>
             <button type="button" id="category-cancel">
-                Отмена
+                ${xkmT("cancel_2")}
             </button>
             <span id="category-message"
                 style="font-size:13px"></span>
@@ -364,7 +364,7 @@
         if (categoryBusy) return;
 
         categoryFile = db.file;
-        categoryTitle.textContent = 'Добавить категорию: ' + db.file;
+        categoryTitle.textContent = xkmT("add_category_2") + db.file;
 
         categoryCode.value = '';
         categoryName.value = '';
@@ -387,7 +387,7 @@
         const name = categoryName.value.trim() || category;
 
         if (!category) {
-            categoryMessage.textContent = 'Укажите код категории';
+            categoryMessage.textContent = xkmT("enter_a_category_code");
             return;
         }
 
@@ -396,7 +396,7 @@
         categoryCancel.disabled = true;
 
         categoryMessage.style.color = '#e5be63';
-        categoryMessage.textContent = 'Проверка Xray...';
+        categoryMessage.textContent = xkmT("validating_with_xray");
 
         try {
             const response = await fetch('category-v140.cgi', {
@@ -416,7 +416,7 @@
             const result = await response.json();
 
             if (!response.ok) {
-                throw new Error(result.message || 'Ошибка добавления');
+                throw new Error(xkmApiMessage(result.message) || xkmT("could_not_add_category"));
             }
 
             await renderSources();
@@ -431,7 +431,7 @@
 
             categoryMessage.style.color = '#49d68a';
             categoryMessage.textContent =
-                'Категория добавлена. Маршрутизация не изменена.';
+                xkmT("category_added_routing_has_not_changed");
 
         } catch(e) {
             categoryMessage.style.color = '#ef6868';
@@ -450,13 +450,13 @@
     codeLabel.replaceWith(searchBox);
     searchBox.appendChild(codeLabel);
 
-    codeLabel.firstChild.textContent = 'Поиск категории';
+    codeLabel.firstChild.textContent = xkmT("search_categories");
     categoryCode.type = 'hidden';
     categoryCode.style.display = 'none';
 
     const searchInput = document.createElement('input');
     searchInput.type = 'search';
-    searchInput.placeholder = 'Код или название страны';
+    searchInput.placeholder = xkmT("code_or_country_name");
     codeLabel.appendChild(searchInput);
 
     const categoryList = document.createElement('select');
@@ -476,7 +476,7 @@
 
     const showMore = document.createElement('button');
     showMore.type = 'button';
-    showMore.textContent = 'Показать ещё';
+    showMore.textContent = xkmT("show_more");
     showMore.hidden = true;
     searchBox.appendChild(showMore);
     const categoryPageSize = 100;
@@ -505,8 +505,9 @@
         categoryCode.value = categoryList.value;
         categorySave.disabled = !categoryCode.value;
         showMore.hidden = visible.length >= filtered.length;
-        categoryCounter.textContent = 'Найдено: ' + filtered.length + ' из ' + categoryChoices.length +
-            (showMore.hidden ? '' : ' · Показано: ' + visible.length);
+        categoryCounter.textContent = xkmT("found") + xkmNumber(filtered.length) +
+            xkmT("of") + xkmNumber(categoryChoices.length) +
+            (showMore.hidden ? '' : xkmT("shown") + xkmNumber(visible.length));
     }
 
     searchInput.oninput = () => {
@@ -540,7 +541,7 @@
         updateCategoryList();
 
         categoryMessage.style.color = '#91a9bc';
-        categoryMessage.textContent = 'Чтение категорий базы...';
+        categoryMessage.textContent = xkmT("reading_database_categories");
 
         searchInput.focus();
 
@@ -554,7 +555,7 @@
             const result = await response.json();
 
             if (!response.ok)
-                throw new Error(result.message || 'Ошибка чтения');
+                throw new Error(xkmApiMessage(result.message) || xkmT("read_error"));
 
             if (request !== searchRequest) return;
 
@@ -574,7 +575,7 @@
             updateCategoryList();
 
             categoryMessage.textContent = categoryChoices.length
-                ? '' : 'Нет новых доступных категорий';
+                ? '' : xkmT("no_new_categories_available");
 
         } catch(e) {
             if (request !== searchRequest) return;
@@ -620,8 +621,8 @@
 
     // XKM_V140_CATEGORY_MANAGEMENT
 
-    categoryName.placeholder = 'Отображаемое название';
-    categoryDescription.placeholder = 'Необязательное описание';
+    categoryName.placeholder = xkmT("display_name");
+    categoryDescription.placeholder = xkmT("optional_description");
 
     const editForm = document.createElement('section');
 
@@ -629,32 +630,32 @@
     editForm.hidden = true;
 
     editForm.innerHTML = `
-        <h3 style="margin-top:0">Редактирование категории</h3>
+        <h3 style="margin-top:0">${xkmT("edit_category")}</h3>
 
         <div class="xkm-category-fields">
             <label>
-                Код категории
+                ${xkmT("category_code")}
                 <input id="category-edit-ref" readonly>
             </label>
             <label>
-                Название
+                ${xkmT("name")}
                 <input id="category-edit-name" maxlength="100">
             </label>
             <label>
-                Описание
+                ${xkmT("description")}
                 <input id="category-edit-description" maxlength="300">
             </label>
         </div>
 
         <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
             <button type="button" class="primary" id="category-edit-save">
-                Сохранить
+                ${xkmT("save")}
             </button>
             <button type="button" class="delete" id="category-edit-remove">
-                Удалить из каталога
+                ${xkmT("remove_from_catalog")}
             </button>
             <button type="button" id="category-edit-cancel">
-                Отмена
+                ${xkmT("cancel_2")}
             </button>
             <span id="category-edit-message" style="font-size:13px"></span>
         </div>
@@ -710,8 +711,8 @@
         if (editBusy || !editReference) return;
 
         if (action === 'remove' && !confirm(
-            'Удалить категорию «' + editName.value +
-            '» из каталога маршрутизации? DAT-файл будет сохранён.'
+            xkmT("remove_category") + editName.value +
+            xkmT("from_the_routing_catalog_the_dat_file_will_be_kept")
         )) return;
 
         editBusy = true;
@@ -724,7 +725,7 @@
         controls.forEach(control => control.disabled = true);
 
         editMessage.style.color = '#91a9bc';
-        editMessage.textContent = 'Выполняется операция...';
+        editMessage.textContent = xkmT("operation_in_progress");
 
         try {
             const response = await fetch('category-edit-v140.cgi', {
@@ -744,7 +745,7 @@
             const result = await response.json();
 
             if (!response.ok)
-                throw new Error(result.message || 'Ошибка операции');
+                throw new Error(xkmApiMessage(result.message) || xkmT("operation_failed"));
 
             await renderSources();
 
@@ -753,7 +754,7 @@
             );
 
             editMessage.style.color = '#49d68a';
-            editMessage.textContent = result.message;
+            editMessage.textContent = xkmApiMessage(result.message);
 
             if (action === 'remove') {
                 editReference = '';
@@ -783,7 +784,7 @@
     const uploadButton = document.createElement('button');
     uploadButton.type = 'button';
     uploadButton.className = 'primary';
-    uploadButton.textContent = '+ Добавить источник';
+    uploadButton.textContent = xkmT("add_source");
 
     const sourceActions = document.createElement('div');
     sourceActions.style.cssText =
@@ -797,29 +798,29 @@
     uploadForm.hidden = true;
 
     uploadForm.innerHTML = `
-        <h3 style="margin-top:0">Установка DAT-базы</h3>
+        <h3 style="margin-top:0">${xkmT("install_dat_database")}</h3>
 
         <div class="xkm-category-fields">
             <label>
-                Файл DAT
+                ${xkmT("dat_file")}
                 <input type="file" id="source-upload-file" accept=".dat">
             </label>
             <label>
-                Имя источника
+                ${xkmT("source_name")}
                 <input id="source-upload-name"
-                    placeholder="Например: my_source" maxlength="48">
+                    placeholder="${xkmT("for_example_my_source")}" maxlength="48">
             </label>
             <label>
-                Описание
+                ${xkmT("description")}
                 <input id="source-upload-description"
-                    placeholder="Что содержит эта база" maxlength="300">
+                    placeholder="${xkmT("what_this_database_contains")}" maxlength="300">
             </label>
         </div>
 
         <p style="font-size:13px;color:#91a9bc">
-            GeoIP или GeoSite определяется автоматически.
-            Максимальный размер — 32 МБ.
-            Маршрутизация не изменяется.
+            ${xkmT("geoip_or_geosite_is_detected_automatically")}
+            ${xkmT("maximum_size_is_32_mb")}
+            ${xkmT("routing_is_unaffected")}
         </p>
 
         <progress id="source-upload-progress"
@@ -829,9 +830,9 @@
 
         <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
             <button type="button" class="primary" id="source-upload-save">
-                Установить источник
+                ${xkmT("install_source")}
             </button>
-            <button type="button" id="source-upload-cancel">Закрыть</button>
+            <button type="button" id="source-upload-cancel">${xkmT("close")}</button>
             <span id="source-upload-message" style="font-size:13px"></span>
         </div>
     `;
@@ -904,18 +905,18 @@
         uploadMessage.style.color = '#ef6868';
 
         if (!file || !/\.dat$/i.test(file.name)) {
-            uploadMessage.textContent = 'Выберите DAT-файл';
+            uploadMessage.textContent = xkmT("select_a_dat_file");
             return;
         }
 
         if (file.size === 0 || file.size > 33554432) {
-            uploadMessage.textContent = 'Допустимый размер файла — до 32 МБ';
+            uploadMessage.textContent = xkmT("the_file_must_be_32_mb_or_smaller");
             return;
         }
 
         if (!/^[a-z0-9][a-z0-9_-]{0,47}$/.test(slug)) {
             uploadMessage.textContent =
-                'Используйте латинские буквы, цифры, дефис или подчёркивание';
+                xkmT("use_latin_letters_digits_hyphens_or_underscores");
             return;
         }
 
@@ -939,7 +940,7 @@
         uploadProgress.hidden = false;
         uploadProgress.value = 0;
         uploadMessage.style.color = '#91a9bc';
-        uploadMessage.textContent = 'Загрузка файла...';
+        uploadMessage.textContent = xkmT("uploading_file");
 
         try {
             const result = await new Promise((resolve,reject) => {
@@ -961,7 +962,7 @@
 
                 xhr.upload.onload = () => {
                     uploadProgress.removeAttribute('value');
-                    uploadMessage.textContent = 'Проверка базы через Xray...';
+                    uploadMessage.textContent = xkmT("validating_the_database_with_xray");
                 };
 
                 xhr.onload = () => {
@@ -969,18 +970,18 @@
                         const data = JSON.parse(xhr.responseText);
 
                         if (xhr.status !== 201)
-                            reject(new Error(data.message || 'Ошибка установки'));
+                            reject(new Error(xkmApiMessage(data.message) || xkmT("installation_failed")));
                         else
                             resolve(data);
 
                     } catch(e) {
-                        reject(new Error('Ошибка ответа сервера: HTTP ' + xhr.status));
+                        reject(new Error(xkmT("server_response_error_http") + xhr.status));
                     }
                 };
 
                 xhr.onerror = xhr.ontimeout = () => {
                     reject(new Error(
-                        'Не удалось подтвердить установку. Обновите список источников.'
+                        xkmT("installation_could_not_be_confirmed_refresh_the_source")
                     ));
                 };
 
@@ -991,8 +992,8 @@
 
             uploadMessage.style.color = '#49d68a';
             uploadMessage.textContent =
-                'Источник установлен: ' + result.file +
-                ' · Категорий: ' + result.categoryCount;
+                xkmT("source_installed") + result.file +
+                xkmT("categories_2") + xkmNumber(result.categoryCount);
 
             uploadFile.value = '';
             uploadName.value = '';
@@ -1029,8 +1030,8 @@
             categoryBusy || editBusy) return;
 
         if (!confirm(
-            'Удалить DAT-базу «' + db.file +
-            '» с роутера? Это действие удалит файл источника.'
+            xkmT("delete_dat_database") + db.file +
+            xkmT("from_the_router_this_will_remove_the_source_file")
         )) return;
 
         sourceRemoveBusy = true;
@@ -1038,7 +1039,7 @@
 
         sourceNotice.hidden = false;
         sourceNotice.style.color = '#91a9bc';
-        sourceNotice.textContent = 'Проверка зависимостей...';
+        sourceNotice.textContent = xkmT("checking_dependencies");
 
         try {
             const response = await fetch('dat-remove-v140.cgi', {
@@ -1053,7 +1054,7 @@
             const result = await response.json();
 
             if (!response.ok)
-                throw new Error(result.message || 'Ошибка удаления');
+                throw new Error(xkmApiMessage(result.message) || xkmT("deletion_failed"));
 
             if (categoryFile === db.file) {
                 searchRequest++;
@@ -1063,7 +1064,7 @@
             await renderSources();
 
             sourceNotice.style.color = '#49d68a';
-            sourceNotice.textContent = 'Источник удалён: ' + db.file;
+            sourceNotice.textContent = xkmT("source_removed") + db.file;
 
         } catch(e) {
             sourceNotice.style.color = '#ef6868';
@@ -1077,7 +1078,7 @@
     // XKM_V140_REPOSITORY_UI
 
     const uploadHeading = uploadForm.querySelector('h3');
-    uploadHeading.textContent = 'Добавить источник';
+    uploadHeading.textContent = xkmT("add_source_2");
 
     const methods = document.createElement('div');
     methods.style.cssText =
@@ -1095,11 +1096,11 @@
 
     const localMethod = document.createElement('button');
     localMethod.type = 'button';
-    localMethod.textContent = 'Из файла';
+    localMethod.textContent = xkmT("from_file");
 
     const repositoryMethod = document.createElement('button');
     repositoryMethod.type = 'button';
-    repositoryMethod.textContent = 'Из репозитория';
+    repositoryMethod.textContent = xkmT("from_repository");
 
     methods.append(localMethod, repositoryMethod);
 
@@ -1123,11 +1124,11 @@
 
     const repositoryRefresh = document.createElement('button');
     repositoryRefresh.type = 'button';
-    repositoryRefresh.textContent = 'Обновить список';
+    repositoryRefresh.textContent = xkmT("refresh_list_2");
 
     const repositoryClose = document.createElement('button');
     repositoryClose.type = 'button';
-    repositoryClose.textContent = 'Закрыть';
+    repositoryClose.textContent = xkmT("close");
 
     repositoryActions.append(repositoryRefresh, repositoryClose);
 
@@ -1147,7 +1148,7 @@
         repositoryLoading = true;
         repositoryRefresh.disabled = true;
 
-        repositoryList.textContent = 'Загрузка каталога...';
+        repositoryList.textContent = xkmT("loading_catalog");
 
         try {
             const response = await fetch('dat-repository-v140.cgi', {
@@ -1157,10 +1158,10 @@
             const data = await response.json();
 
             if (!response.ok)
-                throw new Error(data.message || 'Ошибка каталога');
+                throw new Error(xkmApiMessage(data.message) || xkmT("catalog_error"));
 
             if (!Array.isArray(data.repositories))
-                throw new Error('Некорректный ответ API');
+                throw new Error(xkmT("invalid_api_response"));
 
             repositoryList.replaceChildren();
 
@@ -1182,7 +1183,7 @@
                 title.style.color = '#8bc5ef';
 
                 const description = document.createElement('div');
-                description.textContent = entry.description;
+                description.textContent = xkmApiMessage(entry.description);
                 description.style.cssText =
                     'color:#91a9bc;font-size:13px;margin-top:5px';
 
@@ -1194,16 +1195,16 @@
                 action.type = 'button';
 
                 if (entry.installed) {
-                    action.textContent = 'Установлено';
+                    action.textContent = xkmT("installed");
                     action.style.color = '#49d68a';
                     action.disabled = true;
 
                 } else if (entry.exists) {
-                    action.textContent = 'Имя занято';
+                    action.textContent = xkmT("name_already_in_use");
                     action.disabled = true;
 
                 } else {
-                    action.textContent = 'Установить';
+                    action.textContent = xkmT("install");
                     action.className = 'primary';
                     action.disabled = uploadBusy;
                     action.onclick = () => installRepository(entry);
@@ -1214,7 +1215,7 @@
             }
 
         } catch(e) {
-            repositoryList.textContent = 'Ошибка: ' + e.message;
+            repositoryList.textContent = xkmT("error") + e.message;
 
         } finally {
             repositoryLoading = false;
@@ -1263,8 +1264,8 @@
         repositoryProgress.hidden = false;
         repositoryMessage.style.color = '#91a9bc';
         repositoryMessage.textContent =
-            'Скачивание и проверка ' + entry.name +
-            '... Это может занять несколько минут.';
+            xkmT("downloading_and_validating") + entry.name +
+            xkmT("this_may_take_a_few_minutes");
 
         try {
             const response = await fetch('dat-repository-v140.cgi', {
@@ -1279,20 +1280,20 @@
             const result = await response.json();
 
             if (response.status !== 201)
-                throw new Error(result.message || 'Ошибка установки');
+                throw new Error(xkmApiMessage(result.message) || xkmT("installation_failed"));
 
             await renderSources();
 
             repositoryMessage.style.color = '#49d68a';
             repositoryMessage.textContent =
-                'Источник установлен: ' + result.file +
-                ' · Категорий: ' + result.categoryCount;
+                xkmT("source_installed") + result.file +
+                xkmT("categories_2") + xkmNumber(result.categoryCount);
 
         } catch(e) {
             repositoryMessage.style.color = '#ef6868';
             repositoryMessage.textContent =
-                'Установка не подтверждена: ' + e.message +
-                '. Список источников будет обновлён.';
+                xkmT("installation_was_not_confirmed") + e.message +
+                xkmT("the_source_list_will_refresh");
 
             await renderSources();
 
@@ -1338,7 +1339,7 @@
 
     const urlMethod = document.createElement('button');
     urlMethod.type = 'button';
-    urlMethod.textContent = 'По URL';
+    urlMethod.textContent = xkmT("by_url");
 
     methods.appendChild(urlMethod);
 
@@ -1347,7 +1348,7 @@
 
     urlPanel.innerHTML = `
         <label style="display:block;color:#91a9bc;font-size:13px">
-            URL DAT-файла
+            ${xkmT("dat_file_url")}
             <input id="source-url-address" type="url"
                 maxlength="2048"
                 placeholder="https://example.org/geosite.dat"
@@ -1356,28 +1357,28 @@
 
         <div class="xkm-category-fields">
             <label>
-                Имя источника
+                ${xkmT("source_name")}
                 <input id="source-url-name" maxlength="48"
-                    placeholder="Например: my_source">
+                    placeholder="${xkmT("for_example_my_source")}">
             </label>
             <label>
-                Описание
+                ${xkmT("description")}
                 <input id="source-url-description" maxlength="300"
-                    placeholder="Что содержит эта база">
+                    placeholder="${xkmT("what_this_database_contains")}">
             </label>
             <label>
-                SHA256 (необязательно)
+                ${xkmT("sha256_optional")}
                 <input id="source-url-sha256" maxlength="64"
-                    placeholder="Контрольная сумма файла">
+                    placeholder="${xkmT("file_checksum")}">
             </label>
         </div>
 
         <p style="font-size:13px;color:#91a9bc">
-            Публичные HTTPS-адреса. Максимальный размер — 32 МБ.
-            GeoIP или GeoSite определяется автоматически.
-            URL сохраняется в метаданных: не используйте ссылки
-            с персональными токенами или паролями.
-            Маршрутизация не изменяется.
+            ${xkmT("public_https_urls_maximum_size_is_32_mb")}
+            ${xkmT("geoip_or_geosite_is_detected_automatically")}
+            ${xkmT("the_url_is_stored_in_metadata_avoid_links")}
+            ${xkmT("containing_personal_tokens_or_passwords")}
+            ${xkmT("routing_is_unaffected")}
         </p>
 
         <progress id="source-url-progress" hidden
@@ -1385,9 +1386,9 @@
 
         <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
             <button type="button" class="primary" id="source-url-save">
-                Установить источник
+                ${xkmT("install_source")}
             </button>
-            <button type="button" id="source-url-close">Закрыть</button>
+            <button type="button" id="source-url-close">${xkmT("close")}</button>
             <span id="source-url-message" style="font-size:13px"
                 role="status"></span>
         </div>
@@ -1462,7 +1463,7 @@
                 throw new Error();
 
         } catch(e) {
-            urlMessage.textContent = 'Укажите корректный HTTPS-адрес';
+            urlMessage.textContent = xkmT("enter_a_valid_https_url");
             return;
         }
 
@@ -1471,12 +1472,12 @@
 
         if (!/^[a-z0-9][a-z0-9_-]{0,47}$/.test(slug)) {
             urlMessage.textContent =
-                'Укажите имя латинскими буквами, цифрами, дефисом или подчёркиванием';
+                xkmT("enter_a_name_using_latin_letters_digits_hyphens_or_unde");
             return;
         }
 
         if (sha256 && !/^[a-f0-9]{64}$/.test(sha256)) {
-            urlMessage.textContent = 'Некорректная контрольная сумма SHA256';
+            urlMessage.textContent = xkmT("invalid_sha256_checksum");
             return;
         }
 
@@ -1493,7 +1494,7 @@
         urlProgress.hidden = false;
         urlMessage.style.color = '#91a9bc';
         urlMessage.textContent =
-            'Скачивание и проверка базы... Это может занять несколько минут.';
+            xkmT("downloading_and_validating_the_database_this_may_take_a");
 
         try {
             const response = await fetch('dat-url-v140.cgi', {
@@ -1513,14 +1514,14 @@
             const result = await response.json();
 
             if (response.status !== 201)
-                throw new Error(result.message || 'Ошибка установки');
+                throw new Error(xkmApiMessage(result.message) || xkmT("installation_failed"));
 
             await renderSources();
 
             urlMessage.style.color = '#49d68a';
             urlMessage.textContent =
-                'Источник установлен: ' + result.file +
-                ' · Категорий: ' + result.categoryCount;
+                xkmT("source_installed") + result.file +
+                xkmT("categories_2") + xkmNumber(result.categoryCount);
 
             urlAddress.value = '';
             urlName.value = '';
@@ -1530,7 +1531,7 @@
         } catch(e) {
             urlMessage.style.color = '#ef6868';
             urlMessage.textContent =
-                'Установка не подтверждена: ' + e.message;
+                xkmT("installation_was_not_confirmed") + e.message;
 
             await renderSources();
 
@@ -1557,22 +1558,22 @@
 
         <label id="source-update-sha-label"
             style="display:block;color:#91a9bc;font-size:13px;margin-bottom:12px">
-            SHA256 новой версии (при необходимости)
+            ${xkmT("new_version_sha256_if_needed")}
             <input id="source-update-sha" maxlength="64"
                 style="display:block;margin-top:6px;max-width:640px"
-                placeholder="Контрольная сумма">
+                placeholder="${xkmT("checksum")}">
         </label>
 
         <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
             <button type="button" class="primary" id="source-update-save">
-                Обновить базу
+                ${xkmT("update_database")}
             </button>
-            <button type="button" id="source-update-close">Закрыть</button>
+            <button type="button" id="source-update-close">${xkmT("close")}</button>
             <span id="source-update-message" role="status"
                 style="font-size:13px"></span>
         </div>
 
-        <h3 style="margin:22px 0 12px">Резервные версии</h3>
+        <h3 style="margin:22px 0 12px">${xkmT("backup_versions")}</h3>
 
         <div id="source-update-backups"></div>
     `;
@@ -1592,7 +1593,7 @@
 
     async function loadUpdateState() {
         updateSave.disabled = true;
-        updateBackups.textContent = 'Загрузка...';
+        updateBackups.textContent = xkmT("loading");
 
         const response = await fetch(
             'dat-update-v140.cgi?file=' + encodeURIComponent(updateFile),
@@ -1602,20 +1603,20 @@
         const data = await response.json();
 
         if (!response.ok)
-            throw new Error(data.message || 'Ошибка получения версий');
+            throw new Error(xkmApiMessage(data.message) || xkmT("could_not_load_versions"));
 
         updateShaLabel.hidden = data.source !== 'url';
 
         updateState.textContent = data.canUpdate
-            ? 'Обновление доступно. Маршрутизация не изменяется.'
-            : 'Обновление недоступно: база используется в действующей конфигурации Xray.';
+            ? xkmT("an_update_is_available_routing_will_remain_unchanged")
+            : xkmT("update_unavailable_because_the_active_xray_configuratio");
 
         updateSave.disabled = !data.canUpdate;
 
         updateBackups.replaceChildren();
 
         if (!data.backups.length) {
-            updateBackups.textContent = 'Резервных версий пока нет';
+            updateBackups.textContent = xkmT("no_backup_versions_yet");
             return;
         }
 
@@ -1630,11 +1631,11 @@
             const info = document.createElement('span');
 
             const date = new Date(backup.date * 1000)
-                .toLocaleString('ru-RU');
+                .toLocaleString(xkmLocale());
 
             info.textContent =
                 date + ' · ' + sizeText(backup.size) +
-                ' · Категорий: ' + backup.categoryCount;
+                xkmT("categories_2") + xkmNumber(backup.categoryCount);
 
             info.title = 'SHA256: ' + backup.sha256;
 
@@ -1642,17 +1643,17 @@
             restore.type = 'button';
 
             if (backup.sha256 === data.sha256) {
-                restore.textContent = 'Текущая версия';
+                restore.textContent = xkmT("current_version");
                 restore.disabled = true;
 
             } else {
-                restore.textContent = 'Восстановить';
+                restore.textContent = xkmT("restore");
                 restore.disabled = !data.canUpdate;
 
                 restore.onclick = () => {
                     if (uploadBusy) return;
 
-                    if (confirm('Восстановить версию от ' + date + '?'))
+                    if (confirm(xkmT("restore_version_from") + date + '?'))
                         performSourceUpdate('restore', backup.version);
                 };
             }
@@ -1674,7 +1675,7 @@
         sourceNotice.hidden = true;
 
         updateFile = db.file;
-        updateTitle.textContent = 'Управление версиями: ' + db.file;
+        updateTitle.textContent = xkmT("manage_versions") + db.file;
         updateState.textContent = '';
         updateMessage.textContent = '';
         updateSha.value = '';
@@ -1708,7 +1709,7 @@
 
         if (sha256 && !/^[a-f0-9]{64}$/.test(sha256)) {
             updateMessage.style.color = '#ef6868';
-            updateMessage.textContent = 'Некорректная SHA256';
+            updateMessage.textContent = xkmT("invalid_sha256");
             return;
         }
 
@@ -1724,8 +1725,8 @@
 
         updateMessage.style.color = '#91a9bc';
         updateMessage.textContent = action === 'restore'
-            ? 'Проверка и восстановление...'
-            : 'Скачивание и проверка новой версии...';
+            ? xkmT("validating_and_restoring")
+            : xkmT("downloading_and_validating_the_new_version");
 
         try {
             const response = await fetch('dat-update-v140.cgi', {
@@ -1745,15 +1746,15 @@
             const data = await response.json();
 
             if (!response.ok)
-                throw new Error(data.message || 'Ошибка операции');
+                throw new Error(xkmApiMessage(data.message) || xkmT("operation_failed"));
 
             updateMessage.style.color = '#49d68a';
 
             updateMessage.textContent = data.status === 'unchanged'
-                ? 'База уже актуальна'
+                ? xkmT("the_database_is_up_to_date")
                 : data.status === 'restored'
-                    ? 'Предыдущая версия восстановлена'
-                    : 'База успешно обновлена. Предыдущая версия сохранена.';
+                    ? xkmT("previous_version_restored")
+                    : xkmT("database_updated_the_previous_version_was_kept");
 
             updateSha.value = '';
 
@@ -1890,9 +1891,9 @@
         section.innerHTML = `
             <div style="display:flex;align-items:center;
                 justify-content:space-between;margin-bottom:16px">
-                <h3 style="margin:0">Пользовательские списки</h3>
+                <h3 style="margin:0">${xkmT("custom_lists")}</h3>
                 <button type="button" class="primary" id="ul-add">
-                    + Добавить список
+                    ${xkmT("add_list")}
                 </button>
             </div>
 
@@ -1901,33 +1902,33 @@
 
                 <div class="xkm-category-fields">
                     <label>
-                        Название
+                        ${xkmT("name")}
                         <input id="ul-name" maxlength="80"
-                            placeholder="Мои сервисы">
+                            placeholder="${xkmT("my_services")}">
                     </label>
 
                     <label>
-                        Тип списка
+                        ${xkmT("list_type")}
                         <select id="ul-kind"
                             style="display:block;width:100%;margin-top:6px">
-                            <option value="domain">Домены</option>
+                            <option value="domain">${xkmT("domains")}</option>
                             <option value="ip">IP / CIDR</option>
                         </select>
                     </label>
 
                     <label>
-                        Описание
+                        ${xkmT("description")}
                         <input id="ul-description" maxlength="300"
-                            placeholder="Необязательно">
+                            placeholder="${xkmT("optional")}">
                     </label>
                 </div>
 
                 <div style="display:flex;justify-content:space-between;
                     align-items:center;margin-bottom:8px">
                     <span style="color:#91a9bc;font-size:13px">
-                        Записи, по одной на строку
+                        ${xkmT("entries_one_per_line")}
                     </span>
-                    <button type="button" id="ul-import">Импорт</button>
+                    <button type="button" id="ul-import">${xkmT("import")}</button>
                 </div>
 
                 <input type="file" id="ul-file" hidden>
@@ -1942,9 +1943,9 @@
                     style="color:#91a9bc;font-size:13px;margin:10px 0"></div>
 
                 <button type="button" class="primary" id="ul-save">
-                    Сохранить
+                    ${xkmT("save")}
                 </button>
-                <button type="button" id="ul-cancel">Отмена</button>
+                <button type="button" id="ul-cancel">${xkmT("cancel_2")}</button>
             </div>
 
             <div id="ul-notice" role="status"
@@ -1987,8 +1988,8 @@
         }
 
         function updateCount() {
-            count.textContent = 'Уникальных записей: ' +
-                values().length + ' из 200';
+            count.textContent = xkmT("unique_entries") +
+                xkmNumber(values().length) + xkmT("of_200");
 
             fileInput.accept = kind.value === 'ip' ? '.bat,.txt' : '.txt';
 
@@ -2003,8 +2004,8 @@
             id = item ? item.id : '';
 
             title.textContent = item
-                ? 'Редактирование списка'
-                : 'Новый пользовательский список';
+                ? xkmT("edit_list")
+                : xkmT("new_custom_list");
 
             name.value = item ? item.name : '';
             kind.value = item ? item.kind : 'domain';
@@ -2032,7 +2033,7 @@
             const data = await response.json();
 
             if (!response.ok)
-                throw new Error(data.message || 'Ошибка операции');
+                throw new Error(xkmApiMessage(data.message) || xkmT("operation_failed"));
 
             return data;
         }
@@ -2064,8 +2065,8 @@
                         'font-size:13px;color:#91a9bc;margin-top:5px';
 
                     summary.textContent =
-                        (item.kind === 'ip' ? 'IP / CIDR' : 'Домены') +
-                        ' · Записей: ' + item.entries.length +
+                        (item.kind === 'ip' ? 'IP / CIDR' : xkmT("domains")) +
+                        xkmT("entries") + xkmNumber(item.entries.length) +
                         (item.description ? ' · ' + item.description : '');
 
                     details.append(heading, summary);
@@ -2075,17 +2076,17 @@
 
                     const editButton = document.createElement('button');
                     editButton.type = 'button';
-                    editButton.textContent = 'Редактировать';
+                    editButton.textContent = xkmT("edit");
                     editButton.onclick = () => edit(item);
 
                     const remove = document.createElement('button');
                     remove.type = 'button';
-                    remove.textContent = 'Удалить';
+                    remove.textContent = xkmT("delete");
                     remove.style.color = '#ef6868';
 
                     remove.onclick = async () => {
-                        if (busy || !confirm('Удалить список «' +
-                            item.name + '»? Сохранённые профили не изменятся.'))
+                        if (busy || !confirm(xkmT("delete_list") +
+                            item.name + xkmT("saved_profiles_will_remain_unchanged")))
                             return;
 
                         busy = true;
@@ -2096,7 +2097,7 @@
                             if (id === item.id) form.hidden = true;
 
                             await render();
-                            tell('Список удалён');
+                            tell(xkmT("list_deleted"));
 
                         } catch(e) {
                             tell(e.message, true);
@@ -2111,7 +2112,7 @@
                 }
 
                 if (!data.lists.length)
-                    rows.textContent = 'Пользовательских списков пока нет';
+                    rows.textContent = xkmT("no_custom_lists_yet");
 
             } catch(e) {
                 tell(e.message, true);
@@ -2141,10 +2142,10 @@
 
             try {
                 if (file.size > 2 * 1024 * 1024)
-                    throw new Error('Файл больше 2 МБ');
+                    throw new Error(xkmT("file_exceeds_2_mb"));
 
                 if (isBat && !isIP)
-                    throw new Error('BAT содержит IP-маршруты');
+                    throw new Error(xkmT("bat_files_contain_ip_routes"));
 
                 const bytes = new Uint8Array(await file.arrayBuffer());
 
@@ -2179,14 +2180,14 @@
                 imported.forEach(value => current.add(value));
 
                 if (current.size > 200)
-                    throw new Error('Превышен лимит 200 записей');
+                    throw new Error(xkmT("the_200_entry_limit_was_exceeded_2"));
 
                 entries.value = [...current].join('\n');
 
                 updateCount();
 
-                tell('Добавлено: ' + (current.size - before) +
-                    ' · Пропущено строк: ' + skipped);
+                tell(xkmT("added") + xkmNumber(current.size - before) +
+                    xkmT("skipped_lines_2") + xkmNumber(skipped));
 
             } catch(e) {
                 tell(e.message, true);
@@ -2200,7 +2201,7 @@
             const isIP = kind.value === 'ip';
 
             if (!name.value.trim() || !list.length || list.length > 200) {
-                tell('Укажите название и от 1 до 200 записей', true);
+                tell(xkmT("enter_a_name_and_1_to_200_entries"), true);
                 return;
             }
 
@@ -2208,7 +2209,7 @@
                 !(isIP ? validIP(value) : validDomain(value)));
 
             if (invalid) {
-                tell('Некорректная запись: ' + invalid, true);
+                tell(xkmT("invalid_entry") + invalid, true);
                 return;
             }
 
@@ -2229,7 +2230,7 @@
 
                 await render();
 
-                tell('Список сохранён. Маршрутизация не изменена.');
+                tell(xkmT("list_saved_routing_has_not_changed"));
 
             } catch(e) {
                 tell(e.message, true);

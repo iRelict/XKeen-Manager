@@ -7,7 +7,7 @@
     const zero = {up: 0, down: 0};
 
     function format(bytes) {
-        const units = ['Б', 'КБ', 'МБ', 'ГБ', 'ТБ'];
+        const units = [xkmT("b"), xkmT("kb"), xkmT("mb"), xkmT("gb"), xkmT("tb")];
         let value = Number(bytes) || 0;
         let i = 0;
 
@@ -16,25 +16,25 @@
             i++;
         }
 
-        return value.toLocaleString('ru-RU', {
+        return value.toLocaleString(xkmLocale(), {
             maximumFractionDigits: 2
         }) + ' ' + units[i];
     }
 
     function formatBinary(bytes) {
-        const units = ["Б", "КиБ", "МиБ", "ГиБ", "ТиБ"];
+        const units = [xkmT("b"), xkmT("kib"), xkmT("mib"), xkmT("gib"), xkmT("tib")];
         let value = Number(bytes) || 0;
         let i = 0;
         while (value >= 1024 && i < units.length - 1) {
             value /= 1024;
             i++;
         }
-        return value.toLocaleString("ru-RU", {maximumFractionDigits: 2}) + " " + units[i];
+        return value.toLocaleString(xkmLocale(), {maximumFractionDigits: 2}) + " " + units[i];
     }
 
     const table = document.getElementById('profiles').closest('table');
     const th = document.createElement('th');
-    th.textContent = 'Трафик';
+    th.textContent = xkmT("traffic");
     th.style.textAlign = 'center';
     table.tHead.rows[0].insertBefore(th, table.tHead.rows[0].cells[4]);
 
@@ -45,17 +45,17 @@
     const select = document.createElement('select');
     select.style.cssText =
         'background:#18232f;color:#dce7f3;border:1px solid #354354;border-radius:5px;padding:5px 8px';
-    select.setAttribute('aria-label', 'Период учёта трафика');
+    select.setAttribute('aria-label', xkmT("traffic_accounting_period"));
 
-    select.add(new Option('Сегодня', 'today'));
-    select.add(new Option('Текущий месяц', 'month'));
-    select.add(new Option('Всё время', 'total'));
+    select.add(new Option(xkmT("today"), 'today'));
+    select.add(new Option(xkmT("this_month"), 'month'));
+    select.add(new Option(xkmT("all_time"), 'total'));
     select.value = period;
 
     const summary = document.createElement('span');
-    summary.textContent = 'Загрузка статистики...';
+    summary.textContent = xkmT("loading_traffic_statistics");
 
-    panel.append('Трафик:', select, summary);
+    panel.append(xkmT("traffic_2"), select, summary);
     document.getElementById('status').after(panel);
 
     function renderCell(cell) {
@@ -76,7 +76,7 @@
         total.textContent = format(traffic.down + traffic.up);
 
         cell.replaceChildren(directions, total);
-        cell.title = "Получено: " + formatBinary(traffic.down) + " | Отправлено: " + formatBinary(traffic.up) + " | Всего: " + formatBinary(traffic.down + traffic.up);
+        cell.title = xkmT("received") + formatBinary(traffic.down) + xkmT("sent") + formatBinary(traffic.up) + xkmT("total") + formatBinary(traffic.down + traffic.up);
     }
 
     window.enableTraffic = (row, profile) => {
@@ -100,9 +100,9 @@
             down += traffic.down;
         }
 
-        summary.textContent = 'Всего: ' + format(up + down);
+        summary.textContent = xkmT("total_2") + format(up + down);
         summary.style.color = '#7abaff';
-        summary.title = "Получено: " + formatBinary(down) + " | Отправлено: " + formatBinary(up) + " | Всего: " + formatBinary(up + down);
+        summary.title = xkmT("received") + formatBinary(down) + xkmT("sent") + formatBinary(up) + xkmT("total") + formatBinary(up + down);
     }
 
     select.onchange = () => {
@@ -130,7 +130,7 @@
             data = (await response.json()).profiles;
             render();
         } catch (e) {
-            summary.textContent = 'Статистика недоступна';
+            summary.textContent = xkmT("statistics_unavailable");
             summary.style.color = '#f06464';
         } finally {
             loading = false;

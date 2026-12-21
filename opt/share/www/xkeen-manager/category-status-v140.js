@@ -1,11 +1,11 @@
 (() => {
     const labels = {
-        vpn: 'Через VPN',
-        direct: 'Напрямую',
-        block: 'Блокируется',
-        system: 'Системная (защищена)',
-        inactive: 'Отключена',
-        unknown: 'Статус недоступен'
+        vpn: xkmT("through_vpn"),
+        direct: xkmT("direct"),
+        block: xkmT("blocked"),
+        system: xkmT("system_protected"),
+        inactive: xkmT("disabled"),
+        unknown: xkmT("status_unavailable")
     };
 
     const style = document.createElement('style');
@@ -45,7 +45,7 @@
         const element = document.createElement('div');
         element.className = 'xkm-category-legend';
         element.setAttribute('role', 'group');
-        element.setAttribute('aria-label', 'Легенда действующих назначений категорий');
+        element.setAttribute('aria-label', xkmT("active_category_assignment_legend"));
         for (const state of ['vpn', 'direct', 'block', 'system', 'inactive']) {
             element.appendChild(badge(state));
         }

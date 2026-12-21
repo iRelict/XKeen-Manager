@@ -6,9 +6,9 @@
 
     const names = {
         'ext:geosite_refilter.dat:refilter': 'Refilter',
-        'ext:zkeen.dat:domains': 'Zkeen — Domains',
-        'ext:zkeen.dat:other': 'Zkeen — Other',
-        'ext:zkeen.dat:politic': 'Zkeen — Politic',
+        'ext:zkeen.dat:domains': xkmT("zkeen_domains"),
+        'ext:zkeen.dat:other': xkmT("zkeen_other"),
+        'ext:zkeen.dat:politic': xkmT("zkeen_politic"),
         'ext:zkeen.dat:youtube': 'Zkeen — YouTube',
         'ext:geoip_refilter.dat:refilter': 'Refilter',
         'ext:geoip_zkeenip.dat:youtube': 'YouTube',
@@ -21,10 +21,10 @@
     bar.style.cssText = 'display:flex;align-items:center;gap:10px;margin-top:8px;font-size:13px;color:#8da2b5';
 
     const label = document.createElement('span');
-    label.textContent = 'Маршрутизация: загрузка...';
+    label.textContent = xkmT("routing_loading");
 
     const button = document.createElement('button');
-    button.textContent = '⚙ Настроить';
+    button.textContent = xkmT("configure");
     button.style.cssText = 'padding:5px 10px;font-size:12px';
 
     bar.append(label, button);
@@ -88,19 +88,19 @@
     dialog.id = 'routingDialog';
 
     dialog.innerHTML = `
-        <h2 style="margin-top:0">Маршрутизация</h2>
+        <h2 style="margin-top:0">${xkmT("routing")}</h2>
 
         <div class="routing-info"
              style="color:#91a9bc;font-size:13px"></div>
 
         <div class="routing-grid">
             <section class="routing-group">
-                <h3>GeoSite — домены</h3>
+                <h3>${xkmT("geosite_domains")}</h3>
                 <div class="routing-domains"></div>
             </section>
 
             <section class="routing-group">
-                <h3>GeoIP — IP-адреса</h3>
+                <h3>${xkmT("geoip_ip_addresses")}</h3>
                 <div class="routing-ips"></div>
             </section>
         </div>
@@ -112,10 +112,10 @@
              style="margin-top:15px;min-height:20px;font-size:13px"></div>
 
         <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:18px">
-            <button type="button" class="routing-close">Закрыть</button>
+            <button type="button" class="routing-close">${xkmT("close")}</button>
             <button type="button" class="routing-save"
                 style="background:#0878c9;color:white;border-color:#168de2">
-                Применить
+                ${xkmT("apply")}
             </button>
         </div>
     `;
@@ -169,10 +169,10 @@
     tabs.className = 'routing-tabs';
 
     const sourceTab = document.createElement('button');
-    sourceTab.textContent = 'Источники';
+    sourceTab.textContent = xkmT("sources");
 
     const customTab = document.createElement('button');
-    customTab.textContent = 'Пользовательские правила';
+    customTab.textContent = xkmT("custom_rules");
 
     tabs.append(sourceTab, customTab);
     sourceGrid.before(tabs);
@@ -188,13 +188,13 @@
         'width:auto;background:#141c26;color:#e5edf5;border:1px solid #354354;border-radius:6px;padding:7px';
 
     modeSelect.innerHTML = `
-        <option value="selective">Выборочная</option>
-        <option value="foreign">Весь зарубежный трафик</option>
+        <option value="selective">${xkmT("selective")}</option>
+        <option value="foreign">${xkmT("all_foreign_traffic")}</option>
     `;
 
     const modeLabel = document.createElement('label');
     modeLabel.style.cssText = 'display:flex;align-items:center;gap:8px';
-    modeLabel.append('Режим:', modeSelect);
+    modeLabel.append(xkmT("mode"), modeSelect);
 
     const asnCheckbox = document.createElement('input');
     asnCheckbox.type = 'checkbox';
@@ -202,7 +202,7 @@
         'width:17px;min-width:17px;height:17px;flex:none;accent-color:#168de2;margin:0';
 
     const asnTitle = document.createElement('span');
-    asnTitle.textContent = 'Пользовательские ASN';
+    asnTitle.textContent = xkmT("custom_asns");
 
     const asnLabel = document.createElement('label');
     asnLabel.style.cssText =
@@ -220,8 +220,8 @@
 
     function updateModeHint() {
         modeHint.textContent = modeSelect.value === "foreign"
-            ? "Весь зарубежный трафик — через VPN. Категории «Напрямую» и «Блокировать» действуют. Выбор VPN-категорий сохранён для выборочного режима."
-            : "Блокировка и прямые категории имеют приоритет над VPN-категориями и ASN. Остальной трафик — напрямую.";
+            ? xkmT("foreign_traffic_goes_through_vpn_direct_and_block_categ")
+            : xkmT("block_and_direct_categories_take_priority_over_vpn_cate");
     }
 
     updateModeHint();
@@ -265,28 +265,28 @@
     }
 
     createField(
-        'vpnDomains', 'Домены через VPN',
+        'vpnDomains', xkmT("domains_through_vpn"),
         'example.org', '#49d68a'
     );
     createField(
-        'directDomains', 'Домены напрямую',
+        'directDomains', xkmT("direct_domains"),
         'example.net', '#7eb7e8'
     );
     createField(
-        'vpnIPs', 'IP через VPN',
+        'vpnIPs', xkmT("ips_through_vpn"),
         '203.0.113.0/24\n2001:db8::/32', '#49d68a'
     );
     createField(
-        'directIPs', 'IP напрямую',
+        'directIPs', xkmT("direct_ips"),
         '198.51.100.0/24', '#7eb7e8'
     );
 
     createField(
-        'blockDomains', 'Блокируемые домены',
+        'blockDomains', xkmT("blocked_domains"),
         'example.com', '#ffb4b1'
     );
     createField(
-        'blockIPs', 'Блокируемые IP',
+        'blockIPs', xkmT("blocked_ips"),
         '192.0.2.0/24\n2001:db8:1::/48', '#ffb4b1'
     );
 
@@ -308,7 +308,7 @@
     // XKM_ROUTING_PROFILES_UI
 
     const profileTab = document.createElement('button');
-    profileTab.textContent = 'Профили';
+    profileTab.textContent = xkmT("profiles");
     tabs.appendChild(profileTab);
 
     const profilePanel = document.createElement('section');
@@ -316,7 +316,7 @@
     profilePanel.style.cssText = 'display:none;margin:18px 0';
 
     profilePanel.innerHTML = `
-        <h3>Сохранённые профили маршрутизации</h3>
+        <h3>${xkmT("saved_routing_profiles")}</h3>
 
         <select class="routing-profile-select"
             style="width:100%;padding:10px;background:#101821;color:#e5edf5;border:1px solid #354354;border-radius:6px;box-sizing:border-box">
@@ -327,16 +327,16 @@
         </div>
 
         <div style="display:flex;gap:8px;flex-wrap:wrap">
-            <button type="button" class="routing-profile-load">Загрузить</button>
-            <button type="button" class="routing-profile-update" disabled>Обновить профиль</button>
-            <button type="button" class="routing-profile-rename">Переименовать</button>
+            <button type="button" class="routing-profile-load">${xkmT("load")}</button>
+            <button type="button" class="routing-profile-update" disabled>${xkmT("update_profile")}</button>
+            <button type="button" class="routing-profile-rename">${xkmT("rename")}</button>
             <button type="button" class="routing-profile-delete"
-                style="color:#ef6868">Удалить</button>
+                style="color:#ef6868">${xkmT("delete")}</button>
         </div>
 
         <div style="border-top:1px solid #354354;margin-top:18px;padding-top:18px">
             <button type="button" class="routing-profile-save"
-                style="color:#70b7ff">＋ Сохранить текущие настройки</button>
+                style="color:#70b7ff">${xkmT("save_current_settings")}</button>
         </div>
     `;
 
@@ -374,18 +374,18 @@
         const p = selectedProfile();
 
         if (!p) {
-            profileDescription.textContent = 'Нет сохранённых профилей';
+            profileDescription.textContent = xkmT("no_saved_profiles");
         } else {
             const count = Object.values(p.custom)
                 .reduce((n, list) => n + list.length, 0);
 
             profileDescription.textContent =
                 (p.options.mode === 'foreign'
-                    ? 'Весь зарубежный'
-                    : 'Выборочная') +
-                ' · Источники: ' + p.enabled.length +
-                ' · ASN: ' + (p.options.asnEnabled ? 'Вкл.' : 'Выкл.') +
-                ' · Свои записи: ' + count;
+                    ? xkmT("foreign_traffic")
+                    : xkmT("selective")) +
+                xkmT("sources_2") + xkmNumber(p.enabled.length) +
+                ' · ASN: ' + (p.options.asnEnabled ? xkmT("on") : xkmT("off")) +
+                xkmT("custom_entries") + xkmNumber(count);
         }
 
         updateProfileButtons();
@@ -398,7 +398,7 @@
             cache:'no-store'
         });
 
-        if (!response.ok) throw new Error('Ошибка загрузки профилей');
+        if (!response.ok) throw new Error(xkmT("could_not_load_profiles"));
 
         const data = await response.json();
         routingProfiles = data.profiles.map(p => p.options.mode === "foreign" ? {...p, enabled:[]} : p);
@@ -406,7 +406,7 @@
         profileSelect.replaceChildren();
         const empty = document.createElement("option");
         empty.value = "";
-        empty.textContent = "Ручные настройки";
+        empty.textContent = xkmT("manual_settings");
         profileSelect.appendChild(empty);
 
         for (const p of routingProfiles) {
@@ -466,7 +466,7 @@
         const updating = payload.action === 'update';
         if (updating) {
             message.style.color = '#7eb7e8';
-            message.textContent = 'Обновление профиля…';
+            message.textContent = xkmT("updating_profile");
         }
 
         let saved = false;
@@ -482,7 +482,7 @@
 
             const result = await response.json();
 
-            if (!response.ok) throw new Error(result.message);
+            if (!response.ok) throw new Error(xkmApiMessage(result.message));
 
             saved = true;
             await refreshProfiles();
@@ -496,12 +496,12 @@
             describeProfile();
 
             message.style.color = '#49d68a';
-            message.textContent = result.message;
+            message.textContent = xkmApiMessage(result.message);
 
         } catch(e) {
             message.style.color = '#ef6868';
             message.textContent = updating && saved
-                ? 'Профиль обновлён. Не удалось перечитать список профилей.'
+                ? xkmT("profile_updated_could_not_reload_the_profile_list")
                 : e.message;
         } finally {
             busy = false;
@@ -510,7 +510,7 @@
     }
 
     profileSave.onclick = () => {
-        const name = prompt('Название профиля маршрутизации');
+        const name = prompt(xkmT("routing_profile_name"));
         if (name?.trim()) {
             profileAction({action:'save', name:name.trim()});
         }
@@ -521,7 +521,7 @@
 
         const profile = selectedProfile();
         const draft = readDraft();
-        if (!confirm('Перезаписать профиль «' + profile.name + '» настройками из редактора?')) return;
+        if (!confirm(xkmT("overwrite_profile") + profile.name + xkmT("with_the_settings_from_the_editor"))) return;
 
         return profileAction({action:'update', id:profile.id, ...draft});
     };
@@ -530,7 +530,7 @@
         const p = selectedProfile();
         if (!p) return;
 
-        const name = prompt('Новое название профиля', p.name);
+        const name = prompt(xkmT("new_profile_name"), p.name);
         if (name?.trim()) {
             profileAction({
                 action:'rename',
@@ -542,7 +542,7 @@
 
     profileDelete.onclick = () => {
         const p = selectedProfile();
-        if (p && confirm('Удалить профиль «'+p.name+'»?')) {
+        if (p && confirm(xkmT("delete_profile")+p.name+'»?')) {
             profileAction({action:'delete', id:p.id});
         }
     };
@@ -588,16 +588,16 @@
     let state = null;
     let busy = false;
     let successMessage = '';
-    const pendingChanges = 'Есть неприменённые настройки.';
+    const pendingChanges = xkmT("you_have_unapplied_settings");
 
     function header(data) {
         const mode = data.options.mode === "foreign"
-            ? "Весь зарубежный"
-            : "Выборочная";
+            ? xkmT("foreign_traffic")
+            : xkmT("selective");
 
         // XKM_ACTIVE_PROFILE
-        label.textContent = 'Маршрутизация: '+(data.activeProfile || mode)+
-            ' · '+data.enabled.length+'/'+data.available.length;
+        label.textContent = xkmT("routing_2")+(data.activeProfile || mode)+
+            ' · ' + xkmNumber(data.enabled.length) + '/' + xkmNumber(data.available.length);
         label.style.color = '#7eb7e8';
     }
 
@@ -650,7 +650,7 @@
         const pending = state?.categoryAssignmentsPending;
         save.disabled = busy || !(changed || pending);
         close.disabled = busy || (!!state && !changed);
-        close.textContent = state ? 'Отменить' : 'Перечитать';
+        close.textContent = state ? xkmT("cancel") : xkmT("reload");
         updateProfileButtons();
 
         if ((changed || pending) && (!message.textContent || message.textContent === successMessage)) {
@@ -662,14 +662,14 @@
 
         const foreign = modeSelect.value === "foreign";
         const choices = readCategoryChoices();
-        info.textContent = 'Черновик · ' +
-            (foreign ? 'VPN для выборочного режима: ' : 'VPN: ') + choices.vpn.length +
-            ' · Напрямую: ' + choices.direct.length + ' · Блокировать: ' + choices.block.length;
+        info.textContent = xkmT("draft") +
+            (foreign ? xkmT("vpn_for_selective_mode") : 'VPN: ') + xkmNumber(choices.vpn.length) +
+            xkmT("direct_2") + xkmNumber(choices.direct.length) + xkmT("block") + xkmNumber(choices.block.length);
 
         adsHint.textContent = adsSelect.value && categoryAction(choices, adsSelect.value)
-            ? 'Для этой категории действует явное назначение.'
+            ? xkmT("this_category_has_an_explicit_assignment")
             : adsSelect.options.length === 1
-                ? 'Добавьте рекламную категорию в разделе «Источники».'
+                ? xkmT("add_an_advertising_category_on_the_sources_tab")
                 : '';
 
         dialog.querySelectorAll('input,textarea,select').forEach(input => {
@@ -678,7 +678,7 @@
                 return;
             }
             if (input.matches('.routing-category-action')) {
-                input.options[1].textContent = foreign ? 'VPN (выборочный режим)' : 'Через VPN';
+                input.options[1].textContent = foreign ? xkmT("vpn_selective_mode") : xkmT("through_vpn");
                 input.disabled = busy || !state;
                 return;
             }
@@ -704,11 +704,11 @@
         const select = document.createElement('select');
         select.className = 'routing-category-action';
         select.dataset.source = source;
-        select.setAttribute('aria-label', 'Назначение категории ' + title.textContent);
+        select.setAttribute('aria-label', xkmT("category_assignment") + title.textContent);
         select.style.cssText = 'background:#101821;color:#e5edf5;border:1px solid #354354;';
         for (const [value, text] of [
-            ['', 'Отключена'], ['vpn', 'Через VPN'],
-            ['direct', 'Напрямую'], ['block', 'Блокировать']
+            ['', xkmT("disabled")], ['vpn', xkmT("through_vpn")],
+            ['direct', xkmT("direct")], ['block', xkmT("block_2")]
         ]) {
             const item = document.createElement('option');
             item.value = value;
@@ -719,7 +719,7 @@
         select.onchange = updateButtons;
 
         const active = categoryStatus.badge(liveAction);
-        active.setAttribute('aria-label', 'Действующее назначение: ' + active.textContent);
+        active.setAttribute('aria-label', xkmT("active_assignment") + active.textContent);
         if (description) {
             const detail = document.createElement('div');
             detail.className = 'routing-category-description';
@@ -736,13 +736,13 @@
     function renderAdCategories(data, choices) {
         const selected = choices.ads?.[0] || '';
         const available = data.adCategories || [];
-        adsSelect.replaceChildren(new Option('Выключена', ''));
+        adsSelect.replaceChildren(new Option(xkmT("off_2"), ''));
         for (const ref of available) {
             const name = names[ref];
             adsSelect.add(new Option(name ? name + ' (' + ref + ')' : ref, ref));
         }
         if (selected && !available.includes(selected)) {
-            adsSelect.add(new Option('Недоступная категория (' + selected + ')', selected));
+            adsSelect.add(new Option(xkmT("unavailable_category") + selected + ')', selected));
         }
         adsSelect.value = selected;
     }
@@ -792,17 +792,17 @@
         }
         filterCategories();
 
-        info.textContent = 'Активные источники: '+
-            data.enabled.length+' из '+data.available.length;
+        info.textContent = xkmT("active_sources")+
+            data.enabled.length+xkmT("of")+data.available.length;
 
         const asn = data.rules.find(r => r.tag === 'custom-asn-vpn');
-        asnTitle.textContent = asn ? "ASN (" + asn.ipCount + " подсетей)" : "ASN (не настроен)";
+        asnTitle.textContent = asn ? "ASN (" + xkmNumber(asn.ipCount) + xkmT("subnets") : xkmT("asn_not_configured");
 
         fixed.textContent = "";
 
         fixed.textContent +=
-            'Остальные правила и политика xkeen_full сохраняются. '+
-            'При применении VPN кратковременно переподключится.';
+            xkmT("other_rules_and_the_xkeen_full_policy_are_kept")+
+            xkmT("applying_settings_will_briefly_reconnect_the_vpn");
 
         updateButtons();
     }
@@ -812,14 +812,14 @@
         showSources();
         busy = true;
         state = null;
-        message.textContent = 'Загрузка...';
+        message.textContent = xkmT("loading");
         updateButtons();
 
         try {
             await render();
             message.textContent = '';
         } catch(e) {
-            message.textContent = 'Ошибка: '+e.message;
+            message.textContent = xkmT("error")+e.message;
             message.style.color = '#ef6868';
         } finally {
             busy = false;
@@ -847,7 +847,7 @@
         busy = true;
         updateButtons();
         message.style.color = '#7eb7e8';
-        message.textContent = 'Проверка и применение конфигурации...';
+        message.textContent = xkmT("validating_and_applying_configuration");
 
         let accepted = false;
         try {
@@ -863,26 +863,26 @@
             const result = await response.json();
 
             if (!response.ok) {
-                throw new Error(result.message || 'Ошибка применения');
+                throw new Error(xkmApiMessage(result.message) || xkmT("apply_failed"));
             }
 
             accepted = true;
             await render();
 
             if (!routingNeedsApply(payload)) {
-                successMessage = result.message;
+                successMessage = xkmApiMessage(result.message);
                 message.style.color = '#49d68a';
                 message.textContent = successMessage;
             } else {
                 message.style.color = '#e5be63';
-                message.textContent = 'Действующая конфигурация отличается от отправленных настроек.';
+                message.textContent = xkmT("the_active_configuration_differs_from_the_submitted_set");
             }
         } catch(e) {
             message.style.color = '#ef6868';
             if (accepted) {
                 state = null;
                 message.textContent =
-                    'Применение подтверждено сервером. Не удалось перечитать действующую конфигурацию.';
+                    xkmT("the_server_confirmed_the_change_could_not_reload_the_ac");
             } else {
                 try {
                     state = await readRouting();
@@ -971,7 +971,7 @@
     profileSelect.style.width = 'auto';
     profileSelect.style.minWidth = '250px';
     profileSelect.setAttribute('aria-label',
-        'Профиль маршрутизации');
+        xkmT("routing_profile"));
 
     const profileActions = profileLoad.parentElement;
     profileActions.insertBefore(profileSelect, profileLoad);
@@ -984,15 +984,15 @@
     sourceCard.className = 'xkm-routing-card';
 
     const sourceHeading = document.createElement('h3');
-    sourceHeading.textContent = 'Категории источников';
+    sourceHeading.textContent = xkmT("source_categories");
 
     const sourceLegend = categoryStatus.legend();
     sourceLegend.id = 'routing-category-legend';
     sourceGrid.setAttribute('aria-describedby', sourceLegend.id);
     const categorySearch = document.createElement('input');
     categorySearch.type = 'search';
-    categorySearch.placeholder = 'Код или название страны';
-    categorySearch.setAttribute('aria-label', 'Поиск зарегистрированных категорий');
+    categorySearch.placeholder = xkmT("code_or_country_name");
+    categorySearch.setAttribute('aria-label', xkmT("search_registered_categories"));
     categorySearch.style.cssText = 'background:#101821;color:#e5edf5;border:1px solid #53677d;padding:7px;max-width:100%';
     categorySearch.oninput = filterCategories;
     const searchCount = document.createElement('div');
@@ -1003,23 +1003,23 @@
     systemExceptions.setAttribute('aria-labelledby', 'routing-system-exceptions-title');
     const exceptionsTitle = document.createElement('h4');
     exceptionsTitle.id = 'routing-system-exceptions-title';
-    exceptionsTitle.textContent = 'Системные исключения';
+    exceptionsTitle.textContent = xkmT("system_exceptions");
     const exceptionsMode = document.createElement('p');
     exceptionsMode.className = 'routing-category-description';
     const exceptionsList = document.createElement('dl');
     const exceptionsHint = document.createElement('p');
     exceptionsHint.className = 'routing-category-description';
-    exceptionsHint.textContent = 'Xray использует первое подходящее правило. Приоритет private и force-proxy ' +
-        'зависит от порядка правил и входа. Для ru раньше может сработать пользовательское правило или назначение категории.';
+    exceptionsHint.textContent = xkmT("xray_uses_the_first_matching_rule_the_priority_of_priva") +
+        xkmT("depends_on_rule_order_and_the_inbound_a_custom_rule_or");
     systemExceptions.append(exceptionsTitle, exceptionsMode, exceptionsList, exceptionsHint);
     systemExceptions.hidden = true;
     sourceCard.append(sourceHeading, systemExceptions, info, sourceLegend, categorySearch, searchCount, sourceGrid);
 
     function renderSystemExceptions(data) {
-        const mode = data.options.mode === 'foreign' ? 'Весь зарубежный трафик' : 'Выборочная';
-        exceptionsMode.textContent = 'Действующий режим · ' + mode;
+        const mode = data.options.mode === 'foreign' ? xkmT("all_foreign_traffic") : xkmT("selective");
+        exceptionsMode.textContent = xkmT("active_mode") + mode;
         exceptionsList.replaceChildren();
-        for (const [id, label] of [['private', 'Частные и локальные сети'], ['ru', 'Российские IP']]) {
+        for (const [id, label] of [['private', xkmT("private_and_local_networks")], ['ru', xkmT("russian_ips")]]) {
             const title = document.createElement('dt');
             title.textContent = id + ' · ' + label;
             const detail = document.createElement('dd');
@@ -1028,12 +1028,12 @@
                 title.append(' ', categoryStatus.badge('system'));
                 for (const {position, inbounds} of rules) {
                     const line = document.createElement('div');
-                    const scope = inbounds.length ? inbounds.join(', ') : 'все входы';
-                    line.textContent = 'Правило ' + position + ' · Напрямую при совпадении · ' + scope;
+                    const scope = inbounds.length ? inbounds.join(', ') : xkmT("all_inbounds");
+                    line.textContent = xkmT("rule") + position + xkmT("direct_when_matched") + scope;
                     detail.appendChild(line);
                 }
             } else {
-                detail.textContent = rules ? 'Штатное правило не найдено.' : 'Сведения недоступны.';
+                detail.textContent = rules ? xkmT("the_standard_rule_was_not_found") : xkmT("details_are_unavailable");
             }
             exceptionsList.append(title, detail);
         }
@@ -1048,19 +1048,21 @@
             row.hidden = !row.dataset.search.includes(query);
             if (!row.hidden) visible++;
         }
-        searchCount.textContent = query ? 'Найдено: ' + visible + ' из ' + rows.length : 'Категорий: ' + rows.length;
+        searchCount.textContent = query
+            ? xkmT("found") + xkmNumber(visible) + xkmT("of") + xkmNumber(rows.length)
+            : xkmT("categories") + xkmNumber(rows.length);
     }
 
     const customCard = document.createElement('section');
     customCard.className = 'xkm-routing-card';
 
     const customHeading = document.createElement('h3');
-    customHeading.textContent = 'Пользовательские правила';
+    customHeading.textContent = xkmT("custom_rules");
 
     const blockHint = document.createElement('p');
     blockHint.className = 'routing-category-description';
-    blockHint.textContent = 'Для обычных входов после системной защиты частных сетей сначала действуют ' +
-        'пользовательские правила «Напрямую», затем ручная блокировка и правила «Через VPN».';
+    blockHint.textContent = xkmT("on_standard_inbounds_after_system_rules_protecting_priv") +
+        xkmT("custom_direct_rules_take_priority_followed_by_manual_bl");
     customCard.append(customHeading, blockHint, customGrid);
 
     const columns = document.createElement('div');
@@ -1072,12 +1074,12 @@
     modeCard.style.marginBottom = '14px';
 
     const modeHeading = document.createElement('h3');
-    modeHeading.textContent = 'Режим маршрутизации';
+    modeHeading.textContent = xkmT("routing_mode");
 
     const adsLabel = document.createElement('label');
     adsLabel.className = 'routing-option';
     const adsTitle = document.createElement('span');
-    adsTitle.textContent = 'Блокировка рекламы и трекеров';
+    adsTitle.textContent = xkmT("ad_and_tracker_blocking");
     const adsSelect = document.createElement('select');
     adsSelect.name = 'ad-blocking';
     adsSelect.style.cssText = 'background:#101821;color:#e5edf5;border:1px solid #354354;min-width:0;';
@@ -1093,9 +1095,9 @@
     const footer = save.parentElement;
     footer.className = 'xkm-routing-footer';
 
-    save.textContent = 'Применить настройки';
-    profileSave.textContent = 'Сохранить как профиль';
-    close.textContent = 'Отменить';
+    save.textContent = xkmT("apply_settings");
+    profileSave.textContent = xkmT("save_as_profile");
+    close.textContent = xkmT("cancel");
 
     footer.replaceChildren(save, profileSave, close);
     oldSaveRow.remove();
@@ -1142,7 +1144,7 @@
 
     // XKM_V140_PROFILE_ACTIONS
 
-    profileLoad.textContent = 'Применить профиль';
+    profileLoad.textContent = xkmT("apply_profile");
     profileLoad.style.background = '#0878c9';
     profileLoad.style.borderColor = '#168de2';
 
@@ -1197,7 +1199,7 @@
         if (profile && !profileAvailable(profile)) {
             profileSelect.value = previousSelection;
             message.style.color = '#ef6868';
-            message.textContent = 'Некоторые категории профиля недоступны.';
+            message.textContent = xkmT("some_profile_categories_are_unavailable");
             return;
         }
 
@@ -1207,7 +1209,7 @@
             if (!sameRouting(draft, state) &&
                 !sameRouting(draft, profile) &&
                 !(previous && sameRouting(draft, previous)) &&
-                !confirm('Заменить неприменённые настройки профилем?')) {
+                !confirm(xkmT("replace_unapplied_settings_with_this_profile"))) {
                 profileSelect.value = previousSelection;
                 return;
             }
@@ -1225,7 +1227,7 @@
         const profile = selectedProfile();
         const draft = readDraft();
         if (!sameRouting(draft, state) && !sameRouting(draft, profile) &&
-            !confirm('Заменить неприменённые настройки профилем?')) return;
+            !confirm(xkmT("replace_unapplied_settings_with_this_profile"))) return;
 
         return applyRouting(profile);
     };
@@ -1347,8 +1349,8 @@
 
         const button = document.createElement('button');
         button.type = 'button';
-        button.textContent = 'Импорт';
-        button.title = isIP ? 'Импорт BAT или TXT' : 'Импорт TXT';
+        button.textContent = xkmT("import");
+        button.title = isIP ? xkmT("import_bat_or_txt") : xkmT("import_txt");
         button.style.cssText = 'padding:5px 9px;font-size:12px';
 
         const fileInput = document.createElement('input');
@@ -1373,13 +1375,13 @@
 
             try {
                 if (file.size > 2 * 1024 * 1024) {
-                    throw new Error('Файл больше 2 МБ');
+                    throw new Error(xkmT("file_exceeds_2_mb"));
                 }
 
                 const isBat = /\.bat$/i.test(file.name);
 
                 if (isBat && !isIP) {
-                    throw new Error('BAT содержит IP-маршруты');
+                    throw new Error(xkmT("bat_files_contain_ip_routes"));
                 }
 
                 const bytes = new Uint8Array(await file.arrayBuffer());
@@ -1428,26 +1430,26 @@
                 );
 
                 const summary =
-                    'Найдено уникальных записей: ' + imported.size +
-                    '\nНовых записей: ' + added.length +
-                    '\nПропущено строк: ' + skipped;
+                    xkmT("unique_entries_found") + xkmNumber(imported.size) +
+                    xkmT("new_entries") + xkmNumber(added.length) +
+                    xkmT("skipped_lines") + xkmNumber(skipped);
 
                 if (!added.length) {
                     message.style.color = '#7eb7e8';
                     message.textContent =
-                        'Новых записей для импорта нет.';
+                        xkmT("no_new_entries_to_import");
                     alert(summary);
                     return;
                 }
 
                 if (current.size + added.length > 200) {
                     throw new Error(
-                        'Превышен лимит 200 записей. ' +
-                        'Импорт отменён. Найдено: ' + imported.size
+                        xkmT("the_200_entry_limit_was_exceeded") +
+                        xkmT("import_cancelled_found") + xkmNumber(imported.size)
                     );
                 }
 
-                if (!confirm(summary + '\n\nДобавить в поле?')) {
+                if (!confirm(summary + xkmT("add_to_this_field"))) {
                     return;
                 }
 
@@ -1455,14 +1457,14 @@
 
                 message.style.color = '#49d68a';
                 message.textContent =
-                    'Добавлено записей: ' + added.length +
-                    '. Маршрутизация пока не изменена.';
+                    xkmT("entries_added") + xkmNumber(added.length) +
+                    xkmT("routing_has_not_changed_yet");
 
                 updateButtons();
 
             } catch(e) {
                 message.style.color = '#ef6868';
-                message.textContent = 'Ошибка импорта: ' + e.message;
+                message.textContent = xkmT("import_error") + e.message;
                 alert(message.textContent);
             }
         };
@@ -1494,7 +1496,7 @@
         const button = document.createElement('button');
 
         button.type = 'button';
-        button.textContent = 'Из списка';
+        button.textContent = xkmT("from_list");
         button.style.cssText = 'padding:5px 9px;font-size:12px';
 
         row.appendChild(button);
@@ -1511,11 +1513,11 @@
 
         const action = document.createElement('button');
         action.type = 'button';
-        action.textContent = 'Добавить';
+        action.textContent = xkmT("add");
 
         const cancel = document.createElement('button');
         cancel.type = 'button';
-        cancel.textContent = 'Отмена';
+        cancel.textContent = xkmT("cancel_2");
         cancel.style.marginLeft = '8px';
 
         panel.append(select, action, cancel);
@@ -1532,7 +1534,7 @@
             action.disabled = true;
 
             const loading = document.createElement('option');
-            loading.textContent = 'Загрузка списков...';
+            loading.textContent = xkmT("loading_lists");
 
             select.appendChild(loading);
 
@@ -1544,7 +1546,7 @@
                 const data = await response.json();
 
                 if (!response.ok)
-                    throw new Error(data.message || 'Ошибка загрузки');
+                    throw new Error(xkmApiMessage(data.message) || xkmT("load_error"));
 
                 available = data.lists.filter(item =>
                     item.kind === (isIP ? 'ip' : 'domain'));
@@ -1555,14 +1557,14 @@
                     const option = document.createElement('option');
                     option.value = item.id;
                     option.textContent =
-                        item.name + ' (' + item.entries.length + ')';
+                        item.name + ' (' + xkmNumber(item.entries.length) + ')';
 
                     select.appendChild(option);
                 }
 
                 if (!available.length) {
                     const option = document.createElement('option');
-                    option.textContent = 'Нет подходящих списков';
+                    option.textContent = xkmT("no_matching_lists");
                     select.appendChild(option);
                 }
 
@@ -1600,7 +1602,7 @@
                 if (!(isIP ? validIP(value) : validDomain(value))) {
                     message.style.color = '#ef6868';
                     message.textContent =
-                        'Некорректная запись в пользовательском списке';
+                        xkmT("invalid_entry_in_the_custom_list");
                     return;
                 }
 
@@ -1610,7 +1612,7 @@
             if (current.size > 200) {
                 message.style.color = '#ef6868';
                 message.textContent =
-                    'Превышен лимит 200 записей в поле';
+                    xkmT("this_field_exceeds_the_200_entry_limit");
                 return;
             }
 
@@ -1620,9 +1622,9 @@
 
             message.style.color = '#49d68a';
             message.textContent =
-                'Добавлено записей из списка «' + list.name +
-                '»: ' + (current.size - before) +
-                '. Маршрутизация пока не изменена.';
+                xkmT("entries_added_from_list") + list.name +
+                '»: ' + xkmNumber(current.size - before) +
+                xkmT("routing_has_not_changed_yet");
 
             updateButtons();
         };
@@ -1651,7 +1653,7 @@
             !catalogNeedsRefresh || busy) return;
 
         if (draftChanged() &&
-            !confirm('Обновить список категорий и отменить неприменённые настройки?')) {
+            !confirm(xkmT("reload_the_category_list_and_discard_unapplied_settings"))) {
             return;
         }
 
@@ -1676,7 +1678,7 @@
     syncProfileNotice();
 
     readRouting().then(header).catch(() => {
-        label.textContent = 'Маршрутизация: ошибка';
+        label.textContent = xkmT("routing_error");
         label.style.color = '#ef6868';
     });
 })();

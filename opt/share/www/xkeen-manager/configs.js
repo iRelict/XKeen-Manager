@@ -6,16 +6,16 @@ const dialog = document.createElement('dialog');
 dialog.innerHTML = `
     <h2 id="editor-title"></h2>
     <div id="new-profile-fields">
-        <label>Название профиля</label>
+        <label>${xkmT("profile_name")}</label>
         <input id="new-profile-name" maxlength="120">
-        <label>Загрузить JSON-файл или вставить JSON / VLESS-ссылку</label>
+        <label>${xkmT("upload_a_json_file_or_paste_json_or_a_vless_link")}</label>
         <input type="file" id="config-file" accept=".json,.bak,application/json">
     </div>
     <textarea id="config-text" spellcheck="false"></textarea>
     <div id="editor-message"></div>
     <div class="editor-buttons">
-        <button id="editor-cancel">Закрыть</button>
-        <button class="primary" id="editor-save">Сохранить</button>
+        <button id="editor-cancel">${xkmT("close")}</button>
+        <button class="primary" id="editor-save">${xkmT("save")}</button>
     </div>
 `;
 
@@ -84,20 +84,20 @@ async function configRequest(data) {
 
     const result = await response.json();
 
-    if (!response.ok) throw new Error(result.message);
+    if (!response.ok) throw new Error(xkmApiMessage(result.message));
 
     return result;
 }
 
 function openAddProfile() {
     editingProfile = null;
-    editorTitle.textContent = 'Добавить профиль';
+    editorTitle.textContent = xkmT("add_profile");
     newFields.hidden = false;
     newName.value = '';
     editorText.value = '';
     if (typeof refreshJsonHighlight === "function") refreshJsonHighlight();
     editorText.readOnly = false;
-    editorText.placeholder = 'Вставь JSON или vless://ссылку...';
+    editorText.placeholder = xkmT("paste_json_or_a_vless_link");
     fileInput.value = '';
     editorMessage.textContent = '';
     editorSave.disabled = false;
@@ -106,12 +106,12 @@ function openAddProfile() {
 
 async function openConfig(profile) {
     editingProfile = profile;
-    editorTitle.textContent = 'Конфиг: ' + profile.title;
+    editorTitle.textContent = xkmT("configuration") + profile.title;
     newFields.hidden = true;
     editorText.value = '';
     if (typeof refreshJsonHighlight === "function") refreshJsonHighlight();
     editorText.readOnly = true;
-    editorMessage.textContent = 'Загрузка...';
+    editorMessage.textContent = xkmT("loading");
     editorSave.disabled = true;
 
     dialog.showModal();
@@ -128,7 +128,7 @@ async function openConfig(profile) {
         editorSave.disabled = profile.active;
 
         editorMessage.textContent = profile.active
-            ? 'Активный профиль. Для редактирования переключись на другой.'
+            ? xkmT("this_profile_is_active_switch_to_another_profile_before")
             : '';
 
     } catch (e) {
@@ -141,7 +141,7 @@ fileInput.onchange = async () => {
     if (!file) return;
 
     if (file.size > 100000) {
-        editorMessage.textContent = 'Файл слишком большой';
+        editorMessage.textContent = xkmT("file_is_too_large");
         return;
     }
 
@@ -160,14 +160,14 @@ editorSave.onclick = async () => {
     try {
         config = parseImport(editorText.value, !editingProfile);
     } catch (e) {
-        editorMessage.textContent = 'Ошибка импорта: ' + e.message;
+        editorMessage.textContent = xkmT("import_error") + e.message;
         return;
     }
 
     const title = newName.value.trim();
 
     if (!editingProfile && !title) {
-        editorMessage.textContent = 'Укажи название профиля';
+        editorMessage.textContent = xkmT("enter_a_profile_name");
         return;
     }
 
@@ -181,7 +181,7 @@ editorSave.onclick = async () => {
 
     configBusy = true;
     editorSave.disabled = true;
-    editorMessage.textContent = 'Проверка конфигурации Xray...';
+    editorMessage.textContent = xkmT("validating_the_xray_configuration");
 
     try {
         await configRequest({
@@ -199,7 +199,7 @@ editorSave.onclick = async () => {
                     value:title
                 });
             } catch (e) {
-                alert('Профиль создан, но название не сохранено.');
+                alert(xkmT("the_profile_was_created_but_its_name_could_not_be_saved"));
             }
         }
 
@@ -219,7 +219,7 @@ document.getElementById('editor-cancel').onclick = () => {
 };
 
 async function deleteProfile(profile) {
-    if (!confirm('Удалить профиль «' + profile.title + '»?')) return;
+    if (!confirm(xkmT("delete_profile") + profile.title + '»?')) return;
 
     try {
         await configRequest({
@@ -230,7 +230,7 @@ async function deleteProfile(profile) {
         await loadProfiles();
 
     } catch (e) {
-        alert('Ошибка удаления: ' + e.message);
+        alert(xkmT("delete_error") + e.message);
     }
 }
 

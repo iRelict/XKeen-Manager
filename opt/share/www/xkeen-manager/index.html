@@ -32,6 +32,8 @@ input{width:100%;min-width:110px;background:#131c27;color:#e5e9f0;border:1px sol
 .connect{border-color:#2996f3;color:#8dccff}
 .disconnect{border-color:#e4b83a;color:#ffda69}
 .delete{border-color:#df5555;color:#ff7777}
+.language-picker{display:flex;align-items:center;gap:8px;font-size:13px}
+.language-picker select{background:#1b2634;color:#e5edf5;border:1px solid #53677d;border-radius:4px;padding:4px 6px}
 </style>
 </head>
 <body>
@@ -39,12 +41,13 @@ input{width:100%;min-width:110px;background:#131c27;color:#e5e9f0;border:1px sol
 <header>
 <div>
 <h1>XKeen Manager</h1>
-<div id="status">Загрузка...</div>
+<div id="status" data-i18n="loading">Загрузка...</div>
 </div>
+<label class="language-picker" for="xkm-language"><span data-i18n="language">Язык</span> <select id="xkm-language"><option value="ru">RU</option><option value="en">EN</option></select></label>
 <div class="toolbar">
-<button class="primary" disabled>＋ Добавить профиль</button>
-<button disabled>Проверить все</button>
-<button onclick="loadProfiles()">⟳ Обновить список</button>
+<button class="primary" disabled data-i18n="add_profile_2">＋ Добавить профиль</button>
+<button disabled data-i18n="check_all">Проверить все</button>
+<button onclick="loadProfiles()" data-i18n="refresh_list">⟳ Обновить список</button>
 </div>
 </header>
 
@@ -53,21 +56,24 @@ input{width:100%;min-width:110px;background:#131c27;color:#e5e9f0;border:1px sol
 <thead>
 <tr>
 <th>№</th>
-<th>Порядок</th>
-<th>Профиль</th>
-<th>Статус</th>
-<th>Задержка</th>
-<th>Комментарий</th>
-<th>Конфиг</th>
-<th>Проверка</th>
-<th>Подключение</th>
-<th>Удаление</th>
+<th data-i18n="order">Порядок</th>
+<th data-i18n="profile">Профиль</th>
+<th data-i18n="status">Статус</th>
+<th data-i18n="latency">Задержка</th>
+<th data-i18n="comment">Комментарий</th>
+<th data-i18n="configuration_2">Конфиг</th>
+<th data-i18n="check_2">Проверка</th>
+<th data-i18n="connection">Подключение</th>
+<th data-i18n="delete_2">Удаление</th>
 </tr>
 </thead>
 <tbody id="profiles"></tbody>
 </table>
 </div>
 
+<script src="locale-ru.js"></script>
+<script src="locale-en.js"></script>
+<script src="locale-v140.js"></script>
 <script src="control.js"></script>
 <script src="metadata.js"></script>
 <script src="configs.js"></script>
@@ -100,15 +106,15 @@ async function loadProfiles(){
                 <td><input class="name" readonly></td>
                 <td>
                     <span class="dot ${p.active?'green':''}"></span>
-                    ${p.active?'Активен':'Не проверен'}
+                    ${p.active?xkmT("active"):xkmT("untested")}
                 </td>
                 <td class="center">—</td>
-                <td><input placeholder="Комментарий" readonly></td>
+                <td><input placeholder="${xkmT("comment")}" readonly></td>
                 <td class="center"><button disabled>✎</button></td>
-                <td><button class="connect" disabled>Проверить</button></td>
+                <td><button class="connect" disabled>${xkmT("check")}</button></td>
                 <td>
                     <button class="${p.active?'disconnect':'connect'}" disabled>
-                        ${p.active?'Отключить':'Подключить'}
+                        ${p.active?xkmT("disconnect"):xkmT("connect")}
                     </button>
                 </td>
                 <td class="center"><button class="delete" disabled>🗑</button></td>
@@ -130,11 +136,11 @@ async function loadProfiles(){
 
         const active=profiles.find(p=>p.active);
         status.textContent=active
-            ? '🟢 Активный профиль: '+active.title
-            : '⚪ Нет активного профиля';
+            ? xkmT("active_profile")+active.title
+            : xkmT("no_active_profile");
 
     } catch(e){
-        status.textContent='Ошибка загрузки: '+e.message;
+        status.textContent=xkmT("load_error_2")+e.message;
     }
 }
 

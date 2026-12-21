@@ -12,7 +12,7 @@ function metadataRequest(data) {
             body: JSON.stringify(data)
         });
         const result = await response.json();
-        if (!response.ok) throw new Error(result.message);
+        if (!response.ok) throw new Error(xkmApiMessage(result.message));
     });
 
     metadataQueue = task.catch(() => {});
@@ -51,10 +51,10 @@ function enableMetadata(row, profile, index, profiles) {
 
                 if (field === 'title' && profile.active && !switching) {
                     document.getElementById('status').textContent =
-                        '🟢 Активный профиль: ' + input.value;
+                        xkmT("active_profile") + input.value;
                 }
             } catch (e) {
-                alert('Ошибка сохранения: ' + e.message);
+                alert(xkmT("save_error") + e.message);
                 await loadProfiles();
             }
         });
@@ -84,7 +84,7 @@ async function moveProfile(profiles, index, direction) {
         await metadataRequest({action: 'order', order});
         await loadProfiles();
     } catch (e) {
-        alert('Ошибка сортировки: ' + e.message);
+        alert(xkmT("reordering_error") + e.message);
     } finally {
         moving = false;
     }

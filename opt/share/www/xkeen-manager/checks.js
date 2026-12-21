@@ -9,7 +9,7 @@ checkAllButton.disabled = false;
 checkAllButton.onclick = () => {
     if (checking) {
         cancelRequested = true;
-        checkAllButton.textContent = 'Остановка...';
+        checkAllButton.textContent = xkmT("stopping");
         checkAllButton.disabled = true;
         return;
     }
@@ -32,7 +32,7 @@ async function checkRequest(name) {
 
     const result = await response.json();
 
-    if (!response.ok) throw new Error(result.message);
+    if (!response.ok) throw new Error(xkmApiMessage(result.message));
 }
 
 function enableCheckActions(row, profile) {
@@ -50,33 +50,33 @@ function enableCheckActions(row, profile) {
     const dot = document.createElement('span');
     dot.className = 'dot';
 
-    let label = profile.active ? 'Активен' : 'Не проверен';
+    let label = profile.active ? xkmT("active") : xkmT("untested");
 
     if (profile.active) dot.style.background = '#28df71';
 
     if (profile.check) {
         const c = profile.check;
-        const state = c.available ? 'Доступен' : 'Недоступен';
+        const state = c.available ? xkmT("reachable") : xkmT("unreachable");
 
-        label = profile.active ? 'Активен · ' + state : state;
+        label = profile.active ? xkmT("active_2") + state : state;
 
         dot.style.background = c.available ? '#28df71' : '#f06464';
 
         delay.textContent = c.latency === null
             ? '—'
-            : c.latency + ' мс';
+            : xkmNumber(c.latency) + xkmT("ms");
 
         const checkedAt = new Date(c.checked_at * 1000);
 
-        cell.title = 'Последняя независимая проверка: ' +
-            checkedAt.toLocaleString('ru-RU');
+        cell.title = xkmT("last_independent_check") +
+            checkedAt.toLocaleString(xkmLocale());
 
         if (Date.now() - checkedAt.getTime() > 90 * 60 * 1000) {
             dot.style.background = '#e4b83a';
-            label += ' (устар.)';
+            label += xkmT("stale");
         }
 
-        delay.title = 'Время HTTPS-запроса через профиль';
+        delay.title = xkmT("https_request_time_through_the_profile");
 
         cell.append(dot, document.createTextNode(label));
 
@@ -85,7 +85,7 @@ function enableCheckActions(row, profile) {
         timestamp.style.cssText =
             'display:block;margin:5px 0 0 18px;font-size:11px;color:#99a7b8';
 
-        timestamp.textContent = checkedAt.toLocaleString('ru-RU', {
+        timestamp.textContent = checkedAt.toLocaleString(xkmLocale(), {
             day:'2-digit',
             month:'2-digit',
             hour:'2-digit',
@@ -117,8 +117,8 @@ async function checkProfiles(names) {
 
     checkAllButton.disabled = !batch;
     checkAllButton.textContent = batch
-        ? 'Остановить проверку'
-        : 'Проверяется...';
+        ? xkmT("stop_checking")
+        : xkmT("checking");
 
     const errors = [];
 
@@ -137,7 +137,7 @@ async function checkProfiles(names) {
                 : name;
 
             document.getElementById('status').textContent =
-                '⏳ Проверка ' + (i + 1) + '/' + names.length + ': ' + title;
+                xkmT("checking_2") + (i + 1) + '/' + names.length + ': ' + title;
 
             for (const row of document.querySelectorAll('#profiles tr')) {
                 row.querySelectorAll('button').forEach(b => b.disabled = true);
@@ -145,7 +145,7 @@ async function checkProfiles(names) {
 
                 if (row.dataset.profile === name) {
                     row.cells[8].querySelector('button').textContent =
-                        'Проверяется...';
+                        xkmT("checking");
                 }
             }
 
@@ -165,13 +165,13 @@ async function checkProfiles(names) {
         toolbarButtons[2].disabled = false;
 
         checkAllButton.disabled = false;
-        checkAllButton.textContent = 'Проверить все';
+        checkAllButton.textContent = xkmT("check_all");
 
         await loadProfiles();
     }
 
     if (errors.length) {
-        alert('Ошибки диагностики:\n' + errors.join('\n'));
+        alert(xkmT("diagnostic_errors") + errors.join('\n'));
     }
 }
 
@@ -179,7 +179,7 @@ async function checkProfiles(names) {
 (() => {
     const button = document.createElement('button');
     button.type = 'button';
-    button.textContent = 'Автопроверка...';
+    button.textContent = xkmT("automatic_checks");
     button.disabled = true;
     document.querySelector('.toolbar').appendChild(button);
 
@@ -202,14 +202,14 @@ async function checkProfiles(names) {
             enabled = data.enabled;
 
             button.textContent = enabled
-                ? '● Автопроверка: Вкл.'
-                : '○ Автопроверка: Выкл.';
+                ? xkmT("automatic_checks_on")
+                : xkmT("automatic_checks_off");
 
             button.style.color = enabled ? '#28df71' : '#99a7b8';
             button.setAttribute('aria-pressed', String(enabled));
-            button.title = 'Автоматическая проверка раз в час';
+            button.title = xkmT("automatic_check_once_an_hour");
         } catch (e) {
-            button.textContent = 'Автопроверка: ошибка';
+            button.textContent = xkmT("automatic_checks_error");
         } finally {
             button.disabled = false;
         }
@@ -241,8 +241,7 @@ async function refreshCheckStatuses() {
             const profile = byName.get(row.dataset.profile);
             if (!profile) continue;
 
-            const active = row.cells[9].querySelector('button')
-                ?.textContent.trim() === 'Отключить';
+            const active = row.classList.contains('active');
 
             if (active !== profile.active) continue;
 
