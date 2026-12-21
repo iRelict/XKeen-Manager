@@ -244,14 +244,6 @@
         };
     }
 
-    function optionsChanged() {
-        const options = readOptions();
-
-        return options.mode !== state.options.mode ||
-            options.asnEnabled !== state.options.asnEnabled;
-    }
-
-
     const customGrid = document.createElement('div');
     customGrid.className = 'routing-custom-grid';
 
@@ -359,9 +351,11 @@
     }
 
     function updateProfileButtons() {
-        const exists = !!selectedProfile();
+        const profile = selectedProfile();
+        const exists = !!profile;
 
-        profileLoad.disabled = busy || !state || !exists;
+        profileLoad.disabled = busy || !state || !profile ||
+            sameRouting(profile, state) || !profileAvailable(profile);
         profileRename.disabled = busy || !exists;
         profileDelete.disabled = busy || !exists;
 
@@ -526,9 +520,7 @@
         }
     };
 
-    profileLoad.onclick = () => {
-        const p = selectedProfile();
-        if (!p || busy) return;
+    function loadProfileDraft(p) {
 
         if (p.options.mode !== "foreign")
         sourceGrid.querySelectorAll('input').forEach(input => {
@@ -542,13 +534,7 @@
         modeSelect.value = p.options.mode;
         updateModeHint();
         asnCheckbox.checked = p.options.asnEnabled;
-
-        message.style.color = '#7eb7e8';
-        message.textContent = 'Профиль загружен. Для изменения маршрутизации нажмите «Применить».';
-
-        updateButtons();
-    };
-
+    }
 
     function readCustom() {
         const result = {};
@@ -564,16 +550,6 @@
         return result;
     }
 
-    function customChanged() {
-        const values = readCustom();
-
-        return Object.keys(fields).some(key =>
-            JSON.stringify(values[key]) !==
-            JSON.stringify([...(state.custom?.[key] || [])].sort())
-        );
-    }
-
-
     const info = dialog.querySelector('.routing-info');
     const fixed = dialog.querySelector('.routing-fixed');
     const message = dialog.querySelector('.routing-message');
@@ -584,6 +560,8 @@
 
     let state = null;
     let busy = false;
+    let successMessage = '';
+    const pendingChanges = 'Есть неприменённые настройки.';
 
     function header(data) {
         const mode = data.options.mode === "foreign"
@@ -617,13 +595,29 @@
             .map(input => input.value);
     }
 
+    function readDraft() {
+        return {enabled: selected(), custom: readCustom(), options: readOptions()};
+    }
+
     function updateButtons() {
-        const changed = state &&
-            (JSON.stringify(selected()) !== JSON.stringify(state.enabled) || customChanged() || optionsChanged());
+        const changed = draftChanged();
 
         save.disabled = busy || !changed;
-        close.disabled = busy;
+        close.disabled = busy || (!!state && !changed);
+        close.textContent = state ? 'Отменить' : 'Перечитать';
         updateProfileButtons();
+
+        if (changed && (!message.textContent || message.textContent === successMessage)) {
+            message.style.color = '#e5be63';
+            message.textContent = pendingChanges;
+        } else if (!changed && message.textContent === pendingChanges) {
+            message.textContent = '';
+        }
+
+        info.textContent = modeSelect.value === "foreign"
+            ? "Категории в этом режиме не используются"
+            : 'Выбрано категорий: ' + selected().length + ' из ' +
+                (state ? state.available.length : 0);
 
         dialog.querySelectorAll('input,textarea,select').forEach(input => {
             input.disabled = busy || (modeSelect.value === "foreign" && sourceGrid.contains(input)) || (input === asnCheckbox && (!state || !state.rules.some(r => r.tag === "custom-asn-vpn")));
@@ -719,19 +713,20 @@
         if (busy) e.preventDefault();
     });
 
-    save.onclick = async () => {
-        if (busy || !state) return;
-
-        if (modeSelect.value === "foreign") {
-            rememberSources([...sourceGrid.querySelectorAll("input:checked")].map(input => input.value));
-        }
-        const enabled = selected();
+    async function applyRouting({enabled, custom, options}) {
+        const payload = {
+            enabled: options.mode === "foreign" ? [] : enabled,
+            custom: Object.fromEntries(Object.keys(fields).map(key => [key, custom[key] || []])),
+            options
+        };
+        if (busy || !state || sameRouting(payload, state)) return;
 
         busy = true;
         updateButtons();
         message.style.color = '#e5be63';
         message.textContent = 'Проверка и применение конфигурации...';
 
+        let accepted = false;
         try {
             const response = await fetch('routing-v140.cgi', {
                 method:'POST',
@@ -739,7 +734,7 @@
                     'Content-Type':'application/json',
                     'X-XKeen-Manager':'1'
                 },
-                body:JSON.stringify({enabled, custom:readCustom(), options:readOptions()})
+                body:JSON.stringify(payload)
             });
 
             const result = await response.json();
@@ -748,19 +743,43 @@
                 throw new Error(result.message || 'Ошибка применения');
             }
 
+            accepted = true;
+            if (options.mode === "foreign") {
+                rememberSources([...sourceGrid.querySelectorAll("input:checked")].map(input => input.value));
+            }
             await render();
 
-            message.style.color = '#49d68a';
-            message.textContent = result.message;
-
+            if (sameRouting(payload, state)) {
+                successMessage = result.message;
+                message.style.color = '#49d68a';
+                message.textContent = successMessage;
+            } else {
+                message.style.color = '#e5be63';
+                message.textContent = 'Действующая конфигурация отличается от отправленных настроек.';
+            }
         } catch(e) {
-            try { await render(); } catch (_) { state = null; }
             message.style.color = '#ef6868';
-            message.textContent = e.message;
+            if (accepted) {
+                state = null;
+                message.textContent =
+                    'Применение подтверждено сервером. Не удалось перечитать действующую конфигурацию.';
+            } else {
+                try {
+                    state = await readRouting();
+                    header(state);
+                } catch (_) {
+                    state = null;
+                }
+                message.textContent = e.message;
+            }
         } finally {
             busy = false;
             updateButtons();
         }
+    }
+
+    save.onclick = () => {
+        if (!save.disabled) return applyRouting(readDraft());
     };
 
     // XKM_V140_LAYOUT
@@ -921,18 +940,10 @@
     label.style.display = 'block';
     label.style.marginBottom = '14px';
 
-    const loadProfileDraft = profileLoad.onclick;
-    const originalUpdateButtons = updateButtons;
-
     let previousSelection = profileSelect.value;
 
     function draftChanged() {
-        return !!state && (
-            JSON.stringify(selected()) !==
-                JSON.stringify(state.enabled) ||
-            customChanged() ||
-            optionsChanged()
-        );
+        return !!state && !sameRouting(readDraft(), state);
     }
 
     function sameList(a, b) {
@@ -940,37 +951,18 @@
             JSON.stringify([...b].sort());
     }
 
-    function matchesProfile(p) {
-        if (!p || !state) return false;
-
-        const custom = readCustom();
-        const options = readOptions();
-
-        return sameList(selected(), p.enabled) &&
-            options.mode === p.options.mode &&
-            options.asnEnabled === p.options.asnEnabled &&
+    function sameRouting(a, b) {
+        return a.options.mode === b.options.mode &&
+            a.options.asnEnabled === b.options.asnEnabled &&
+            (a.options.mode === "foreign" || sameList(a.enabled, b.enabled)) &&
             Object.keys(fields).every(key =>
-                sameList(custom[key], p.custom[key] || [])
+                sameList(a.custom?.[key] || [], b.custom?.[key] || [])
             );
     }
 
-    updateButtons = function() {
-        originalUpdateButtons();
-
-        const changed = draftChanged();
-        const preview = matchesProfile(selectedProfile());
-
-        save.disabled = busy || !changed || preview;
-        profileLoad.disabled = busy || !changed || !preview;
-
-        profileSave.disabled = busy || !state || changed;
-        close.disabled = busy || !changed;
-
-        info.textContent = 'Выбрано категорий: ' +
-            selected().length + ' из ' +
-            (state ? state.available.length : 0);
-        if (modeSelect.value === "foreign") info.textContent = "Категории в этом режиме не используются";
-    };
+    function profileAvailable(profile) {
+        return profile.enabled.every(source => state.available.includes(source));
+    }
 
     const originalDescribeProfile = describeProfile;
 
@@ -983,48 +975,41 @@
     profileSelect.onchange = () => {
         if (busy || !state) return;
 
-        const previous = routingProfiles.find(
-            p => p.id === previousSelection
-        );
-
-        if (draftChanged() &&
-            selectedProfile() &&
-            !matchesProfile(selectedProfile()) &&
-            !matchesProfile(previous) &&
-            !confirm('Заменить неприменённые настройки профилем?')) {
-
+        const profile = selectedProfile();
+        if (profile && !profileAvailable(profile)) {
             profileSelect.value = previousSelection;
+            message.style.color = '#ef6868';
+            message.textContent = 'Некоторые категории профиля недоступны.';
             return;
         }
 
-        const p = selectedProfile();
-
-        if (p) {
-            if (p.enabled.some(s => !state.available.includes(s))) {
+        if (profile) {
+            const draft = readDraft();
+            const previous = routingProfiles.find(p => p.id === previousSelection);
+            if (!sameRouting(draft, state) &&
+                !sameRouting(draft, profile) &&
+                !(previous && sameRouting(draft, previous)) &&
+                !confirm('Заменить неприменённые настройки профилем?')) {
                 profileSelect.value = previousSelection;
-
-                message.style.color = '#ef6868';
-                message.textContent =
-                    'Некоторые категории профиля недоступны.';
-
                 return;
             }
 
-            loadProfileDraft();
-
-            message.style.color = '#7eb7e8';
-            message.textContent =
-                'Настройки профиля показаны. ' +
-                'Для применения нажмите «Применить профиль».';
+            loadProfileDraft(profile);
+            message.textContent = '';
         }
 
         describeProfile();
     };
 
     profileLoad.onclick = () => {
-        if (!profileLoad.disabled) {
-            save.onclick();
-        }
+        if (profileLoad.disabled) return;
+
+        const profile = selectedProfile();
+        const draft = readDraft();
+        if (!sameRouting(draft, state) && !sameRouting(draft, profile) &&
+            !confirm('Заменить неприменённые настройки профилем?')) return;
+
+        return applyRouting(profile);
     };
 
     modeSelect.onchange = () => {

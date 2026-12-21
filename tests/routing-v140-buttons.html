@@ -1,0 +1,264 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<title>Тест кнопок маршрутизации v1.4.0</title>
+<!-- Открыть локально в браузере из каталога tests после применения патча. CGI подменён. -->
+<div id="status"></div>
+<main id="xkm-routing"></main>
+<pre id="result">RUNNING</pre>
+<script>
+    const cdn77 = 'ext:zkeenip.dat:cdn77';
+    const media = 'ext:geosite_fixture.dat:media';
+    const emptyCustom = {vpnDomains: [], directDomains: [], vpnIPs: [], directIPs: []};
+    const selective = {mode: 'selective', asnEnabled: false};
+    const initial = {enabled: [media, cdn77], custom: emptyCustom, options: selective};
+    const profiles = [
+        {id: 'cdn77', name: 'CDN77 включена', ...initial},
+        {
+            id: 'foreign', name: 'Зарубежный трафик',
+            enabled: [], custom: emptyCustom, options: {...selective, mode: 'foreign'}
+        },
+        {
+            id: 'missing', name: 'Недоступная категория',
+            ...initial, enabled: ['ext:geosite_fixture.dat:missing']
+        }
+    ];
+
+    let live = structuredClone(initial);
+    const posts = [];
+    let reads = 0;
+    let failedRead = false;
+    let postReply;
+    const confirmations = [];
+    let accept = false;
+    window.confirm = text => {
+        confirmations.push(text);
+        return accept;
+    };
+    window.alert = () => {};
+    window.addEventListener('error', event => {
+        document.querySelector('#result').append('\nERROR ' + event.message);
+    });
+
+    function reply(data, status = 200) {
+        return {ok: status >= 200 && status < 300, status, json: async () => structuredClone(data)};
+    }
+
+    window.fetch = async (url, options = {}) => {
+        if (url === 'routing-profiles-v140.cgi' && !options.method) {
+            return reply({profiles});
+        }
+        if (url !== 'routing-v140.cgi') throw new Error('Unexpected request: ' + url);
+        if (options.method === 'POST') {
+            const payload = JSON.parse(options.body);
+            posts.push(payload);
+            if (postReply) return postReply(payload);
+            live = {...payload, enabled: [...payload.enabled].reverse()};
+            return reply({message: 'Маршрутизация сохранена'});
+        }
+        reads++;
+        if (failedRead) {
+            failedRead = false;
+            return reply({}, 503);
+        }
+        return reply({
+            ...live,
+            available: [media, cdn77],
+            rules: [],
+            activeProfile: reads <= 2 ? profiles[0].name : null
+        });
+    };
+</script>
+<script src="../opt/share/www/xkeen-manager/routing-v140.js"></script>
+<script>
+    const result = document.getElementById('result');
+    const settings = document.querySelector('.routing-save');
+    const applyProfile = document.querySelector('.routing-profile-load');
+    const profileSelect = document.querySelector('.routing-profile-select');
+    const cancel = document.querySelector('.routing-close');
+    const status = document.querySelector('.routing-message');
+    const profileStatus = document.querySelector('[role=status]');
+    const mode = document.querySelector('select:has(option[value=selective])');
+    const direct = document.querySelector('textarea[aria-label="Домены напрямую"]');
+    const cdn = () => document.querySelector('input[value="' + cdn77 + '"]');
+
+    function assert(condition, title) {
+        if (!condition) throw new Error(title);
+    }
+
+    function buttons(settingsEnabled, profileEnabled, title) {
+        assert(settings.disabled === !settingsEnabled && applyProfile.disabled === !profileEnabled,
+            title + ' (settings=' + !settings.disabled + ', profile=' + !applyProfile.disabled + ')');
+    }
+
+    function change(input, value) {
+        if (input.type === 'checkbox') input.checked = value;
+        else input.value = value;
+        input.dispatchEvent(new Event('change', {bubbles: true}));
+    }
+
+    function type(value) {
+        direct.value = value;
+        direct.dispatchEvent(new Event('input', {bubbles: true}));
+    }
+
+    function tab(name) {
+        document.dispatchEvent(new CustomEvent('xkm:tab', {detail: name}));
+    }
+
+    // Wait for the mocked CGI promises, render and MutationObserver to settle.
+    const settled = () => new Promise(resolve => setTimeout(resolve, 0));
+
+    async function run() {
+        tab('routing');
+        await settled();
+        assert(profileSelect.value === 'cdn77', 'Saved CDN77 profile is selected');
+        buttons(false, false, 'Initial snapshot is a no-op');
+
+        change(cdn(), false);
+        buttons(true, false, 'Removing CDN77 changes only the draft');
+
+        let releasePost;
+        postReply = payload => new Promise(resolve => {
+            releasePost = () => {
+                live = payload;
+                resolve(reply({message: 'Маршрутизация сохранена'}));
+            };
+        });
+        settings.click();
+        buttons(false, false, 'Both buttons are disabled while POST is pending');
+        applyProfile.click();
+        assert(posts.length === 1 && !posts[0].enabled.includes(cdn77), 'One manual POST without CDN77');
+        const readCount = reads;
+        releasePost();
+        await settled();
+        postReply = undefined;
+        assert(reads === readCount + 1 && !cdn().checked, 'Successful apply re-reads live state');
+        const profileAvailableAfterApply = !applyProfile.disabled;
+        assert(status.textContent === 'Маршрутизация сохранена', 'Success is shown at the footer');
+        assert(profileStatus.textContent === status.textContent, 'Profile status mirrors the footer');
+
+        change(cdn(), true);
+        buttons(true, true, 'Re-checking CDN77 enables both independent actions');
+        assert(profileAvailableAfterApply, 'The saved profile differed from live immediately after apply');
+        assert(!status.textContent.includes('сохранена'), 'Editing clears the previous success');
+        result.append('\nPASS CDN77, busy state and refresh');
+
+        type('draft.example');
+        const beforeCancel = confirmations.length;
+        applyProfile.click();
+        await settled();
+        assert(confirmations.length === beforeCancel + 1 && posts.length === 1,
+            'Declining profile application sends no POST when edits would be replaced');
+        assert(direct.value === 'draft.example', 'Declining keeps the manual draft');
+        accept = true;
+        applyProfile.click();
+        await settled();
+        accept = false;
+        assert(posts.length === 2 && posts[1].enabled.includes(cdn77) &&
+            posts[1].custom.directDomains.length === 0,
+            'Apply profile sends the stored profile even when the draft is different');
+        buttons(false, false, 'Live, draft and profile agree after applying the profile');
+        result.append('\nPASS independent profile payload and confirmation');
+
+        type('manual.example');
+        buttons(true, false, 'The applied profile stays a no-op while the manual draft is dirty');
+        const beforeInvalid = confirmations.length;
+        change(profileSelect, 'missing');
+        assert(profileSelect.value === 'cdn77' && direct.value === 'manual.example' &&
+            confirmations.length === beforeInvalid, 'Unavailable profile is rejected before asking to discard edits');
+        tab('sources');
+        tab('routing');
+        await settled();
+        assert(direct.value === 'manual.example', 'Switching tabs preserves the draft');
+        cancel.click();
+        await settled();
+        assert(!direct.value && posts.length === 2, 'Cancel re-reads live state without posting');
+        buttons(false, false, 'Cancel leaves both actions unavailable');
+        result.append('\nPASS unavailable profile, tabs and cancel');
+
+        change(profileSelect, 'foreign');
+        buttons(true, true, 'Foreign profile preview differs from live selective settings');
+        applyProfile.click();
+        await settled();
+        assert(posts.length === 3 && posts[2].options.mode === 'foreign' &&
+            posts[2].enabled.length === 0, 'Foreign profile submits no selective categories');
+        buttons(false, false, 'Foreign apply becomes a no-op after refresh');
+        change(mode, 'selective');
+        assert(cdn().checked, 'Returning to selective restores CDN77 in the draft');
+        buttons(true, false, 'Changing mode dirties only the manual draft');
+        postReply = payload => {
+            live = payload;
+            return reply({message: 'Нет изменений'});
+        };
+        settings.click();
+        await settled();
+        postReply = undefined;
+        assert(status.textContent === 'Нет изменений', 'Backend no-op is displayed');
+        buttons(false, true, 'Profile and manual buttons are recomputed after a no-op reply');
+        result.append('\nPASS mode switch and no-op response');
+
+        const input = direct.parentElement.querySelector('input[type=file]');
+        const files = new DataTransfer();
+        files.items.add(new File(['imported.example\n'], 'domains.txt'));
+        input.files = files.files;
+        accept = true;
+        await input.onchange();
+        accept = false;
+        assert(direct.value === 'imported.example', 'TXT import adds to the manual draft');
+        buttons(true, true, 'Import leaves an independently applicable profile');
+        postReply = () => reply({message: 'Другая операция уже выполняется'}, 409);
+        settings.click();
+        await settled();
+        assert(direct.value === 'imported.example' && status.textContent.includes('Другая операция'),
+            'POST rejection preserves the imported draft and reports the error');
+        buttons(true, true, 'Actions are re-evaluated after a rejected POST');
+        result.append('\nPASS import and POST failure');
+
+        postReply = payload => {
+            live = payload;
+            failedRead = true;
+            return reply({message: 'Маршрутизация сохранена'});
+        };
+        settings.click();
+        await settled();
+        const afterPost = posts.length;
+        buttons(false, false, 'Both actions wait for a live snapshot if the follow-up GET fails');
+        assert(status.textContent.includes('сервером') && !cancel.disabled,
+            'Status distinguishes accepted POST from failed refresh and offers re-read');
+        cancel.click();
+        await settled();
+        assert(posts.length === afterPost && direct.value === 'imported.example',
+            'Re-reading the state after failed GET does not repeat the POST');
+        buttons(false, false, 'Reload shows the re-read state in manual settings');
+        result.append('\nPASS accepted POST with failed GET and recovery');
+
+        type('other.example');
+        postReply = () => reply({message: 'Маршрутизация сохранена'});
+        settings.click();
+        await settled();
+        assert(direct.value === 'imported.example' && status.textContent.includes('отличается'),
+            'Status reports a mismatch between the submitted draft and the re-read live state');
+        buttons(false, false, 'Buttons use the live result even when it differs from the submitted payload');
+        result.append('\nPASS differing live snapshot after accepted POST');
+
+        postReply = undefined;
+        const beforePreview = confirmations.length;
+        change(profileSelect, 'cdn77');
+        buttons(true, true, 'A draft matching the profile can still be applied as manual settings');
+        settings.click();
+        await settled();
+        assert(confirmations.length === beforePreview && posts.at(-1).custom.directDomains.length === 0,
+            'Manual apply with the same snapshot as the profile needs no confirmation');
+        buttons(false, false, 'Both actions disable after the snapshots converge');
+        result.append('\nPASS matching profile does not suppress manual apply');
+    }
+
+    run().then(() => {
+        document.documentElement.dataset.result = 'passed';
+        result.append('\nPASS all routing button regressions');
+    }).catch(error => {
+        document.documentElement.dataset.result = 'failed';
+        result.append('\nFAIL ' + error.message);
+    });
+</script>
