@@ -48,7 +48,17 @@ else
 
     case "$code" in
         2)
-            reply "409 Conflict" "Источник защищён или установлен не менеджером"
+            case "$result" in
+                "Default Xray database")
+                    reply "409 Conflict" "Это стандартная база Xray для правил geoip или geosite"
+                    ;;
+                "XKeen update database")
+                    reply "409 Conflict" "Имя базы зарезервировано штатной установкой и обновлением XKeen"
+                    ;;
+                *)
+                    reply "409 Conflict" "Файл базы отсутствует"
+                    ;;
+            esac
             ;;
         3)
             reply "400 Bad Request" "Некорректное имя источника"
@@ -61,14 +71,29 @@ else
                 "Source is referenced in routing-profiles.json")
                     reply "409 Conflict" "Источник используется в сохранённых профилях"
                     ;;
-                "Source is referenced in "*)
-                    reply "409 Conflict" "Источник используется в конфигурации Xray"
+                "Source is referenced in a VPN profile")
+                    reply "409 Conflict" "Источник используется в сохранённом VPN-профиле"
                     ;;
-                "Source has a filesystem alias")
+                "Source is referenced in saved category assignments")
+                    reply "409 Conflict" "Источник используется в сохранённых назначениях категорий"
+                    ;;
+                "Source is referenced in the base routing")
+                    reply "409 Conflict" "Источник используется в базовых правилах маршрутизации"
+                    ;;
+                "Source is referenced in active Xray configuration")
+                    reply "409 Conflict" "Источник используется в действующей конфигурации Xray"
+                    ;;
+                "Source is configured for XKeen updates"|"Source is referenced in the update schedule")
+                    reply "409 Conflict" "Источник указан в обновлениях XKeen или в расписании"
+                    ;;
+                "Source is a filesystem alias"|"Source has a filesystem alias")
                     reply "409 Conflict" "Источник имеет файловый псевдоним"
                     ;;
                 "Source was modified outside manager")
                     reply "409 Conflict" "Файл был изменён вне менеджера"
+                    ;;
+                "Source is being read")
+                    reply "409 Conflict" "Список категорий этой базы сейчас читается"
                     ;;
                 *)
                     reply "409 Conflict" "Выполняется другая операция"

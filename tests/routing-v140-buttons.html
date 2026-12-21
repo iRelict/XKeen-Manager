@@ -34,6 +34,8 @@
     let profilePostReply;
     let reads = 0;
     let sourceRoutingUnavailable = false;
+    let datRemoved = false;
+    const datRemoveRequests = [];
     let adCategories = [adSource];
     let failedRead = false;
     let postReply;
@@ -56,8 +58,16 @@
     const sourceRefs = [cdn77, directCategory, blockedCategory, adSource, privateRef];
     window.fetch = async (url, options = {}) => {
         if (url === 'user-lists-v140.cgi') return reply({lists: []});
+        if (url === 'dat-remove-v140.cgi') {
+            datRemoveRequests.push(JSON.parse(options.body));
+            if (datRemoveRequests.length === 1) {
+                return reply({message: 'Источник используется в сохранённых профилях'}, 409);
+            }
+            datRemoved = true;
+            return reply({message: 'Источник удалён'});
+        }
         if (url === 'sources-v140.cgi') {
-            return reply({installed: [{
+            return reply({installed: datRemoved ? [] : [{
                 file: 'geosite_fixture.dat', aliases: [], kind: 'domain',
                 categories: sourceRefs.map(ref => ({
                     ref, category: ref.split(':').at(-1), active: true, system: ref === privateRef
@@ -550,6 +560,27 @@
         assert(sourceBadge(directCategory).dataset.state === 'unknown' &&
             sourceBadge(privateRef).dataset.state === 'system', 'Unavailable routing does not invent an assignment');
         result.append('\nPASS shared status palette, 7:1 contrast, live states and unavailable routing');
+
+        const row = document.querySelector('#source-rows tr');
+        const remove = row.querySelector('button.delete');
+        assert(row.textContent.includes('Без метаданных менеджера') && remove,
+            'A DAT without manager metadata is labelled and can be evaluated for removal');
+        remove.click();
+        await settled();
+        assert(datRemoveRequests.length === 0, 'Cancelling removal sends no request');
+        accept = true;
+        remove.click();
+        await settled();
+        assert(datRemoveRequests[0].file === 'geosite_fixture.dat' && row.isConnected &&
+            [...document.querySelectorAll('#xkm-sources [role="status"]')].some(element =>
+                element.textContent.includes('сохранённых профилях')),
+            'The dependency reason is shown and the source remains listed');
+        remove.click();
+        await settled();
+        accept = false;
+        assert(datRemoveRequests.length === 2 && !document.querySelector('#source-rows tr'),
+            'Successful removal reloads the sources table');
+        result.append('\nPASS DAT removal confirmation, dependency reason and refresh');
     }
 
     run().then(() => {

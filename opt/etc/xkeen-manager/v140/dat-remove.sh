@@ -11,6 +11,9 @@ CAT="$DIR/backend/routing-catalog.json"
 PROFILES=/opt/etc/xkeen-manager/routing-profiles.json
 ORIGINAL=/opt/etc/xkeen-manager/routing-original.json
 CONF=/opt/etc/xray/configs
+ASSIGNMENT_DIR="$DIR/backend"
+XKEEN_CONFIG=/opt/etc/xkeen/xkeen.json
+CRON=/opt/var/spool/cron/crontabs/root
 
 fail() {
     printf '%s\n' "$2" >&2
@@ -26,14 +29,19 @@ case "$action" in
 esac
 
 case "$file" in
-    ''|*[!a-z0-9._-]*)
-        fail 3 "Invalid filename"
-        ;;
+    [.-]*|*[!a-zA-Z0-9._-]*) fail 3 "Invalid filename" ;;
+    *.dat) ;;
+    *) fail 3 "Invalid filename" ;;
 esac
+[ "${#file}" -le 128 ] || fail 3 "Invalid filename"
 
-case "$file" in
-    geoip_xkm_*.dat|geosite_xkm_*.dat) ;;
-    *) fail 2 "Protected source" ;;
+lower=$(printf '%s' "$file" | tr '[:upper:]' '[:lower:]')
+case "$lower" in
+    geoip.dat|geosite.dat) fail 2 "Default Xray database" ;;
+    geoip_refilter.dat|geosite_refilter.dat|geoip_v2fly.dat|geosite_v2fly.dat|\
+    geoip_zkeenip.dat|geosite_zkeen.dat|zkeen.dat|zkeenip.dat)
+        fail 2 "XKeen update database"
+        ;;
 esac
 
 dest="$DAT/$file"
@@ -45,51 +53,98 @@ flock -n 8 || fail 4 "Another import is running"
 exec 9>/opt/var/run/xkeen-manager.flock
 flock -n 9 || fail 4 "Another operation is running"
 
-[ -f "$dest" ] && [ ! -L "$dest" ] &&
-[ -f "$meta" ] && [ ! -L "$meta" ] ||
-    fail 2 "Source is missing or unmanaged"
+[ ! -L "$dest" ] || fail 4 "Source is a filesystem alias"
+[ -f "$dest" ] || fail 2 "Source is missing"
 
-jq -e --arg file "$file" '
-    type == "object" and .file == $file
-' "$meta" >/dev/null ||
-    fail 2 "Source ownership not confirmed"
-
-for link in "$DAT/"*.dat; do
+target=$(readlink -f "$dest") || fail 5 "Cannot resolve source"
+for link in "$DAT/"* "$DAT/".*; do
     [ -L "$link" ] || continue
-
-    target=$(readlink -f "$link" 2>/dev/null || :)
-
-    [ "$target" != "$dest" ] ||
-        fail 4 "Source has a filesystem alias"
+    alias_target=$(readlink -f "$link" 2>/dev/null) || continue
+    [ "$alias_target" != "$target" ] || fail 4 "Source has a filesystem alias"
 done
 
-for config in "$CAT" "$PROFILES" "$ORIGINAL" "$CONF/"*.json; do
+read_jsonc() {
+    awk -f "$DIR/jsonc-strip.awk" "$1"
+}
 
-    [ -r "$config" ] ||
-        fail 5 "Cannot read configuration"
+check_refs() {
+    used=$(printf '%s\n' "$2" | jq -csr --arg name "$lower" --arg path "$dest" '
+        if length != 1 or (.[0] | type != "array" and type != "object")
+        then error("Expected one configuration object or array")
+        else any(.[0] | .. | (strings, (objects | keys_unsorted[]));
+            ascii_downcase |
+            . == $name or . == ($path | ascii_downcase) or
+            (sub("^!+"; "") | split(":") |
+                length >= 3 and
+                (.[0] as $prefix | ["ext", "ext-domain", "ext-site", "ext-ip"] | index($prefix) != null) and
+                (.[1] | split("/") | last) == $name))
+        end
+    ') || fail 5 "Cannot verify configuration"
+    [ "$used" = false ] || fail 4 "$1"
+}
 
-    clean=$(awk -f "$DIR/jsonc-strip.awk" "$config") ||
-        fail 5 "Cannot normalize configuration"
+check_config() {
+    content=$(read_jsonc "$1") || fail 5 "Cannot read configuration"
+    check_refs "$2" "$content"
+}
 
-    references=$(printf "%s\n" "$clean" | jq -r --arg file "$file" '
-        [
-            .. | strings |
-            select(ascii_downcase | contains($file))
-        ] | length
-    ') ||
-        fail 5 "Cannot verify configuration"
+if [ -e "$XKEEN_CONFIG" ] || [ -L "$XKEEN_CONFIG" ]; then
+    config=$(read_jsonc "$XKEEN_CONFIG") || fail 5 "Cannot read XKeen update configuration"
+    reserved=$(printf '%s\n' "$config" | jq -csr --arg name "$lower" '
+        if length != 1 or (.[0] | type != "object") then error("Invalid XKeen configuration")
+        else .[0].xkeen.xray.geodata |
+            if . == null then false
+            elif type != "array" or any(.[]; (.file | type) != "string")
+            then error("Invalid XKeen geodata")
+            else any(.[]; (.file | ascii_downcase) == $name)
+            end
+        end
+    ') || fail 5 "Cannot verify XKeen update configuration"
+    [ "$reserved" = false ] || fail 4 "Source is configured for XKeen updates"
+fi
 
-    [ "$references" = 0 ] ||
-        fail 4 "Source is referenced in $(basename "$config")"
+if [ -e "$CRON" ] || [ -L "$CRON" ]; then
+    scheduled=$(awk -v path="$dest" '
+        /^[[:space:]]*#/ { next }
+        { gsub(/[^a-zA-Z0-9._\/-]+/, " ")
+          for (i = 1; i <= NF; i++) if ($i == path) found = 1 }
+        END { print found + 0 }
+    ' "$CRON") || fail 5 "Cannot read update schedule"
+    [ "$scheduled" = 0 ] || fail 4 "Source is referenced in the update schedule"
+fi
+
+[ -r "$CONF/05_routing.json" ] || fail 5 "Cannot read live routing"
+for config in "$CONF/"*.json "$CONF/"*.jsonc; do
+    [ -e "$config" ] || [ -L "$config" ] || continue
+    check_config "$config" "Source is referenced in active Xray configuration"
 done
+check_config "$PROFILES" "Source is referenced in routing-profiles.json"
+for profile in /opt/etc/xray/04_outbounds_*.bak; do
+    [ -e "$profile" ] || [ -L "$profile" ] || continue
+    case "${profile##*/}" in
+        04_outbounds_before_*) continue ;;
+    esac
+    check_config "$profile" "Source is referenced in a VPN profile"
+done
+check_config "$ORIGINAL" "Source is referenced in the base routing"
+check_config "$ASSIGNMENT_DIR/routing-original.json" "Source is referenced in the base routing"
+check_config "$CAT" "Source is referenced in routing-catalog.json"
 
-expected=$(jq -er '.sha256 | select(type == "string")' "$meta") ||
-    fail 5 "Missing source checksum"
+. "$ASSIGNMENT_DIR/routing-assignment-state.sh"
+snapshot=$(read_jsonc "$CONF/05_routing.json") || fail 5 "Cannot read live routing"
+snapshot=$(printf '%s\n' "$snapshot" | jq -Sc .) || fail 5 "Cannot read live routing"
+assignments=$(read_assignments "$snapshot") || fail 5 "Cannot read category assignments"
+check_refs "Source is referenced in saved category assignments" "$assignments"
 
-actual=$(sha256sum "$dest" | awk '{print $1}')
-
-[ "$expected" = "$actual" ] ||
-    fail 4 "Source was modified outside manager"
+if [ -e "$meta" ] || [ -L "$meta" ]; then
+    [ ! -L "$meta" ] && [ -f "$meta" ] || fail 5 "Invalid source metadata"
+    expected=$(jq -er --arg file "$file" '
+        select(type == "object" and .file == $file) |
+        .sha256 | select(type == "string" and test("^[0-9a-f]{64}$"))
+    ' "$meta") || fail 5 "Invalid source metadata"
+    actual=$(sha256sum < "$dest") || fail 5 "Cannot read source checksum"
+    [ "$expected" = "${actual%% *}" ] || fail 4 "Source was modified outside manager"
+fi
 
 if [ "$action" = check ]; then
     echo "Source can be removed"

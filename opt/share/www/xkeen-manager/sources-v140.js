@@ -168,7 +168,10 @@
                 const row = document.createElement('tr');
 
                 const name = cell(row, db.file);
-
+                const origin = document.createElement('div');
+                origin.className = 'source-muted';
+                origin.textContent = db.metadata ? 'Добавлена менеджером' : 'Без метаданных менеджера';
+                name.appendChild(origin);
                 if (db.aliases.length) {
                     const aliases = document.createElement('div');
 
@@ -241,20 +244,13 @@
                     button.onclick = () => openCategory(db);
                     actions.appendChild(button);
                 }
-                if (db.metadata &&
-                    /^(geoip|geosite)_xkm_/.test(db.file)) {
-
-                    const removeButton = document.createElement('button');
-                    removeButton.type = 'button';
-                    removeButton.className = 'delete';
-                    removeButton.textContent = 'Удалить базу';
-                    removeButton.style.marginLeft = '8px';
-
-                    removeButton.onclick = () =>
-                        removeSource(db, removeButton);
-
-                    actions.appendChild(removeButton);
-                }
+                const removeButton = document.createElement('button');
+                removeButton.type = 'button';
+                removeButton.className = 'delete';
+                removeButton.textContent = 'Удалить базу';
+                removeButton.style.marginLeft = '8px';
+                removeButton.onclick = () => removeSource(db, removeButton);
+                actions.appendChild(removeButton);
                 if (db.metadata &&
                     (db.metadata.source === "repository" ||
                      db.metadata.source === "url")) {
