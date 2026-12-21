@@ -8,6 +8,7 @@ umask 077
 DIR=/opt/etc/xkeen-manager/v140/backend
 ASSIGNMENT_DIR="$DIR"
 . "$DIR/routing-assignment-state.sh"
+. "$DIR/xray-config-snapshot.sh"
 CONF=/opt/etc/xray/configs
 BASE="$DIR/routing-original.json"
 LIVE="$CONF/05_routing.json"
@@ -125,36 +126,11 @@ cmp -s "$tmp/expected.norm" "$tmp/live.norm" || {
     exit 1
 }
 
-is_xray_config() {
-    case "${1##*/}" in
-        ?*.json|?*.jsonc|?*.toml|?*.yaml|?*.yml)
-            [ -e "$1" ] || [ -L "$1" ]
-            ;;
-        *) return 1 ;;
-    esac
-}
-
 mkdir "$tmp/configs"
-for fragment in "$CONF/"* "$CONF/".*; do
-    is_xray_config "$fragment" || continue
-    cp "$fragment" "$tmp/configs/"
-done
-
-check_validated_snapshot() {
-    cmp -s "$LIVE" "$tmp/live.json" || return 1
-    for fragment in "$CONF/"* "$CONF/".*; do
-        is_xray_config "$fragment" || continue
-        [ "$fragment" = "$LIVE" ] && continue
-        cmp -s "$fragment" "$tmp/configs/${fragment##*/}" || return 1
-    done
-    for fragment in "$tmp/configs/"* "$tmp/configs/".*; do
-        is_xray_config "$fragment" || continue
-        is_xray_config "$CONF/${fragment##*/}" || return 1
-    done
-}
+copy_xray_config_snapshot "$CONF" "$tmp/configs"
 
 require_validated_snapshot() {
-    check_validated_snapshot || {
+    xray_config_snapshot_matches "$CONF" "$tmp/configs" 05_routing.json "$tmp/live.json" || {
         echo "ERROR: Routing configuration changed externally"
         exit 1
     }

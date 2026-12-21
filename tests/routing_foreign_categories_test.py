@@ -102,8 +102,8 @@ class Fixture:
             (work / directory).mkdir(parents=True, exist_ok=True)
         for file in (ROOT / BACKEND).glob("*.jq"):
             shutil.copyfile(file, work / BACKEND / file.name)
-        for file in (BACKEND / "routing-assignment-state.sh", BACKEND.parent / "jsonc-strip.awk",
-                     TAIL):
+        for file in (BACKEND / "routing-assignment-state.sh", BACKEND / "xray-config-snapshot.sh",
+                     BACKEND.parent / "jsonc-strip.awk", TAIL):
             shutil.copyfile(ROOT / file, work / file)
         for file in (BACKEND / "routing-prepare.sh", BACKEND / "routing-catalog-edit.sh",
                      WEB / "routing-v140.cgi", WEB / "routing-profiles-v140.cgi"):

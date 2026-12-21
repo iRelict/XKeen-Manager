@@ -39,7 +39,7 @@ printf '%s\n' curl >> curl.log
 printf '%s 0.120' "${XKM_TEST_HTTP_STATUS:-200}"
 """,
     "bin/pidof": 'cat xray.pid 2>/dev/null',
-    "opt/sbin/xray": """[ "$*" = "run -test" ] && exit 0
+    "opt/sbin/xray": """[ "$1 $2" = "run -test" ] && exit 0
 exec sleep 30
 """,
     "opt/sbin/xkeen": """exec 7>opt/var/run/xkeen-manager.flock
@@ -90,6 +90,10 @@ class Stand:
                               encoding="utf-8", newline="\n")
             script.chmod(0o755)
             subprocess.run([str(self.shell), "-n", str(script)], env=self.env, check=True)
+        helper = HELPERS / "v140/backend/xray-config-snapshot.sh"
+        if (repo / helper).is_file():
+            (work / helper).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(repo / helper, work / helper)
         for path, source in SCRIPTS.items():
             shell_script(work / path, source)
         jq_name = "jq-native.exe" if os.name == "nt" else "jq-native"

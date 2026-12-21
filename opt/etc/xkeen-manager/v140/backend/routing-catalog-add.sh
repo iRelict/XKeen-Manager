@@ -105,8 +105,9 @@ candidate=$(mktemp "$DIR/.catalog.XXXXXX")
 
 printf '%s\n' "$new" > "$candidate"
 
-set +f
-cp "$CONF/"*.json "$tmp/"
+. "$DIR/xray-config-snapshot.sh"
+original="$tmp/.original-routing"
+copy_xray_config_snapshot "$CONF" "$tmp" 05_routing.json "$original"
 
 jq --argjson catalog "$new" \
     -f "$DIR/routing-catalog.jq" \
@@ -116,6 +117,9 @@ jq --argjson catalog "$new" \
 XRAY_LOCATION_ASSET="$DAT" \
     timeout 60 xray run -test -confdir "$tmp" ||
     fail "Category validation failed"
+
+xray_config_snapshot_matches "$CONF" "$tmp" 05_routing.json "$original" ||
+    fail "Xray configuration changed"
 
 mv -f "$candidate" "$DB"
 candidate=''

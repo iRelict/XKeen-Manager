@@ -58,8 +58,7 @@ candidate=""
 
 cleanup() {
     if [ -n "$dir" ]; then
-        rm -f "$dir/"*.json
-        rmdir "$dir"
+        rm -rf "$dir"
     fi
     [ -z "$candidate" ] || rm -f "$candidate"
 }
@@ -111,14 +110,20 @@ jq -e '
 dir=$(mktemp -d /opt/tmp/xkeen-test.XXXXXX) ||
     reply "500 Internal Server Error" "Ошибка проверки"
 
-cp "$BASE/configs/"*.json "$dir/" &&
+helper=/opt/etc/xkeen-manager/v140/backend/xray-config-snapshot.sh
+[ -r "$helper" ] || reply "500 Internal Server Error" "Ошибка проверки"
+. "$helper"
+original="$dir/.original-outbounds"
+copy_xray_config_snapshot "$BASE/configs" "$dir" 04_outbounds.json "$original" &&
 cp "$candidate" "$dir/04_outbounds.json" ||
     reply "500 Internal Server Error" "Ошибка копирования"
 
 XRAY_LOCATION_ASSET="$BASE/dat" \
-XRAY_LOCATION_CONFDIR="$dir" \
-/opt/sbin/xray run -test >/dev/null 2>&1 ||
+/opt/sbin/xray run -test -confdir "$dir" >/dev/null 2>&1 ||
     reply "400 Bad Request" "Конфигурация Xray не прошла проверку"
+
+xray_config_snapshot_matches "$BASE/configs" "$dir" 04_outbounds.json "$original" ||
+    reply "409 Conflict" "Конфигурация изменена вручную"
 
 chmod 600 "$candidate" &&
 mv -f "$candidate" "$file" ||

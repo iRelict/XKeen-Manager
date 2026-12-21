@@ -66,6 +66,9 @@ case "$result" in
     *"Another operation is running"*)
         reply "409 Conflict" "Другая операция уже выполняется"
         ;;
+    *"Xray configuration changed"*)
+        reply "409 Conflict" "Конфигурация изменена вручную"
+        ;;
     *"Category validation failed"*)
         reply "422 Unprocessable Entity" "Xray не подтвердил категорию"
         ;;
