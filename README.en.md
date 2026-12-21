@@ -1,6 +1,6 @@
 # XKeen Manager v1.5.0
 
-[Русский README](README.md) · [Detailed guide in Russian](INSTALL.md) · [Changelog](CHANGELOG.md) · [Screenshots](#screenshots)
+[Русский README](README.md) · [Detailed guide in Russian](INSTALL.md) · [Changelog](CHANGELOG.md) · [Screenshots](#screenshots) · [Licensing review](docs/licensing/PROVENANCE.md) · [Third-party notices](THIRD_PARTY_NOTICES.md)
 
 XKeen Manager is a local web interface for an existing XKeen and Xray setup on Keenetic and Netcraze devices with Entware. The interface uses lighttpd and CGI. You can switch between Russian and English, and the browser remembers your choice.
 
