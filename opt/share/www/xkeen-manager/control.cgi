@@ -52,8 +52,8 @@ file="$BASE/04_outbounds_${name}.bak"
     reply "404 Not Found" "Профиль не найден"
 
 exec 9>"$LOCK" || reply "500 Internal Server Error" "Ошибка блокировки"
-flock -n 9 ||
-    reply "409 Conflict" "Другая операция уже выполняется"
+flock -n 9 || timeout 2 flock 9 ||
+    reply "409 Conflict" "Другая операция XKeen ещё выполняется. Повторите переключение"
 
 dir=""
 candidate=""

@@ -6,6 +6,7 @@ umask 077
 DIR=/opt/etc/xkeen-manager
 RESULTS="$DIR/results.json"
 LOCK=/opt/var/run/xkeen-manager.flock
+PROBE_LOCK=/opt/var/run/xkeen-manager-probe.flock
 
 reply() {
     printf 'Status: %s\r\nContent-Type: application/json\r\nCache-Control: no-store\r\n\r\n' "$1"
@@ -36,12 +37,8 @@ esac
 
 file="/opt/etc/xray/04_outbounds_${name}.bak"
 
-[ -f "$file" ] && [ ! -L "$file" ] ||
-    reply "404 Not Found" "Профиль не найден"
-
-exec 9>"$LOCK" || reply "500 Internal Server Error" "Ошибка блокировки"
-flock -n 9 ||
-    reply "409 Conflict" "Другая операция уже выполняется"
+exec 8>"$PROBE_LOCK" || reply "500 Internal Server Error" "Ошибка блокировки проверки"
+flock -n 8 || reply "409 Conflict" "Проверка VPN уже выполняется"
 
 dir=""
 probe_pid=""
@@ -69,10 +66,19 @@ if netstat -lnt | grep -q ':18081[[:space:]]'; then
     reply "409 Conflict" "Тестовый порт занят"
 fi
 
-fingerprint=$(md5sum "$file" | cut -d' ' -f1)
-
 dir=$(mktemp -d /opt/tmp/xkeen-probe.XXXXXX) ||
     reply "500 Internal Server Error" "Ошибка создания каталога"
+
+# Protect the snapshot against concurrent profile changes.
+exec 9>"$LOCK" || reply "500 Internal Server Error" "Ошибка блокировки"
+flock -n 9 || reply "409 Conflict" "Другая операция уже выполняется"
+
+[ -f "$file" ] && [ ! -L "$file" ] ||
+    reply "404 Not Found" "Профиль не найден"
+
+fingerprint=$(md5sum "$file") ||
+    reply "500 Internal Server Error" "Ошибка чтения профиля"
+fingerprint=${fingerprint%% *}
 
 jq '{
     log:{loglevel:"warning"},
@@ -88,6 +94,9 @@ jq '{
 }' "$file" > "$dir/test.json" ||
     reply "400 Bad Request" "Некорректный конфиг"
 
+# The independent probe must not block profile switching.
+exec 9>&-
+
 jq -e '
     (.outbounds | length == 1) and
     (.outbounds[0].protocol == "vless") and
@@ -101,7 +110,7 @@ ln -s /opt/sbin/xray "$dir/xkm-probe" ||
 
 XRAY_LOCATION_ASSET=/opt/etc/xray/dat \
 XRAY_LOCATION_CONFDIR="$dir" \
-"$dir/xkm-probe" run 9>&- > "$dir/probe.log" 2>&1 &
+"$dir/xkm-probe" run 8>&- > "$dir/probe.log" 2>&1 &
 
 probe_pid=$!
 
@@ -117,12 +126,15 @@ for url in \
     https://www.gstatic.com/generate_204 \
     https://api.ipify.org
 do
-    result=$(curl --noproxy "" \
-        --socks5-hostname 127.0.0.1:18081 \
-        --connect-timeout 8 \
-        --max-time 12 \
-        -s -o /dev/null \
-        -w '%{http_code} %{time_total}' "$url")
+    result=$(
+        exec 8>&-
+        curl --noproxy "" \
+            --socks5-hostname 127.0.0.1:18081 \
+            --connect-timeout 8 \
+            --max-time 12 \
+            -s -o /dev/null \
+            -w '%{http_code} %{time_total}' "$url"
+    )
 
     code="${result%% *}"
 
@@ -135,9 +147,20 @@ do
     esac
 done
 
-kill "$probe_pid" 2>/dev/null
+kill "$probe_pid" 2>/dev/null ||
+    reply "409 Conflict" "Проверка VPN прервана, результат пропущен"
 wait "$probe_pid" 2>/dev/null
 probe_pid=""
+
+# Serialize the result update with profile changes and pruning.
+exec 9>"$LOCK" || reply "500 Internal Server Error" "Ошибка блокировки"
+flock -n 9 ||
+    reply "409 Conflict" "Другая операция уже выполняется, результат проверки пропущен"
+
+[ -f "$file" ] && [ ! -L "$file" ] &&
+    current_fingerprint=$(md5sum "$file" 2>/dev/null) &&
+    [ "$fingerprint" = "${current_fingerprint%% *}" ] ||
+    reply "409 Conflict" "Профиль изменён во время проверки, результат пропущен"
 
 tmp=$(mktemp "$DIR/.results.XXXXXX") ||
     reply "500 Internal Server Error" "Ошибка создания файла"
