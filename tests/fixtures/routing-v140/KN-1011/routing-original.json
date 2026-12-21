@@ -1,0 +1,81 @@
+{
+  "routing": {
+    "domainStrategy": "IPOnDemand",
+    "rules": [
+      {
+        "type": "field",
+        "inboundTag": [
+          "force-proxy-redirect",
+          "force-proxy-tproxy"
+        ],
+        "outboundTag": "vless-reality"
+      },
+      {
+        "type": "field",
+        "inboundTag": [
+          "redirect",
+          "tproxy"
+        ],
+        "outboundTag": "direct",
+        "ip": [
+          "ext:geoip_v2fly.dat:private"
+        ]
+      },
+      {
+        "type": "field",
+        "inboundTag": [
+          "redirect",
+          "tproxy"
+        ],
+        "outboundTag": "direct",
+        "ip": [
+          "ext:geoip_v2fly.dat:ru"
+        ]
+      },
+      {
+        "type": "field",
+        "inboundTag": [
+          "redirect",
+          "tproxy"
+        ],
+        "outboundTag": "vless-reality",
+        "ruleTag": "custom-asn-vpn",
+        "ip": [
+          "192.0.2.0/24",
+          "2001:db8:1101::/48"
+        ]
+      },
+      {
+        "type": "field",
+        "inboundTag": [
+          "redirect",
+          "tproxy"
+        ],
+        "outboundTag": "vless-reality",
+        "domain": [
+          "ext:geosite_fixture.dat:media",
+          "ext:geosite_fixture.dat:optional"
+        ]
+      },
+      {
+        "type": "field",
+        "inboundTag": [
+          "redirect",
+          "tproxy"
+        ],
+        "outboundTag": "vless-reality",
+        "ip": [
+          "ext:geoip_fixture.dat:regional"
+        ]
+      },
+      {
+        "type": "field",
+        "inboundTag": [
+          "redirect",
+          "tproxy"
+        ],
+        "outboundTag": "direct"
+      }
+    ]
+  }
+}

@@ -1,0 +1,7 @@
+[
+  {
+    "ref": "ext:geoip_fixture.dat:lab",
+    "name": "Тестовые подсети",
+    "kind": "ip"
+  }
+]

@@ -1,0 +1,7 @@
+[
+  {
+    "ref": "ext:geosite_fixture.dat:catalog-extra",
+    "name": "Добавленная тестовая категория",
+    "kind": "domain"
+  }
+]

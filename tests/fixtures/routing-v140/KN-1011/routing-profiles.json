@@ -1,0 +1,23 @@
+{
+  "profiles": [
+    {
+      "id": "fixture-kn-selective",
+      "name": "KN-1011 · тестовый профиль",
+      "enabled": [
+        "ext:geosite_fixture.dat:media",
+        "ext:geoip_fixture.dat:regional",
+        "ext:geoip_fixture.dat:lab"
+      ],
+      "custom": {
+        "vpnDomains": [],
+        "directDomains": [],
+        "vpnIPs": [],
+        "directIPs": []
+      },
+      "options": {
+        "mode": "selective",
+        "asnEnabled": true
+      }
+    }
+  ]
+}

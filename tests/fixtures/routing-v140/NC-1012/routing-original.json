@@ -1,0 +1,83 @@
+{
+  "routing": {
+    "domainStrategy": "IPOnDemand",
+    "rules": [
+      {
+        "inboundTag": [
+          "tproxy"
+        ],
+        "outboundTag": "direct",
+        "ruleTag": "fixture-system-direct",
+        "ip": [
+          "198.51.100.0/28"
+        ]
+      },
+      {
+        "inboundTag": [
+          "force-proxy-tproxy",
+          "force-proxy-redirect"
+        ],
+        "outboundTag": "vless-reality"
+      },
+      {
+        "ip": [
+          "ext:geoip_v2fly.dat:private"
+        ],
+        "outboundTag": "direct"
+      },
+      {
+        "inboundTag": [
+          "tproxy",
+          "redirect"
+        ],
+        "outboundTag": "direct",
+        "ip": [
+          "ext:geoip_v2fly.dat:ru"
+        ]
+      },
+      {
+        "inboundTag": [
+          "redirect",
+          "tproxy"
+        ],
+        "outboundTag": "vless-reality",
+        "domain": [
+          "ext:geosite_fixture.dat:category-01",
+          "ext:geosite_fixture.dat:category-02",
+          "ext:geosite_fixture.dat:category-03",
+          "ext:geosite_fixture.dat:category-04",
+          "ext:geosite_fixture.dat:category-05",
+          "ext:geosite_fixture.dat:category-06",
+          "ext:geosite_fixture.dat:category-07",
+          "ext:geosite_fixture.dat:category-08",
+          "ext:geosite_fixture.dat:category-09",
+          "ext:geosite_fixture.dat:category-10",
+          "ext:geosite_fixture.dat:category-11",
+          "ext:geosite_fixture.dat:category-12"
+        ]
+      },
+      {
+        "inboundTag": [
+          "redirect",
+          "tproxy"
+        ],
+        "outboundTag": "vless-reality",
+        "ip": [
+          "ext:zkeenip.dat:cdn77",
+          "ext:geoip_fixture.dat:region-1",
+          "ext:geoip_fixture.dat:region-2",
+          "ext:geoip_fixture.dat:region-3",
+          "ext:geoip_fixture.dat:region-4",
+          "ext:geoip_fixture.dat:region-5"
+        ]
+      },
+      {
+        "inboundTag": [
+          "redirect",
+          "tproxy"
+        ],
+        "outboundTag": "direct"
+      }
+    ]
+  }
+}

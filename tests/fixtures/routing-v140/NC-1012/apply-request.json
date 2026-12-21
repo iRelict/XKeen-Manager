@@ -1,0 +1,34 @@
+{
+  "enabled": [
+    "ext:geosite_fixture.dat:category-01",
+    "ext:geosite_fixture.dat:category-02",
+    "ext:geosite_fixture.dat:category-03",
+    "ext:geosite_fixture.dat:category-04",
+    "ext:geosite_fixture.dat:category-05",
+    "ext:geosite_fixture.dat:category-06",
+    "ext:geosite_fixture.dat:category-07",
+    "ext:geosite_fixture.dat:category-08",
+    "ext:geosite_fixture.dat:category-09",
+    "ext:geosite_fixture.dat:category-10",
+    "ext:geosite_fixture.dat:category-11",
+    "ext:geosite_fixture.dat:catalog-extra",
+    "ext:zkeenip.dat:cdn77",
+    "ext:geoip_fixture.dat:region-1",
+    "ext:geoip_fixture.dat:region-2",
+    "ext:geoip_fixture.dat:region-3",
+    "ext:geoip_fixture.dat:region-4",
+    "ext:geoip_fixture.dat:region-5"
+  ],
+  "custom": {
+    "vpnDomains": [],
+    "directDomains": [
+      "direct.example"
+    ],
+    "vpnIPs": [],
+    "directIPs": []
+  },
+  "options": {
+    "mode": "selective",
+    "asnEnabled": false
+  }
+}
