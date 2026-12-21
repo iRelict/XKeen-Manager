@@ -2,6 +2,7 @@
     const status = document.getElementById('status');
     if (!status) return;
     const categoryStatus = window.xkmCategoryStatus;
+    const datReference = window.xkmDatReference;
 
     const names = {
         'ext:geosite_refilter.dat:refilter': 'Refilter',
@@ -68,6 +69,12 @@
             gap:10px;
             padding:9px 0;
             justify-content:space-between;
+        }
+        .routing-option[hidden] { display:none; }
+        .routing-category-description {
+            color:#c6ced8;
+            font-size:12px;
+            margin:3px 0;
         }
         @media(max-width:600px) {
             .routing-grid {
@@ -671,7 +678,7 @@
         });
     }
 
-    function option(source, action, liveAction, parent) {
+    function option(source, action, liveAction, parent, kind, metadata) {
         const row = document.createElement('div');
         row.className = 'routing-option';
         row.title = source;
@@ -680,6 +687,10 @@
         const title = document.createElement('div');
         title.style.overflowWrap = 'anywhere';
         title.textContent = names[source] || (source === "ext:zkeenip.dat:cdn77" ? "CDN77" : source);
+
+        const [, file, code] = source.split(':');
+        const {description, terms} = datReference.category(file, kind, code, metadata?.description);
+        row.dataset.search = datReference.searchKey(source, title.textContent, description, ...terms);
 
         const select = document.createElement('select');
         select.className = 'routing-category-action';
@@ -700,7 +711,15 @@
 
         const active = categoryStatus.badge(liveAction);
         active.setAttribute('aria-label', 'Действующее назначение: ' + active.textContent);
-        title.append(document.createElement('br'), active);
+        if (description) {
+            const detail = document.createElement('div');
+            detail.className = 'routing-category-description';
+            detail.textContent = description;
+            title.appendChild(detail);
+        } else {
+            title.appendChild(document.createElement('br'));
+        }
+        title.appendChild(active);
         row.append(title, select);
         parent.appendChild(row);
     }
@@ -748,15 +767,20 @@
         domains.replaceChildren();
         ips.replaceChildren();
 
-        for (const item of (data.catalog || [])) {
+        const catalog = new Map((data.catalog || []).map(item => [item.ref, item]));
+        for (const item of catalog.values()) {
             names[item.ref] = item.name;
         }
         renderAdCategories(data, choices);
         const liveActions = categoryStatus.active(data);
         for (const source of data.available) {
-            const parent = (source.startsWith("ext:geoip") || source.startsWith("ext:zkeenip.dat:")) ? ips : domains;
-            option(source, categoryAction(choices, source), liveActions.get(source) || 'inactive', parent);
+            const metadata = catalog.get(source);
+            const kind = metadata?.kind ||
+                (source.startsWith('ext:geoip') || source.startsWith('ext:zkeenip.dat:') ? 'ip' : 'domain');
+            option(source, categoryAction(choices, source), liveActions.get(source) || 'inactive',
+                kind === 'ip' ? ips : domains, kind, metadata);
         }
+        filterCategories();
 
         info.textContent = 'Активные источники: '+
             data.enabled.length+' из '+data.available.length;
@@ -944,7 +968,27 @@
     const sourceLegend = categoryStatus.legend();
     sourceLegend.id = 'routing-category-legend';
     sourceGrid.setAttribute('aria-describedby', sourceLegend.id);
-    sourceCard.append(sourceHeading, info, sourceLegend, sourceGrid);
+    const categorySearch = document.createElement('input');
+    categorySearch.type = 'search';
+    categorySearch.placeholder = 'Код или название страны';
+    categorySearch.setAttribute('aria-label', 'Поиск зарегистрированных категорий');
+    categorySearch.style.cssText = 'background:#101821;color:#e5edf5;border:1px solid #53677d;padding:7px;max-width:100%';
+    categorySearch.oninput = filterCategories;
+    const searchCount = document.createElement('div');
+    searchCount.className = 'routing-category-description';
+    searchCount.setAttribute('role', 'status');
+    sourceCard.append(sourceHeading, info, sourceLegend, categorySearch, searchCount, sourceGrid);
+
+    function filterCategories() {
+        const query = datReference.searchKey(categorySearch.value);
+        const rows = sourceGrid.querySelectorAll('[data-search]');
+        let visible = 0;
+        for (const row of rows) {
+            row.hidden = !row.dataset.search.includes(query);
+            if (!row.hidden) visible++;
+        }
+        searchCount.textContent = query ? 'Найдено: ' + visible + ' из ' + rows.length : 'Категорий: ' + rows.length;
+    }
 
     const customCard = document.createElement('section');
     customCard.className = 'xkm-routing-card';

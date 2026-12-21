@@ -3,14 +3,7 @@
     if (!page) return;
     const categoryStatus = window.xkmCategoryStatus;
 
-    const descriptions = {
-        'geosite_refilter.dat': 'Доменные списки Refilter',
-        'geoip_refilter.dat': 'IP-адреса и подсети Refilter',
-        'geosite_zkeen.dat': 'Тематические доменные списки Zkeen',
-        'geoip_zkeenip.dat': 'Подсети популярных сервисов и CDN',
-        'geosite_v2fly.dat': 'База доменных категорий V2Fly',
-        'geoip_v2fly.dat': 'Географические и специальные категории IP'
-    };
+    const datReference = window.xkmDatReference;
 
     const style = document.createElement('style');
 
@@ -187,13 +180,18 @@
                     db.kind === 'ip' ? 'GeoIP' : 'DAT'
                 );
 
-                cell(row,
-                    (db.metadata && db.metadata.description) ||
-                    descriptions[db.file] ||
-                    (db.metadata ? "Локальная база" : "Описание не задано")
-                );
+                const reference = datReference.database(db);
+                const details = cell(row, reference.description);
+                const link = datReference.repositoryLink(reference.id,
+                    db.metadata ? 'Официальный репозиторий' : 'Репозиторий по справочнику');
+                if (link) {
+                    const repository = document.createElement('div');
+                    repository.appendChild(link);
+                    details.appendChild(repository);
+                }
 
-                const categoryCell = cell(row, '');
+                const categoryCell = cell(row, db.categories.length ? 'Зарегистрировано: ' + db.categories.length : '');
+                if (db.categories.length) categoryCell.appendChild(document.createElement('br'));
 
                 for (const category of db.categories) {
                     const metadata = editableCatalog.get(category.ref);
@@ -201,14 +199,12 @@
 
                     item.className = 'category-item';
                     item.textContent = category.category;
-                    item.title = category.ref;
+                    const description = datReference.category(db.file, db.kind, category.category,
+                        metadata?.description, reference.id).description;
+                    item.title = [category.ref, metadata?.name, description].filter(Boolean).join(' · ');
                     if (metadata) {
                         item.type = 'button';
                         item.textContent = category.category + ' ✎';
-                        item.title = metadata.name +
-                            (metadata.description
-                                ? ' — ' + metadata.description : '');
-
                         item.style.cursor = 'pointer';
 
                         item.onclick = () =>
@@ -459,7 +455,8 @@
     categoryCode.style.display = 'none';
 
     const searchInput = document.createElement('input');
-    searchInput.placeholder = 'Например: google, youtube';
+    searchInput.type = 'search';
+    searchInput.placeholder = 'Код или название страны';
     codeLabel.appendChild(searchInput);
 
     const categoryList = document.createElement('select');
@@ -474,37 +471,52 @@
     categoryCounter.style.cssText =
         'font-size:13px;color:#91a9bc;margin-top:8px';
 
+    categoryCounter.setAttribute('role', 'status');
     searchBox.appendChild(categoryCounter);
+
+    const showMore = document.createElement('button');
+    showMore.type = 'button';
+    showMore.textContent = 'Показать ещё';
+    showMore.hidden = true;
+    searchBox.appendChild(showMore);
+    const categoryPageSize = 100;
+    let visibleCategories = categoryPageSize;
 
     let categoryChoices = [];
     let searchRequest = 0;
 
     function updateCategoryList() {
-        const query = searchInput.value.trim().toLowerCase();
-        const filtered = categoryChoices.filter(
-            code => code.toLowerCase().includes(query)
-        );
+        const query = datReference.searchKey(searchInput.value);
+        const filtered = categoryChoices.filter(item => item.search.includes(query));
+        const visible = filtered.slice(0, visibleCategories);
+        const selected = categoryCode.value;
 
         const fragment = document.createDocumentFragment();
 
-        for (const code of filtered) {
+        for (const {code, description} of visible) {
             const option = document.createElement('option');
             option.value = code;
-            option.textContent = code;
+            option.textContent = description ? code + ' · ' + description : code;
             fragment.appendChild(option);
         }
 
         categoryList.replaceChildren(fragment);
-        categoryList.selectedIndex = -1;
-        categoryCode.value = '';
-        categorySave.disabled = true;
-
-        categoryCounter.textContent =
-            'Найдено: ' + filtered.length +
-            ' из ' + categoryChoices.length;
+        categoryList.value = selected;
+        categoryCode.value = categoryList.value;
+        categorySave.disabled = !categoryCode.value;
+        showMore.hidden = visible.length >= filtered.length;
+        categoryCounter.textContent = 'Найдено: ' + filtered.length + ' из ' + categoryChoices.length +
+            (showMore.hidden ? '' : ' · Показано: ' + visible.length);
     }
 
-    searchInput.oninput = updateCategoryList;
+    searchInput.oninput = () => {
+        visibleCategories = categoryPageSize;
+        updateCategoryList();
+    };
+    showMore.onclick = () => {
+        visibleCategories += categoryPageSize;
+        updateCategoryList();
+    };
 
     categoryList.onchange = () => {
         categoryCode.value = categoryList.value;
@@ -523,6 +535,7 @@
         const request = ++searchRequest;
 
         searchInput.value = '';
+        visibleCategories = categoryPageSize;
         categoryChoices = [];
         updateCategoryList();
 
@@ -549,10 +562,14 @@
                 db.categories.map(c => c.category.toLowerCase())
             );
 
+            const {id} = datReference.database(db);
             categoryChoices = result.categories.filter(
                 code => !registered.has(code.toLowerCase()) &&
                     /^[a-z0-9._!-]{1,128}$/i.test(code)
-            );
+            ).map(code => {
+                const {description, terms} = datReference.category(db.file, db.kind, code, '', id);
+                return {code, description, search: datReference.searchKey(code, description, ...terms)};
+            });
 
             updateCategoryList();
 
@@ -571,17 +588,18 @@
     categorySave.onclick = async () => {
         const selected = categoryCode.value;
 
-        if (!selected || !categoryChoices.includes(selected)) return;
+        if (!selected || !categoryChoices.some(item => item.code === selected)) return;
 
         searchInput.disabled = true;
         categoryList.disabled = true;
+        showMore.disabled = true;
 
         try {
             await originalCategorySave();
 
             if (!categoryCode.value) {
                 categoryChoices = categoryChoices.filter(
-                    code => code !== selected
+                    item => item.code !== selected
                 );
 
                 updateCategoryList();
@@ -589,6 +607,7 @@
         } finally {
             searchInput.disabled = false;
             categoryList.disabled = false;
+            showMore.disabled = false;
         }
     };
 
@@ -1168,6 +1187,8 @@
                     'color:#91a9bc;font-size:13px;margin-top:5px';
 
                 details.append(title, description);
+                const link = datReference.repositoryLink(entry.id);
+                if (link) details.appendChild(link);
 
                 const action = document.createElement('button');
                 action.type = 'button';

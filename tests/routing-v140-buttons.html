@@ -35,6 +35,7 @@
     let reads = 0;
     let sourceRoutingUnavailable = false;
     let datRemoved = false;
+    let referenceFixtures = false;
     const datRemoveRequests = [];
     let adCategories = [adSource];
     let failedRead = false;
@@ -55,6 +56,15 @@
     }
 
     const privateRef = 'ext:geoip_fixture.dat:private';
+    const germany = 'ext:geoip_fixture.dat:DE';
+    const unknownGeo = 'ext:geoip_fixture.dat:ZZ';
+    const domainDE = 'ext:geosite_fixture.dat:DE';
+    const documentedCN = 'ext:geosite_v2fly.dat:geolocation-cn';
+    const referenceCatalog = [
+        {ref: germany, kind: 'ip', name: 'Пользовательская категория', description: 'Пользовательское описание'},
+        {ref: unknownGeo, kind: 'ip', name: 'Код ZZ'},
+        {ref: domainDE, kind: 'domain', name: 'Домены DE'}
+    ];
     const sourceRefs = [cdn77, directCategory, blockedCategory, adSource, privateRef];
     window.fetch = async (url, options = {}) => {
         if (url === 'user-lists-v140.cgi') return reply({lists: []});
@@ -67,12 +77,31 @@
             return reply({message: 'Источник удалён'});
         }
         if (url === 'sources-v140.cgi') {
+            if (referenceFixtures) {
+                return reply({installed: [
+                    {file: 'geoip_fixture.dat', aliases: [], kind: 'ip',
+                        categories: [{ref: germany, category: 'DE'}]},
+                    {file: 'legacy.dat', aliases: ['zkeen.dat'], kind: 'domain', categories: []},
+                    {file: 'geoip_v2fly.dat', aliases: [], kind: 'ip', categories: []},
+                    {file: 'geosite_xkm_runetfreedom-geosite.dat', aliases: [], kind: 'domain', categories: [],
+                        metadata: {source: 'repository', repositoryId: 'runetfreedom-geosite', description: 'Импорт'}},
+                    {file: 'unknown.dat', aliases: [], kind: 'domain', categories: [],
+                        metadata: {source: 'url', url: 'https://example.invalid/unknown.dat'}}
+                ]});
+            }
             return reply({installed: datRemoved ? [] : [{
                 file: 'geosite_fixture.dat', aliases: [], kind: 'domain',
                 categories: sourceRefs.map(ref => ({
                     ref, category: ref.split(':').at(-1), active: true, system: ref === privateRef
                 }))
             }]});
+        }
+        if (url === 'category-list-v140.cgi?file=geoip_fixture.dat') {
+            const categories = [...Array.from({length: 105}, (_, i) => 'fixture-' + i), 'DE', 'US', 'FR', 'ZZ'];
+            return reply({categories, count: categories.length});
+        }
+        if (url === 'dat-repository-v140.cgi' && !options.method) {
+            return reply({repositories: [{id: 'v2fly-geoip', name: 'V2Fly GeoIP', description: 'IP-категории'}]});
         }
         if (url === 'routing-profiles-v140.cgi') {
             if (!options.method) return reply({profiles});
@@ -104,7 +133,9 @@
         }
         return reply({
             ...live,
-            available: [media, cdn77, directCategory, blockedCategory, adSource],
+            available: [media, cdn77, directCategory, blockedCategory, adSource,
+                ...(referenceFixtures ? [...referenceCatalog.map(item => item.ref), documentedCN] : [])],
+            catalog: referenceFixtures ? referenceCatalog : [],
             adCategories,
             assignmentsSaved: !!live.assignments,
             rules,
@@ -113,6 +144,7 @@
     };
 </script>
 <script src="../opt/share/www/xkeen-manager/category-status-v140.js"></script>
+<script src="../opt/share/www/xkeen-manager/dat-reference-v140.js"></script>
 <script src="../opt/share/www/xkeen-manager/routing-v140.js"></script>
 <script src="../opt/share/www/xkeen-manager/sources-v140.js"></script>
 <script>
@@ -581,6 +613,86 @@
         assert(datRemoveRequests.length === 2 && !document.querySelector('#source-rows tr'),
             'Successful removal reloads the sources table');
         result.append('\nPASS DAT removal confirmation, dependency reason and refresh');
+
+        referenceFixtures = true;
+        sourceRoutingUnavailable = false;
+        change(mode, 'selective');
+        cancel.click();
+        await settled();
+        const search = document.querySelector('[aria-label="Поиск зарегистрированных категорий"]');
+        const query = (input, value) => {
+            input.value = value;
+            input.dispatchEvent(new Event('input', {bubbles: true}));
+        };
+        const routeRow = ref => action(ref).parentElement;
+        assert(routeRow(germany).textContent.includes('Пользовательское описание') &&
+            !routeRow(unknownGeo).querySelector('.routing-category-description'),
+            'User description is shown and an unknown code has no inferred description');
+        for (const country of ['ГЕРМАНИЯ', 'Germany']) {
+            query(search, country);
+            assert(!routeRow(germany).hidden && routeRow(domainDE).hidden && routeRow(unknownGeo).hidden &&
+                getComputedStyle(routeRow(cdn77)).display === 'none',
+                'Both languages locate the IP country without matching a domain with the same code');
+        }
+        query(search, 'Китай');
+        assert(!routeRow(documentedCN).hidden && routeRow(domainDE).hidden &&
+            routeRow(documentedCN).textContent.includes('материкового Китая'),
+            'Documented geographic GeoSite entries also match the country name');
+        query(search, 'geoip_fixture.dat:de');
+        assert(!routeRow(germany).hidden && routeRow(unknownGeo).hidden, 'The technical code is searchable');
+        change(action(germany), 'direct');
+        settings.click();
+        await settled();
+        assert(posts.at(-1).assignments.vpn.includes(cdn77) && posts.at(-1).assignments.direct.includes(germany),
+            'Hidden rows keep their assignments in the routing request');
+        result.append('\nPASS registered descriptions and country search preserve routing assignments');
+
+        tab('sources');
+        await settled();
+        const sources = [...document.querySelectorAll('#source-rows tr')];
+        const sourceRow = file => sources.find(item => item.cells[0].textContent.startsWith(file));
+        const repoFor = file => sourceRow(file).querySelector('a');
+        assert(repoFor('legacy.dat').href === 'https://github.com/jameszeroX/zkeen-domains' &&
+            repoFor('legacy.dat').textContent.includes('справочнику') &&
+            repoFor('geoip_v2fly.dat').href === 'https://github.com/Loyalsoldier/v2ray-rules-dat' &&
+            repoFor('geosite_xkm_runetfreedom-geosite.dat').href === 'https://github.com/runetfreedom/russia-v2ray-rules-dat' &&
+            !repoFor('unknown.dat'), 'Known sources link to upstream and an arbitrary URL is not promoted');
+        assert(sourceRow('geoip_fixture.dat').textContent.includes('Зарегистрировано: 1'),
+            'The installed sources table reports registered count');
+        sourceRow('geoip_fixture.dat').querySelector('td:last-child button').click();
+        await settled();
+        const picker = [...document.querySelectorAll('.xkm-category-form')].find(form =>
+            form.querySelector('#category-code'));
+        const list = picker.querySelector('select');
+        const pickerInput = picker.querySelector('input[type="search"]');
+        const more = [...picker.querySelectorAll('button')].find(button => button.textContent === 'Показать ещё');
+        assert(list.options.length === 100 && !more.hidden, 'The first page of a big DAT is bounded');
+        change(list, 'fixture-0');
+        more.click();
+        assert(list.options.length === 108 && list.value === 'fixture-0' && more.hidden,
+            'Loading more codes retains the selected raw value');
+        for (const country of ['Франция', 'France', 'fr']) {
+            query(pickerInput, country);
+            const match = [...list.options].find(option => option.value === 'FR');
+            assert(match && match.textContent.includes('Франция') &&
+                ![...list.options].some(option => option.value === 'DE'),
+                'The picker searches available codes and both country names');
+        }
+        change(list, 'FR');
+        assert(picker.querySelector('#category-code').value === 'FR', 'The submitted identifier stays unchanged');
+        query(pickerInput, 'ZZ');
+        assert(list.options.length === 1 && list.options[0].textContent === 'ZZ', 'Unknown labels stay as codes');
+
+        const sourcesPage = document.querySelector('#xkm-sources');
+        const buttonByText = title => [...sourcesPage.querySelectorAll('button')]
+            .find(button => button.textContent === title);
+        buttonByText('+ Добавить источник').click();
+        buttonByText('Из репозитория').click();
+        await settled();
+        assert([...sourcesPage.querySelectorAll('a')].some(link =>
+            link.href === 'https://github.com/v2fly/geoip' && link.rel.includes('noopener')),
+            'Repository browser links to the official project');
+        result.append('\nPASS official repositories, bilingual category picker, counts and pagination');
     }
 
     run().then(() => {
