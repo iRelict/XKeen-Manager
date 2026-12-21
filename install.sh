@@ -99,8 +99,8 @@ if [ "$action" = install ]; then
     printf '[]\n' > "$work/catalog.json"
     printf '600 %s\n' "$original" "$legacy_original" "$catalog" >> "$work/files"
 else
-    [ -f "$prefix/$web/index.html" ] && [ -f "$prefix/$catalog" ] ||
-        fail 'Existing manager and routing catalog are required for update'
+    [ -f "$prefix/$catalog" ] ||
+        fail 'Existing manager routing catalog is required for update'
     template=$prefix/$original
     if [ ! -f "$template" ]; then
         template=$prefix/$legacy_original
