@@ -1,6 +1,7 @@
 (() => {
     const status = document.getElementById('status');
     if (!status) return;
+    const categoryStatus = window.xkmCategoryStatus;
 
     const names = {
         'ext:geosite_refilter.dat:refilter': 'Refilter',
@@ -645,7 +646,8 @@
 
         const foreign = modeSelect.value === "foreign";
         const choices = readCategoryChoices();
-        info.textContent = (foreign ? 'VPN для выборочного режима: ' : 'VPN: ') + choices.vpn.length +
+        info.textContent = 'Черновик · ' +
+            (foreign ? 'VPN для выборочного режима: ' : 'VPN: ') + choices.vpn.length +
             ' · Напрямую: ' + choices.direct.length + ' · Блокировать: ' + choices.block.length;
 
         adsHint.textContent = adsSelect.value && categoryAction(choices, adsSelect.value)
@@ -669,12 +671,14 @@
         });
     }
 
-    function option(source, action, parent) {
+    function option(source, action, liveAction, parent) {
         const row = document.createElement('div');
         row.className = 'routing-option';
         row.title = source;
 
-        const title = document.createElement('span');
+        row.style.flexWrap = 'wrap';
+        const title = document.createElement('div');
+        title.style.overflowWrap = 'anywhere';
         title.textContent = names[source] || (source === "ext:zkeenip.dat:cdn77" ? "CDN77" : source);
 
         const select = document.createElement('select');
@@ -694,6 +698,9 @@
         select.value = action;
         select.onchange = updateButtons;
 
+        const active = categoryStatus.badge(liveAction);
+        active.setAttribute('aria-label', 'Действующее назначение: ' + active.textContent);
+        title.append(document.createElement('br'), active);
         row.append(title, select);
         parent.appendChild(row);
     }
@@ -745,9 +752,10 @@
             names[item.ref] = item.name;
         }
         renderAdCategories(data, choices);
+        const liveActions = categoryStatus.active(data);
         for (const source of data.available) {
             const parent = (source.startsWith("ext:geoip") || source.startsWith("ext:zkeenip.dat:")) ? ips : domains;
-            option(source, categoryAction(choices, source), parent);
+            option(source, categoryAction(choices, source), liveActions.get(source) || 'inactive', parent);
         }
 
         info.textContent = 'Активные источники: '+
@@ -933,7 +941,10 @@
     const sourceHeading = document.createElement('h3');
     sourceHeading.textContent = 'Категории источников';
 
-    sourceCard.append(sourceHeading, info, sourceGrid);
+    const sourceLegend = categoryStatus.legend();
+    sourceLegend.id = 'routing-category-legend';
+    sourceGrid.setAttribute('aria-describedby', sourceLegend.id);
+    sourceCard.append(sourceHeading, info, sourceLegend, sourceGrid);
 
     const customCard = document.createElement('section');
     customCard.className = 'xkm-routing-card';

@@ -5,6 +5,7 @@
 <!-- Открыть локально в браузере из каталога tests после применения патча. CGI подменён. -->
 <div id="status"></div>
 <main id="xkm-routing"></main>
+<main id="xkm-sources"></main>
 <pre id="result">RUNNING</pre>
 <script>
     const cdn77 = 'ext:zkeenip.dat:cdn77';
@@ -32,6 +33,7 @@
     const profilePosts = [];
     let profilePostReply;
     let reads = 0;
+    let sourceRoutingUnavailable = false;
     let adCategories = [adSource];
     let failedRead = false;
     let postReply;
@@ -50,7 +52,18 @@
         return {ok: status >= 200 && status < 300, status, json: async () => structuredClone(data)};
     }
 
+    const privateRef = 'ext:geoip_fixture.dat:private';
+    const sourceRefs = [cdn77, directCategory, blockedCategory, adSource, privateRef];
     window.fetch = async (url, options = {}) => {
+        if (url === 'user-lists-v140.cgi') return reply({lists: []});
+        if (url === 'sources-v140.cgi') {
+            return reply({installed: [{
+                file: 'geosite_fixture.dat', aliases: [], kind: 'domain',
+                categories: sourceRefs.map(ref => ({
+                    ref, category: ref.split(':').at(-1), active: true, system: ref === privateRef
+                }))
+            }]});
+        }
         if (url === 'routing-profiles-v140.cgi') {
             if (!options.method) return reply({profiles});
             const payload = JSON.parse(options.body);
@@ -66,22 +79,32 @@
             live = {...payload, enabled: [...payload.enabled].reverse()};
             return reply({message: 'Маршрутизация сохранена'});
         }
+        if (sourceRoutingUnavailable) return reply({}, 503);
         reads++;
         if (failedRead) {
             failedRead = false;
             return reply({}, 503);
+        }
+        const rules = [];
+        if (live.assignments && !live.categoryAssignmentsPending) {
+            for (const action of ['direct', 'block', 'ads']) {
+                const sources = live.assignments[action] || [];
+                if (sources.length) rules.push({tag: 'xkm-category-' + action + '-domain', sources});
+            }
         }
         return reply({
             ...live,
             available: [media, cdn77, directCategory, blockedCategory, adSource],
             adCategories,
             assignmentsSaved: !!live.assignments,
-            rules: [],
+            rules,
             activeProfile: reads <= 2 ? profiles[0].name : null
         });
     };
 </script>
+<script src="../opt/share/www/xkeen-manager/category-status-v140.js"></script>
 <script src="../opt/share/www/xkeen-manager/routing-v140.js"></script>
+<script src="../opt/share/www/xkeen-manager/sources-v140.js"></script>
 <script>
     const result = document.getElementById('result');
     const settings = document.querySelector('.routing-save');
@@ -97,6 +120,18 @@
     const action = ref => [...document.querySelectorAll('.routing-category-action')]
         .find(select => select.dataset.source === ref);
     const cdn = () => action(cdn77);
+    const routingBadge = ref => action(ref).parentElement.querySelector('.xkm-category-status');
+    const sourceBadge = ref => [...document.querySelectorAll('#source-rows .category-item')]
+        .find(item => item.title === ref).querySelector('.xkm-category-status');
+
+    function contrast(element) {
+        const {color, backgroundColor} = getComputedStyle(element);
+        const luminance = rgb => rgb.match(/\d+/g).map(Number).map(value => value / 255)
+            .map(value => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4)
+            .reduce((sum, value, i) => sum + value * [0.2126, 0.7152, 0.0722][i], 0);
+        const [dark, light] = [luminance(color), luminance(backgroundColor)].sort((a, b) => a - b);
+        return (light + 0.05) / (dark + 0.05);
+    }
     const ads = document.querySelector('select[name="ad-blocking"]');
 
 
@@ -132,6 +167,7 @@
         await settled();
         assert(profileSelect.value === 'cdn77', 'Saved CDN77 profile is selected');
         buttons(false, false, 'Initial snapshot is a no-op');
+        assert(routingBadge(cdn77).dataset.state === 'vpn', 'Active CDN77 is identified as VPN');
         assert(ads.value === '' && !ads.disabled, 'An available advertising category is off by default');
 
         change(cdn(), '');
@@ -423,6 +459,8 @@
             action(directCategory).value === 'direct' && action(blockedCategory).value === 'block',
             'Saved selective assignments await explicit application with the VPN selection intact');
         assert(posts.at(-1).options.mode === 'foreign', 'Reading a migrated configuration sends no POST');
+        assert(routingBadge(directCategory).dataset.state === 'inactive' &&
+            routingBadge(blockedCategory).dataset.state === 'inactive', 'Unapplied migration preferences use live status');
         settings.click();
         await settled();
         assert(settings.disabled && posts.at(-1).options.mode === 'selective' &&
@@ -471,6 +509,47 @@
         await settled();
         assert(ads.disabled && ads.value === '', 'No registered advertising category leaves the option disabled');
         result.append('\nPASS ads opt in, profile round trip, and no advertising source');
+
+        const expected = [[cdn77, 'inactive'], [directCategory, 'direct'],
+            [blockedCategory, 'block'], [adSource, 'block']];
+        live = {
+            ...initial, enabled: [], options: {...selective, mode: 'foreign'},
+            assignments: {vpn: [cdn77], direct: [directCategory], block: [blockedCategory], ads: [adSource]}
+        };
+        change(mode, 'foreign');
+        cancel.click();
+        await settled();
+        assert(cdn().value === 'vpn' && routingBadge(cdn77).dataset.state === 'inactive',
+            'Saved selective VPN does not look active in foreign');
+        change(action(directCategory), 'block');
+        assert(routingBadge(directCategory).dataset.state === 'direct',
+            'An edit does not change the live badge before applying');
+        tab('sources');
+        await settled();
+        for (const [ref, state] of expected) {
+            const editor = routingBadge(ref);
+            const source = sourceBadge(ref);
+            assert(editor.dataset.state === state && source.dataset.state === state &&
+                editor.textContent === source.textContent &&
+                getComputedStyle(editor).color === getComputedStyle(source).color,
+                'Editor and sources show the same applied status for ' + ref);
+        }
+        assert(sourceBadge(privateRef).dataset.state === 'system' &&
+            sourceBadge(privateRef).textContent.includes('защищена'), 'Private remains marked as protected');
+
+        const legends = [...document.querySelectorAll('.xkm-category-legend')];
+        assert(legends.length === 2, 'Both views explain the palette');
+        for (const legend of legends) {
+            const tags = [...legend.children];
+            assert(tags.length === 5 && new Set(tags.map(tag => getComputedStyle(tag).color)).size === 5 &&
+                tags.every(tag => tag.textContent && contrast(tag) >= 7), 'Five distinct text labels meet 7:1 contrast');
+        }
+        sourceRoutingUnavailable = true;
+        tab('sources');
+        await settled();
+        assert(sourceBadge(directCategory).dataset.state === 'unknown' &&
+            sourceBadge(privateRef).dataset.state === 'system', 'Unavailable routing does not invent an assignment');
+        result.append('\nPASS shared status palette, 7:1 contrast, live states and unavailable routing');
     }
 
     run().then(() => {

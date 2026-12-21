@@ -1,6 +1,7 @@
 (() => {
     const page = document.getElementById('xkm-sources');
     if (!page) return;
+    const categoryStatus = window.xkmCategoryStatus;
 
     const descriptions = {
         'geosite_refilter.dat': 'Доменные списки Refilter',
@@ -38,19 +39,11 @@
             display:inline-block;
             margin:2px 4px 2px 0;
             padding:3px 8px;
-            background:#183047;
-            border:1px solid #354354;
+            background:#181f2a;
+            border:1px solid #53677d;
             border-radius:5px;
             font-size:12px;
-            color:#85caff;
-        }
-        #xkm-sources .category-system {
-            color:#e5be63;
-            background:#302b20;
-        }
-        #xkm-sources .category-inactive {
-            color:#91a9bc;
-            background:#19212c;
+            color:#e5edf5;
         }
     `;
 
@@ -73,7 +66,7 @@
         <h3>Установленные базы и списки</h3>
 
         <div class="table-wrap">
-            <table>
+            <table aria-describedby="sources-category-legend">
                 <thead>
                     <tr>
                         <th>Источник</th>
@@ -90,10 +83,13 @@
         </div>
 
         <div class="source-muted" style="margin-top:15px">
-            Системные категории выделены жёлтым.
             Показаны категории, зарегистрированные в конфигурации.
         </div>
     `;
+
+    const sourceLegend = categoryStatus.legend();
+    sourceLegend.id = 'sources-category-legend';
+    page.querySelector('.table-wrap').before(sourceLegend);
 
     const rows = page.querySelector('#source-rows');
     const summary = page.querySelector('#source-summary');
@@ -140,6 +136,7 @@
 
             const data = await response.json();
             const editableCatalog = new Map();
+            let liveActions;
 
             try {
                 const catalogResponse = await fetch(
@@ -149,6 +146,7 @@
                 if (catalogResponse.ok) {
                     const catalogData = await catalogResponse.json();
 
+                    liveActions = categoryStatus.active(catalogData);
                     for (const entry of (catalogData.catalog || [])) {
                         editableCatalog.set(entry.ref, entry);
                     }
@@ -214,17 +212,12 @@
                             openCategoryEdit(metadata);
                     }
 
-                    if (category.system) {
-                        system++;
-                        item.classList.add('category-system');
-                    } else {
-                        categories++;
+                    if (category.system) system++;
+                    else categories++;
 
-                        if (!category.active) {
-                            item.classList.add('category-inactive');
-                        }
-                    }
-
+                    const state = category.system ? 'system' :
+                        liveActions ? liveActions.get(category.ref) || 'inactive' : 'unknown';
+                    item.append(' ', categoryStatus.badge(state));
                     categoryCell.appendChild(item);
                 }
 
