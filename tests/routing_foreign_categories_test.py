@@ -1,4 +1,4 @@
-"""Offline foreign and selective assignment regressions. Requires POSIX sh, jq, awk, flock and coreutils.
+"""Offline category assignment and ad blocking regressions. Requires POSIX sh, jq, awk, flock and coreutils.
 
 Run python tests/routing_foreign_categories_test.py, optionally with --xray /path/to/xray
 to validate the generated Xray configuration against synthetic DAT files.
@@ -89,6 +89,7 @@ class Fixture:
     def __init__(self, work, model, tools):
         self.work = work
         self.shell, self.jq, xray, commands = tools
+        self.xray = xray
         jq = self.jq
         self.env = os.environ.copy()
         path = [str(self.shell.parent), self.env.get("PATH", "")]
@@ -397,7 +398,7 @@ def verify_selective_priorities(fixture):
         result = subprocess.run(
             [str(fixture.jq), "-ce", "--argjson", "known", json.dumps({"domain": [domain], "ip": ip_refs}),
              "--argjson", "assignments", json.dumps(direct), "--argjson", "options", json.dumps(selective),
-             "-f", str(ROOT / BACKEND / "routing-category-rules.jq")],
+             "-L", str(ROOT / BACKEND), "-f", str(ROOT / BACKEND / "routing-category-rules.jq")],
             input=json.dumps({"routing": {"rules": reordered}}), capture_output=True, text=True, timeout=10,
         )
         return result, reordered
@@ -415,6 +416,96 @@ def verify_selective_priorities(fixture):
 
 
 
+def verify_ad_block(fixture):
+    work = fixture.work
+    ads = "ext:geosite_ads_fixture.dat:category-ads-all"
+    lookalike = "ext:geosite_ads_fixture.dat:category-ads-extra"
+    ip_ads = "ext:geoip_ads_fixture.dat:category-ads"
+    catalog = fixture.catalog + [
+        {"ref": ads, "kind": "domain", "name": "Ads and trackers"},
+        {"ref": lookalike, "kind": "domain", "name": "Other domains"},
+        {"ref": ip_ads, "kind": "ip", "name": "Other networks"},
+    ]
+    write(work / BACKEND / "routing-catalog.json", catalog)
+    write_assets(work, fixture.base, catalog)
+    cgi = "routing-profiles-v140.cgi"
+    tag = "xkm-category-ads-domain"
+    vpn_ref = next(ref for ref in fixture.enabled if "geosite_" in ref)
+    plain = {"vpn": [vpn_ref], "direct": [lookalike], "block": [ip_ads]}
+    opted_in = {**plain, "ads": [ads]}
+    custom = {**EMPTY_CUSTOM, "directDomains": ["exception.example"]}
+    initial = fixture.routing()
+    assert initial["adCategories"] == [ads] and "ads" not in initial["assignments"]
+
+    for mode in ("foreign", "selective"):
+        options = {**fixture.options, "mode": mode}
+        fixture.apply(plain, options, custom)
+        before = read(work / LIVE)["routing"]["rules"]
+        fixture.apply(opted_in, options, custom)
+        rules = read(work / LIVE)["routing"]["rules"]
+        index = next(i for i, rule in enumerate(rules) if rule.get("ruleTag") == tag)
+        priority = [rule.get("ruleTag") for rule in rules[:index]]
+        assert rules[index] == {
+            "type": "field", "ruleTag": tag, "inboundTag": sorted(ORDINARY),
+            "outboundTag": "xkm-category-block", "domain": [ads],
+        }
+        assert "xkm-direct-domains" in priority and "xkm-category-direct-domain" in priority
+        assert priority.index("xkm-category-block-ip") < priority.index("xkm-category-direct-domain")
+        assert any(rule.get("ip") == [PRIVATE] for rule in rules[:index])
+        assert any(rule.get("ip") == [RU] for rule in rules[index + 1:])
+        assert rules[:index] + rules[index + 1:] == before
+        state = fixture.routing()
+        assert state["assignments"] == opted_in and not state["categoryAssignmentsPending"]
+        assert state["enabled"] == (plain["vpn"] if mode == "selective" else [])
+    print("PASS ad block uses blackhole after explicit exceptions and private, with force-proxy unchanged")
+
+    manual_vpn = {**opted_in, "vpn": sorted([vpn_ref, ads])}
+    fixture.apply(manual_vpn, options, custom)
+    state = fixture.routing()
+    assert state["assignments"] == manual_vpn and not state["categoryAssignmentsPending"]
+    assert tag not in [rule["tag"] for rule in state["rules"]]
+    assert set(state["enabled"]) == set(manual_vpn["vpn"])
+
+    fixture.request(cgi, {"action": "save", "name": "Ad blocking fixture"})
+    saved = fixture.request(cgi)["profiles"][-1]
+    assert saved["assignments"] == manual_vpn and fixture.routing()["activeProfile"] == saved["name"]
+    before = (work / LIVE).read_bytes()
+    prefs = (work / STATE).read_bytes()
+    fixture.request(cgi, {
+        "action": "update", "id": saved["id"], "enabled": plain["vpn"], "custom": custom,
+        "options": options, "assignments": opted_in,
+    })
+    updated = fixture.request(cgi)["profiles"][-1]
+    assert updated["assignments"] == opted_in
+    assert (work / LIVE).read_bytes() == before and (work / STATE).read_bytes() == prefs
+    fixture.apply(updated["assignments"], options, custom)
+    assert tag in [rule["tag"] for rule in fixture.routing()["rules"]]
+    print("PASS an explicit VPN choice takes priority, profile update is passive, and its application restores ads")
+
+    fixture.apply({**plain, "ads": []}, options, custom)
+    state = fixture.routing()
+    assert "ads" not in state["assignments"] and tag not in [rule["tag"] for rule in state["rules"]]
+
+    before = (work / LIVE).read_bytes()
+    prefs = (work / STATE).read_bytes()
+    for invalid in ([lookalike], [ip_ads], [ads, ads], False):
+        fixture.apply({**plain, "ads": invalid}, options, custom, status=400)
+    if fixture.xray:
+        # Keep the DAT installed but remove the category from its contents.
+        write_assets(work, fixture.base, [entry for entry in catalog if entry["ref"] != ads])
+        fixture.apply(opted_in, options, custom, status=500)
+        log = (work / "opt/var/log/xkeen-manager-routing-api.log").read_text(encoding="utf-8")
+        assert "category-ads-all" in log.lower(), log
+    assert (work / LIVE).read_bytes() == before and (work / STATE).read_bytes() == prefs
+
+    result = subprocess.run(
+        [str(fixture.shell), str(BACKEND / "routing-catalog-edit.sh"), "check-remove", ads],
+        cwd=work, env=fixture.env, capture_output=True, timeout=15,
+    )
+    assert result.returncode == 4 and b"Category is used in saved profiles" in result.stderr, result.stderr
+    print("PASS off, unsupported ad lists, and profile references")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--shell", default="sh")
@@ -424,6 +515,7 @@ def main():
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--catalog-only", action="store_true")
     modes.add_argument("--selective-only", action="store_true")
+    modes.add_argument("--ads-only", action="store_true")
     args = parser.parse_args()
     sh, jq = [shutil.which(name) for name in (args.shell, args.jq)]
     xray = Path(args.xray).resolve() if args.xray else None
@@ -431,11 +523,14 @@ def main():
         parser.error("Provide working sh and jq executables, and optionally Xray.")
     for model in ("KN-1011", "NC-1012"):
         print(model, flush=True)
-        for check in (
-            (() if args.catalog_only else ("selective",)) +
-            (() if args.catalog_only or args.selective_only else ("foreign",)) +
-            (() if args.selective_only else ("catalog",))
-        ):
+        checks = ("selective", "foreign", "catalog", "ads")
+        if args.catalog_only:
+            checks = ("catalog",)
+        elif args.selective_only:
+            checks = ("selective",)
+        elif args.ads_only:
+            checks = ("ads",)
+        for check in checks:
             with tempfile.TemporaryDirectory(prefix="xkeen-category-" + check + "-") as directory:
                 stand = Fixture(Path(directory), model, (Path(sh), Path(jq), xray, args.tools))
                 if check == "foreign":
@@ -443,8 +538,10 @@ def main():
                     verify_api(stand, selected, manual)
                 elif check == "selective":
                     verify_selective_priorities(stand)
-                else:
+                elif check == "catalog":
                     verify_catalog_references(stand)
+                else:
+                    verify_ad_block(stand)
 
 
 if __name__ == "__main__":

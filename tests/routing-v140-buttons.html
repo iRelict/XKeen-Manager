@@ -11,6 +11,7 @@
     const media = 'ext:geosite_fixture.dat:media';
     const directCategory = 'ext:geosite_fixture.dat:direct';
     const blockedCategory = 'ext:geosite_fixture.dat:ads';
+    const adSource = 'ext:geosite_fixture.dat:category-ads-all';
     const emptyCustom = {vpnDomains: [], directDomains: [], vpnIPs: [], directIPs: []};
     const selective = {mode: 'selective', asnEnabled: false};
     const initial = {enabled: [media, cdn77], custom: emptyCustom, options: selective};
@@ -31,6 +32,7 @@
     const profilePosts = [];
     let profilePostReply;
     let reads = 0;
+    let adCategories = [adSource];
     let failedRead = false;
     let postReply;
     const confirmations = [];
@@ -71,7 +73,8 @@
         }
         return reply({
             ...live,
-            available: [media, cdn77, directCategory, blockedCategory],
+            available: [media, cdn77, directCategory, blockedCategory, adSource],
+            adCategories,
             assignmentsSaved: !!live.assignments,
             rules: [],
             activeProfile: reads <= 2 ? profiles[0].name : null
@@ -94,6 +97,8 @@
     const action = ref => [...document.querySelectorAll('.routing-category-action')]
         .find(select => select.dataset.source === ref);
     const cdn = () => action(cdn77);
+    const ads = document.querySelector('select[name="ad-blocking"]');
+
 
     function assert(condition, title) {
         if (!condition) throw new Error(title);
@@ -127,6 +132,7 @@
         await settled();
         assert(profileSelect.value === 'cdn77', 'Saved CDN77 profile is selected');
         buttons(false, false, 'Initial snapshot is a no-op');
+        assert(ads.value === '' && !ads.disabled, 'An available advertising category is off by default');
 
         change(cdn(), '');
         buttons(true, false, 'Removing CDN77 changes only the draft');
@@ -434,6 +440,37 @@
             posts.at(-1).assignments.block.includes(directCategory),
             'Selective editor submits its changed assignments and preserves other VPN selections');
         result.append('\nPASS selective editor applies direct and block with VPN');
+
+        const beforeAds = posts.length;
+        change(ads, adSource);
+        assert(!settings.disabled && posts.length === beforeAds && cdn().value === 'vpn',
+            'Ad blocking changes the draft and keeps the CDN77 assignment');
+        settings.click();
+        await settled();
+        assert(posts.at(-1).assignments.ads.join() === adSource && posts.at(-1).enabled.includes(cdn77) &&
+            ads.value === adSource && settings.disabled, 'Ads are applied and restored from CGI state');
+
+        change(profileSelect, 'cdn77');
+        assert(ads.value === '' && !applyProfile.disabled, 'A legacy profile drafts the off setting');
+        applyProfile.click();
+        await settled();
+        assert(!('ads' in posts.at(-1).assignments) && ads.value === '' && settings.disabled,
+            'Applying the legacy profile switches ad blocking off');
+
+        change(ads, adSource);
+        const beforeProfileAds = posts.length;
+        accept = true;
+        updateProfile.click();
+        await settled();
+        accept = false;
+        assert(posts.length === beforeProfileAds && profilePosts.at(-1).assignments.ads.join() === adSource,
+            'Profile update stores the ad setting without applying routes');
+
+        adCategories = [];
+        cancel.click();
+        await settled();
+        assert(ads.disabled && ads.value === '', 'No registered advertising category leaves the option disabled');
+        result.append('\nPASS ads opt in, profile round trip, and no advertising source');
     }
 
     run().then(() => {

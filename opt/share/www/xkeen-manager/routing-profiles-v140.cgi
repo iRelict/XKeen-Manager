@@ -166,6 +166,8 @@ else
             --slurpfile live "$LIVE" '
             include "routing-assignments";
             (($original[0] | vpn_refs) + [$catalog[0][].ref]) as $available |
+            (($original[0] | vpn_domain_refs) + [$catalog[0][] | select(.kind == "domain") | .ref]
+                | ad_candidates) as $ad_allowed |
             select(.options | type == "object" and
                 (.mode == "selective" or .mode == "foreign") and
                 (.asnEnabled | type == "boolean")) |
@@ -189,7 +191,7 @@ else
                 options: (.options | {mode, asnEnabled})
             } +
             (if $assignments == null then {}
-             else {assignments: ($assignments | validate_assignments($available))}
+             else {assignments: ($assignments | validate_assignments($available; $ad_allowed))}
              end)
         ' 2>/dev/null) || reply "400 Bad Request" "Некорректные источники или режим профиля"
 

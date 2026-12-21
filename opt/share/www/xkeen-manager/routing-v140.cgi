@@ -185,25 +185,20 @@ else
 end
     ;
 
-    def sources:
-        [.routing.rules[] |
-         select(.outboundTag == "vless-reality") |
-         ((.domain // []) + (.ip // []))[] |
-         select(startswith("ext:"))];
-
     .routing as $r |
     {
         options: read_options,
         domainStrategy: $r.domainStrategy,
         defaultOutbound: (if (read_options | .mode) == "selective" then "direct" else "vless-reality" end),
         ruleCount: ($r.rules | length),
-        available: ($original | sources), catalog: $catalog,
-        enabled: sources,
+        available: ($original | vpn_refs), catalog: $catalog,
+        adCategories: ($original | vpn_domain_refs | ad_candidates),
+        enabled: vpn_refs,
         assignments: $categoryState.assignments,
         assignmentsSaved: $categoryState.saved,
         categoryAssignmentsPending: (
-            ((active_assignments | del(.vpn)) | map_values(sort)) !=
-            (($categoryState.assignments | del(.vpn)) | map_values(sort))
+            (active_assignments | category_effects) !=
+            ($categoryState.assignments | category_effects)
         ),
         custom: {
             vpnDomains: (

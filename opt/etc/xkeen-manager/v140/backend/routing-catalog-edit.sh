@@ -79,7 +79,7 @@ else
         else
             [.profiles[] |
                 select(any(((.assignments.vpn // .enabled)[]?,
-                            .assignments.direct[]?, .assignments.block[]?);
+                            .assignments.direct[]?, .assignments.block[]?, .assignments.ads[]?);
                     ascii_downcase == ($ref | ascii_downcase)
                 ))
             ] | length

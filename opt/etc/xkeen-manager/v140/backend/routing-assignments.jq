@@ -4,29 +4,54 @@ def vpn_refs:
      ((.domain // []) + (.ip // []))[] |
      select(startswith("ext:"))];
 
-def foreign_refs($action):
+def vpn_domain_refs:
+    [.routing.rules[] |
+     select(.outboundTag == "vless-reality") |
+     .domain[]? | select(startswith("ext:"))];
+
+def ad_candidates:
+    map(select(test("^ext:[^:]+:category-ads(-all)?$"; "i"))) | unique;
+
+def category_refs($action):
     [.routing.rules[] |
      select(.ruleTag == ("xkm-category-" + $action + "-domain") or
             .ruleTag == ("xkm-category-" + $action + "-ip")) |
      ((.domain // []) + (.ip // []))[]];
 
 def active_assignments:
-    {vpn: vpn_refs, direct: foreign_refs("direct"), block: foreign_refs("block")};
+    category_refs("ads") as $ads |
+    {vpn: vpn_refs, direct: category_refs("direct"), block: category_refs("block")} +
+    (if ($ads | length) == 0 then {} else {ads: $ads} end);
 
-def assignment_refs:
+def explicit_assignment_refs:
     .vpn + .direct + .block;
 
-def validate_assignments($allowed):
+def assignment_refs:
+    explicit_assignment_refs + (.ads // []);
+
+def effective_ads:
+    (.ads // []) - explicit_assignment_refs;
+
+def category_effects:
+    {direct, block, ads: effective_ads} | map_values(sort);
+
+def allowed_refs($allowed):
+    all(.[]; . as $ref |
+        type == "string" and ($allowed | index($ref)) != null);
+
+def validate_assignments($allowed; $ad_allowed):
     if type != "object" or
-       (keys != ["block", "direct", "vpn"]) or
+       (del(.ads) | keys) != ["block", "direct", "vpn"] or
        (all(.[]; type == "array") | not)
     then error("Invalid category assignments")
     else
-        (assignment_refs) as $refs |
+        explicit_assignment_refs as $refs |
+        (.ads // []) as $ads |
         if ($refs | length) != ($refs | unique | length) or
-           (all($refs[]; . as $ref |
-               type == "string" and ($allowed | index($ref)) != null) | not)
+           ($refs | allowed_refs($allowed) | not) or
+           ($ads | length) > 1 or ($ads | allowed_refs($ad_allowed) | not)
         then error("Invalid category assignments")
-        else map_values(sort)
+        else
+            (if ($ads | length) == 0 then del(.ads) else . end) | map_values(sort)
         end
     end;

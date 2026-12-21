@@ -532,6 +532,7 @@
 
     function loadProfileDraft(p) {
         const choices = assignmentsOf(p, readCategoryChoices().vpn);
+        renderAdCategories(state, choices);
         sourceGrid.querySelectorAll('.routing-category-action').forEach(select => {
             select.value = categoryAction(choices, select.dataset.source);
         });
@@ -615,6 +616,7 @@
         sourceGrid.querySelectorAll('.routing-category-action').forEach(select => {
             if (select.value) choices[select.value].push(select.dataset.source);
         });
+        if (adsSelect.value) choices.ads = [adsSelect.value];
         return choices;
     }
 
@@ -646,7 +648,17 @@
         info.textContent = (foreign ? 'VPN для выборочного режима: ' : 'VPN: ') + choices.vpn.length +
             ' · Напрямую: ' + choices.direct.length + ' · Блокировать: ' + choices.block.length;
 
+        adsHint.textContent = adsSelect.value && categoryAction(choices, adsSelect.value)
+            ? 'Для этой категории действует явное назначение.'
+            : adsSelect.options.length === 1
+                ? 'Добавьте рекламную категорию в разделе «Источники».'
+                : '';
+
         dialog.querySelectorAll('input,textarea,select').forEach(input => {
+            if (input === adsSelect) {
+                input.disabled = busy || !state || input.options.length === 1;
+                return;
+            }
             if (input.matches('.routing-category-action')) {
                 input.options[1].textContent = foreign ? 'VPN (выборочный режим)' : 'Через VPN';
                 input.disabled = busy || !state;
@@ -686,6 +698,20 @@
         parent.appendChild(row);
     }
 
+    function renderAdCategories(data, choices) {
+        const selected = choices.ads?.[0] || '';
+        const available = data.adCategories || [];
+        adsSelect.replaceChildren(new Option('Выключена', ''));
+        for (const ref of available) {
+            const name = names[ref];
+            adsSelect.add(new Option(name ? name + ' (' + ref + ')' : ref, ref));
+        }
+        if (selected && !available.includes(selected)) {
+            adsSelect.add(new Option('Недоступная категория (' + selected + ')', selected));
+        }
+        adsSelect.value = selected;
+    }
+
     async function readRouting() {
         const response = await fetch('routing-v140.cgi', {cache:'no-store'});
         if (!response.ok) throw new Error('HTTP '+response.status);
@@ -718,6 +744,7 @@
         for (const item of (data.catalog || [])) {
             names[item.ref] = item.name;
         }
+        renderAdCategories(data, choices);
         for (const source of data.available) {
             const parent = (source.startsWith("ext:geoip") || source.startsWith("ext:zkeenip.dat:")) ? ips : domains;
             option(source, categoryAction(choices, source), parent);
@@ -927,7 +954,19 @@
     const modeHeading = document.createElement('h3');
     modeHeading.textContent = 'Режим маршрутизации';
 
-    modeCard.append(modeHeading, optionsRow, modeHint);
+    const adsLabel = document.createElement('label');
+    adsLabel.className = 'routing-option';
+    const adsTitle = document.createElement('span');
+    adsTitle.textContent = 'Блокировка рекламы и трекеров';
+    const adsSelect = document.createElement('select');
+    adsSelect.name = 'ad-blocking';
+    adsSelect.style.cssText = 'background:#101821;color:#e5edf5;border:1px solid #354354;min-width:0;';
+    adsSelect.onchange = updateButtons;
+    adsLabel.append(adsTitle, adsSelect);
+
+    const adsHint = document.createElement('div');
+    adsHint.style.cssText = modeHint.style.cssText;
+    modeCard.append(modeHeading, optionsRow, modeHint, adsLabel, adsHint);
 
     const oldSaveRow = profileSave.parentElement;
 
@@ -1011,14 +1050,16 @@
         const right = assignmentsOf(b);
         return a.options.mode === b.options.mode &&
             a.options.asnEnabled === b.options.asnEnabled &&
-            Object.keys(left).every(key => sameList(left[key], right[key])) &&
+            ['vpn', 'direct', 'block', 'ads'].every(key => sameList(left[key] || [], right[key] || [])) &&
             Object.keys(fields).every(key =>
                 sameList(a.custom?.[key] || [], b.custom?.[key] || [])
             );
     }
 
     function profileAvailable(profile) {
-        return Object.values(assignmentsOf(profile)).flat().every(source => state.available.includes(source));
+        const {vpn, direct, block, ads = []} = assignmentsOf(profile);
+        return [...vpn, ...direct, ...block].every(source => state.available.includes(source)) &&
+            ads.every(source => (state.adCategories || []).includes(source));
     }
 
     const originalDescribeProfile = describeProfile;

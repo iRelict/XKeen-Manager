@@ -81,7 +81,7 @@ fi
 
 ASSIGNMENTS=$(printf '%s\n' "$REQUESTED" | jq -Sce -L "$DIR" --argjson known "$KNOWN" '
     include "routing-assignments";
-    validate_assignments($known.domain + $known.ip)
+    validate_assignments($known.domain + $known.ip; ($known.domain | ad_candidates))
 ')
 
 generate() {
@@ -106,7 +106,7 @@ generate() {
         -f "$DIR/routing-options.jq" "$tmp/build3.json" \
         > "$tmp/build4.json" || return 1
 
-    jq --argjson known "$KNOWN" --argjson assignments "$1" --argjson options "$3" \
+    jq -L "$DIR" --argjson known "$KNOWN" --argjson assignments "$1" --argjson options "$3" \
         -f "$DIR/routing-category-rules.jq" "$tmp/build4.json"
 }
 

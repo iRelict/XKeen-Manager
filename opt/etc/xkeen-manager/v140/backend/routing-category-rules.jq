@@ -1,3 +1,5 @@
+include "routing-assignments";
+
 def ordinary: ["redirect", "tproxy"];
 
 def system_ip($name):
@@ -38,7 +40,8 @@ def category_rules($action; $out; $refs):
      scoped_rule($kind; $action; $out;
          [$refs[] | . as $ref | select($known[$kind] | index($ref) != null)])[]];
 
-if ($assignments.direct | length) + ($assignments.block | length) == 0 then .
+($assignments | effective_ads) as $ads |
+if ($assignments.direct + $assignments.block + $ads | length) == 0 then .
 elif any(($assignments.direct + $assignments.block)[];
     . as $ref | (($known.domain | index($ref) != null) ==
                  ($known.ip | index($ref) != null)))
@@ -62,6 +65,7 @@ else
                 .[:$index] +
                 category_rules("block"; "xkm-category-block"; $assignments.block) +
                 category_rules("direct"; "direct"; $assignments.direct) +
+                scoped_rule("domain"; "ads"; "xkm-category-block"; $ads) +
                 .[$index:]
             end
         end
