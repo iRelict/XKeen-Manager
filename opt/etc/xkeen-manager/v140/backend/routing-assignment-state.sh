@@ -1,5 +1,5 @@
 # The state is indexed by the normalized 05_routing.json. Prepare it before
-# publishing a new routing file, keeping the previous snapshot for rollback.
+# publishing a new routing file, keeping a previous saved snapshot for rollback.
 assignment_key() (
     digest=$(printf '%s\n' "$1" | sha256sum) || exit 1
     printf '%s\n' "${digest%% *}"
@@ -31,7 +31,21 @@ write_assignments() (
 
     printf '%s\n%s\n' "$3" "$4" |
         jq -se --arg old "$old_key" --arg new "$new_key" '
-            {($old): .[0], ($new): .[1]}
+            (if .[0].saved then {($old): .[0].assignments} else {} end) + {($new): .[1]}
         ' > "$target" &&
         mv -f "$target" "$ASSIGNMENT_DIR/routing-assignments.json"
+)
+
+# Restore the file as it was before publication, including an absent state
+# file on the first apply after upgrading from v1.4.0.
+restore_assignments() (
+    destination="$ASSIGNMENT_DIR/routing-assignments.json"
+    if [ ! -f "$1" ]; then
+        rm -f "$destination"
+        exit
+    fi
+
+    target=$(mktemp "$ASSIGNMENT_DIR/.routing-assignments.XXXXXX") || exit 1
+    trap 'rm -f "$target"' EXIT
+    cp -p "$1" "$target" && mv -f "$target" "$destination"
 )

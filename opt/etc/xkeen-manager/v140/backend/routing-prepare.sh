@@ -29,7 +29,7 @@ BASE="$tmp/base.json"
 
 jq -Sc . "$tmp/live.json" > "$tmp/live.norm"
 PREVIOUS_STATE=$(read_assignments "$(cat "$tmp/live.norm")")
-CURRENT=$(printf '%s\n' "$PREVIOUS_STATE" | jq -Sce .assignments)
+CURRENT=$(printf '%s\n' "$PREVIOUS_STATE" | jq -Sce '.assignments | map_values(sort)')
 # Versions that only activated assignments in foreign could store selective
 # preferences that had no corresponding live rules yet.
 CURRENT_ACTIVE=$(jq -Sce -L "$DIR" 'include "routing-assignments"; active_assignments' "$tmp/live.json")
@@ -125,8 +125,40 @@ cmp -s "$tmp/expected.norm" "$tmp/live.norm" || {
     exit 1
 }
 
+is_xray_config() {
+    case "${1##*/}" in
+        ?*.json|?*.jsonc|?*.toml|?*.yaml|?*.yml)
+            [ -e "$1" ] || [ -L "$1" ]
+            ;;
+        *) return 1 ;;
+    esac
+}
+
 mkdir "$tmp/configs"
-cp "$CONF/"*.json "$tmp/configs/"
+for fragment in "$CONF/"* "$CONF/".*; do
+    is_xray_config "$fragment" || continue
+    cp "$fragment" "$tmp/configs/"
+done
+
+check_validated_snapshot() {
+    cmp -s "$LIVE" "$tmp/live.json" || return 1
+    for fragment in "$CONF/"* "$CONF/".*; do
+        is_xray_config "$fragment" || continue
+        [ "$fragment" = "$LIVE" ] && continue
+        cmp -s "$fragment" "$tmp/configs/${fragment##*/}" || return 1
+    done
+    for fragment in "$tmp/configs/"* "$tmp/configs/".*; do
+        is_xray_config "$fragment" || continue
+        is_xray_config "$CONF/${fragment##*/}" || return 1
+    done
+}
+
+require_validated_snapshot() {
+    check_validated_snapshot || {
+        echo "ERROR: Routing configuration changed externally"
+        exit 1
+    }
+}
 
 generate "$ASSIGNMENTS" "$CUSTOM" "$OPTIONS" > "$tmp/configs/05_routing.json"
 
@@ -142,10 +174,13 @@ if jq -e 'any(.routing.rules[]; .outboundTag == "xkm-category-block")' \
         echo "Invalid category blackhole outbound"
         exit 1
     }
-    # Count the reserved tag across Xray's configuration fragments. Some
-    # installed fragments contain JSONC even though their names end in .json.
-    for config in "$tmp/configs/"*.json; do
-        awk -f "$DIR/../jsonc-strip.awk" "$config" || exit 1
+    # Count tags per fragment. A merged dump can hide duplicate tags.
+    for config in "$tmp/configs/"* "$tmp/configs/".*; do
+        is_xray_config "$config" || continue
+        case "$config" in
+            *.json|*.jsonc) awk -f "$DIR/../jsonc-strip.awk" "$config" || exit 1 ;;
+            *) XRAY_LOCATION_ASSET=/opt/etc/xray/dat xray run -dump -c "$config" || exit 1 ;;
+        esac
         printf '\n'
     done > "$tmp/merged-input.json"
     jq -se '
@@ -175,12 +210,9 @@ NEW="$tmp/configs/05_routing.json"
 jq -Sc . "$NEW" > "$tmp/new.norm"
 
 if cmp -s "$tmp/new.norm" "$tmp/live.norm"; then
+    require_validated_snapshot
     if [ "$CURRENT" != "$ASSIGNMENTS" ]; then
-        cmp -s "$LIVE" "$tmp/live.json" || {
-            echo "ERROR: Routing changed during preparation"
-            exit 1
-        }
-        write_assignments "$(cat "$tmp/live.norm")" "$(cat "$tmp/new.norm")" "$CURRENT" "$ASSIGNMENTS"
+        write_assignments "$(cat "$tmp/live.norm")" "$(cat "$tmp/new.norm")" "$PREVIOUS_STATE" "$ASSIGNMENTS"
         echo "Category assignments saved"
     else
         echo "No changes required"
@@ -223,15 +255,20 @@ if [ -n "$old_pid" ]; then
         >/opt/var/log/xkeen-manager-traffic.log 2>&1
 fi
 
-cmp -s "$LIVE" "$tmp/live.json" || {
-    echo "ERROR: Routing changed during preparation"
+require_validated_snapshot
+
+cp -p "$tmp/live.json" "$DIR/routing-previous.json"
+assignments_backup="$tmp/assignments.previous"
+if [ -e "$ASSIGNMENT_DIR/routing-assignments.json" ]; then
+    cp -p "$ASSIGNMENT_DIR/routing-assignments.json" "$assignments_backup"
+fi
+
+write_assignments "$(cat "$tmp/live.norm")" "$(cat "$tmp/new.norm")" "$PREVIOUS_STATE" "$ASSIGNMENTS"
+if ! install_routing "$NEW"; then
+    echo "ERROR: Routing file publication failed"
+    restore_assignments "$assignments_backup" || echo "ERROR: Assignment restore failed"
     exit 1
-}
-
-cp -p "$LIVE" "$DIR/routing-previous.json"
-
-write_assignments "$(cat "$tmp/live.norm")" "$(cat "$tmp/new.norm")" "$CURRENT" "$ASSIGNMENTS"
-install_routing "$NEW"
+fi
 
 if [ -z "$old_pid" ]; then
     echo "Routing saved; XKeen remains stopped"
@@ -245,17 +282,22 @@ fi
 
 echo "ERROR: Restart failed; restoring previous routing"
 
-install_routing "$DIR/routing-previous.json" || {
+install_routing "$tmp/live.json" || {
     echo "ERROR: Rollback file restore failed"
     exit 1
 }
 
-failed_pid=$(pidof xray 2>/dev/null || :)
+assignment_restored=true
+if ! restore_assignments "$assignments_backup"; then
+    assignment_restored=false
+    echo "ERROR: Assignment restore failed"
+fi
 
-if restart_xkeen "$failed_pid"; then
-    echo "Rollback OK"
-else
+failed_pid=$(pidof xray 2>/dev/null || :)
+if ! restart_xkeen "$failed_pid"; then
     echo "ERROR: Rollback restart failed"
+elif [ "$assignment_restored" = true ]; then
+    echo "Rollback OK"
 fi
 
 exit 1

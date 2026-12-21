@@ -36,6 +36,7 @@
     let sourceRoutingUnavailable = false;
     let datRemoved = false;
     let referenceFixtures = false;
+    let cdn77Available = true;
     let systemExceptions;
     let userLists = [];
     const datRemoveRequests = [];
@@ -135,7 +136,7 @@
         }
         return reply({
             ...live,
-            available: [media, cdn77, directCategory, blockedCategory, adSource,
+            available: [media, ...(cdn77Available ? [cdn77] : []), directCategory, blockedCategory, adSource,
                 ...(referenceFixtures ? [...referenceCatalog.map(item => item.ref), documentedCN] : [])],
             catalog: referenceFixtures ? referenceCatalog : [],
             systemExceptions,
@@ -484,10 +485,25 @@
 
         live = {...live, enabled: [], options: {...selective, mode: 'foreign'}};
         delete live.assignments;
+        localStorage.setItem('xkm-selective-sources', JSON.stringify([cdn77]));
+        cdn77Available = false;
+        cancel.click();
+        await settled();
+        assert(!cdn() && JSON.parse(localStorage.getItem('xkm-selective-sources')).includes(cdn77),
+            'Reading a temporarily incomplete catalog does not erase the legacy VPN selection');
+        cdn77Available = true;
+        change(mode, 'selective');
         cancel.click();
         await settled();
         assert(action(cdn77).value === 'vpn' && !settings.disabled,
             'Legacy browser VPN preferences are recovered as unapplied choices');
+        postReply = () => reply({message: 'Ошибка запуска. Предыдущая конфигурация восстановлена'}, 500);
+        settings.click();
+        await settled();
+        assert(!live.assignments && action(cdn77).value === 'vpn' && !settings.disabled &&
+            JSON.parse(localStorage.getItem('xkm-selective-sources')).includes(cdn77),
+            'A failed first apply leaves the recovered draft available for retry');
+        postReply = undefined;
         settings.click();
         await settled();
         assert(live.assignments.vpn.includes(cdn77) && settings.disabled,

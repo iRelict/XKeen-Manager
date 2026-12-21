@@ -764,8 +764,10 @@
         if (data.options.mode === "foreign" && !data.assignmentsSaved && !choices.vpn.length) {
             choices.vpn = rememberedSources().filter(ref =>
                 data.available.includes(ref) && !choices.direct.includes(ref) && !choices.block.includes(ref));
+        } else {
+            // Only applied settings may replace the migration fallback.
+            rememberSources(choices.vpn);
         }
-        rememberSources(choices.vpn);
         modeSelect.value = data.options.mode;
         updateModeHint();
         asnCheckbox.checked = data.options.asnEnabled;

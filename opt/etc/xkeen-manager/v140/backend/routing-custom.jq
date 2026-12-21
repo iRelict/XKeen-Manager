@@ -25,8 +25,9 @@ def custom_rules($custom):
     rule("ip"; "xkm-vpn-ips"; "vless-reality";
         $custom.vpnIPs);
 
+($custom | if type == "array" then .[0] else . end) as $settings |
 .routing.rules |= (
-    custom_rules($custom[0]) as $rules |
+    custom_rules($settings) as $rules |
 
     if ($rules | length) == 0 then
         .
