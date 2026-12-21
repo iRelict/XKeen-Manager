@@ -45,7 +45,12 @@ KNOWN=$(jq -ce '
 CURRENT_CUSTOM=$(jq -ce \
     -f "$DIR/routing-custom-read.jq" "$tmp/live.json")
 
-CUSTOM=$(printf '%s\n' "${3:-$CURRENT_CUSTOM}" |
+if [ "${3:-}" = --custom-stdin ]; then
+    REQUESTED_CUSTOM=$(cat)
+else
+    REQUESTED_CUSTOM=${3:-}
+fi
+CUSTOM=$(printf '%s\n' "${REQUESTED_CUSTOM:-$CURRENT_CUSTOM}" |
     jq -ce -f "$DIR/routing-custom-validate.jq")
 
 ASN=$(jq -ce '
@@ -99,7 +104,8 @@ generate() {
     ' "$tmp/build1.json" \
         > "$tmp/build2.json" || return 1
 
-    jq --argjson custom "$2" \
+    printf '%s\n' "$2" > "$tmp/build-custom.json" || return 1
+    jq --slurpfile custom "$tmp/build-custom.json" \
         -f "$DIR/routing-custom.jq" "$tmp/build2.json" > "$tmp/build3.json" || return 1
 
     jq --argjson options "$3" \

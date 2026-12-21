@@ -11,18 +11,22 @@ def rule($key; $tag; $out; $values):
         []
     end;
 
-def custom_rules:
+def custom_rules($custom):
     rule("domain"; "xkm-direct-domains"; "direct";
         ($custom.directDomains | map("domain:" + .))) +
     rule("ip"; "xkm-direct-ips"; "direct";
         $custom.directIPs) +
+    rule("domain"; "xkm-block-domains"; "xkm-category-block";
+        (($custom.blockDomains // []) | map("domain:" + .))) +
+    rule("ip"; "xkm-block-ips"; "xkm-category-block";
+        ($custom.blockIPs // [])) +
     rule("domain"; "xkm-vpn-domains"; "vless-reality";
         ($custom.vpnDomains | map("domain:" + .))) +
     rule("ip"; "xkm-vpn-ips"; "vless-reality";
         $custom.vpnIPs);
 
 .routing.rules |= (
-    custom_rules as $rules |
+    custom_rules($custom[0]) as $rules |
 
     if ($rules | length) == 0 then
         .

@@ -55,8 +55,14 @@ if [ "$REQUEST_METHOD" = POST ]; then
         custom=""
     else
         custom=$(printf '%s' "$custom" |
-            jq -ce -f "/opt/etc/xkeen-manager/v140/backend/routing-custom-validate.jq" 2>/dev/null) ||
-            reply "400 Bad Request" "Некорректный домен или IP-подсеть"
+            jq -ce -f "/opt/etc/xkeen-manager/v140/backend/routing-custom-validate.jq" 2>&1) || {
+            case "$custom" in
+                *"Conflicting blocked destination"*)
+                    reply "400 Bad Request" "Один домен или IP-сеть указан и в блокировке, и в другом пользовательском поле"
+                    ;;
+                *) reply "400 Bad Request" "Некорректный домен или IP-подсеть" ;;
+            esac
+        }
     fi
 
     # XKM_OPTIONS_API
@@ -82,7 +88,8 @@ if [ "$REQUEST_METHOD" = POST ]; then
         end
     ' 2>/dev/null) || reply "400 Bad Request" "Некорректные назначения категорий"
 
-    if result=$("/opt/etc/xkeen-manager/v140/backend/routing-prepare.sh" "$enabled" --apply "$custom" "$options" "$assignments" 2>&1); then
+    if result=$(printf '%s\n' "$custom" |
+        "/opt/etc/xkeen-manager/v140/backend/routing-prepare.sh" "$enabled" --apply --custom-stdin "$options" "$assignments" 2>&1); then
         printf '%s\n' "$result" > /opt/var/log/xkeen-manager-routing-api.log
 
         case "$result" in
@@ -147,14 +154,12 @@ effective=$(jq -ce --argjson catalog "$catalog" \
     "$DIR/routing-original.json") ||
     reply "500 Internal Server Error" "Ошибка построения каталога"
 
-data=$(printf '%s\n' "$snapshot" | jq -ce -L "$CATDIR" --argjson presets "$presets" \
+custom=$(printf '%s\n' "$snapshot" | jq -ce -f "$CATDIR/routing-custom-read.jq") ||
+    reply "500 Internal Server Error" "Ошибка чтения пользовательских правил"
+
+data=$(printf '%s\n%s\n%s\n' "$snapshot" "$custom" "$presets" | jq -cse -L "$CATDIR" \
     --argjson original "$effective" --argjson catalog "$catalog" --argjson categoryState "$category_state" '
     include "routing-assignments";
-    def values($tag; $key):
-        [.routing.rules[] |
-         select(.ruleTag == $tag) |
-         .[$key][]];
-
     def read_options:
 .routing.rules | to_entries as $rules |
 
@@ -193,6 +198,7 @@ end
              ((.ruleTag // "") == "" or ($name == "private" and .ruleTag == "xkm-private-guard"))) |
          {position: ($position + 1), inbounds: (.inboundTag // [])}];
 
+    .[1] as $custom | .[2] as $presets | .[0] |
     .routing as $r |
     {
         options: read_options,
@@ -209,18 +215,7 @@ end
             (active_assignments | category_effects) !=
             ($categoryState.assignments | category_effects)
         ),
-        custom: {
-            vpnDomains: (
-                values("xkm-vpn-domains"; "domain") |
-                map(ltrimstr("domain:"))
-            ),
-            directDomains: (
-                values("xkm-direct-domains"; "domain") |
-                map(ltrimstr("domain:"))
-            ),
-            vpnIPs: values("xkm-vpn-ips"; "ip"),
-            directIPs: values("xkm-direct-ips"; "ip")
-        },
+        custom: $custom,
         rules: [
             $r.rules[] | {
                 tag: (.ruleTag // ""),
@@ -246,7 +241,8 @@ end
                         vpn: (if .options.mode == "foreign" then $current.assignments.vpn else .enabled end),
                         direct: [], block: []
                     }) | map_values(sort)) == ($current.assignments | map_values(sort)) and
-                    .custom == $current.custom and
+                    (.custom | .blockDomains //= [] | .blockIPs //= []) ==
+                        ($current.custom | .blockDomains //= [] | .blockIPs //= []) and
                     .options == $current.options
                 ) |
                 .name

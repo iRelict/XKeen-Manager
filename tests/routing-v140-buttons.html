@@ -37,6 +37,7 @@
     let datRemoved = false;
     let referenceFixtures = false;
     let systemExceptions;
+    let userLists = [];
     const datRemoveRequests = [];
     let adCategories = [adSource];
     let failedRead = false;
@@ -68,7 +69,7 @@
     ];
     const sourceRefs = [cdn77, directCategory, blockedCategory, adSource, privateRef];
     window.fetch = async (url, options = {}) => {
-        if (url === 'user-lists-v140.cgi') return reply({lists: []});
+        if (url === 'user-lists-v140.cgi') return reply({lists: userLists});
         if (url === 'dat-remove-v140.cgi') {
             datRemoveRequests.push(JSON.parse(options.body));
             if (datRemoveRequests.length === 1) {
@@ -721,6 +722,66 @@
             !exceptions.textContent.includes('Правило 6'),
             'An applied mode refreshes positions and reports an absent standard rule');
         result.append('\nPASS read-only system exceptions reflect live mode and rule positions');
+
+        const fields = [...document.querySelectorAll('.routing-custom-grid textarea')];
+        const [blockedDomains, blockedIPs] = fields.slice(-2);
+        assert(fields.length === 6 && blockedDomains.getAttribute('aria-label') === 'Блокируемые домены' &&
+            blockedIPs.getAttribute('aria-label') === 'Блокируемые IP' && !blockedDomains.value && !blockedIPs.value,
+            'Both block fields follow the original four and legacy settings leave them empty');
+        const fieldButton = (area, title) => [...area.parentElement.querySelectorAll('button')]
+            .find(button => button.textContent === title);
+        assert(fields.every(area => fieldButton(area, 'Импорт') && fieldButton(area, 'Из списка')),
+            'All six fields have both controls');
+        userLists = [
+            {id: 'domain-block-list', kind: 'domain', name: 'Домены', entries: ['list.example']},
+            {id: 'ip-block-list', kind: 'ip', name: 'IP', entries: ['192.0.2.0/24']}
+        ];
+        async function addFromList(area, expectedId) {
+            fieldButton(area, 'Из списка').click();
+            await settled();
+            const picker = area.parentElement.querySelector('select');
+            assert(picker.options.length === 1 && picker.value === expectedId,
+                'Named list picker limits results to the field type');
+            fieldButton(area, 'Добавить').click();
+        }
+        async function importBlockFile(area, text, file) {
+            const chooser = area.parentElement.querySelector('input[type=file]');
+            const data = new DataTransfer();
+            data.items.add(new File([text], file));
+            chooser.files = data.files;
+            await chooser.onchange();
+        }
+        change(profileSelect, 'cdn77');
+        const routesBeforeBlock = posts.length;
+        accept = true;
+        await importBlockFile(blockedDomains, 'Imported.Example\n', 'blocked.txt');
+        await importBlockFile(blockedIPs, '::1\n', 'blocked.txt');
+        await importBlockFile(blockedIPs, 'route add 203.0.113.42 mask 255.255.255.0 192.0.2.1\n', 'blocked.bat');
+        await addFromList(blockedDomains, 'domain-block-list');
+        await addFromList(blockedIPs, 'ip-block-list');
+        assert(posts.length === routesBeforeBlock && !settings.disabled &&
+            blockedDomains.value === 'imported.example\nlist.example' &&
+            blockedIPs.value === '::1\n203.0.113.0/24\n192.0.2.0/24',
+            'TXT, BAT and typed lists only change the two draft fields');
+        profilePostReply = payload => {
+            const {action, id, ...snapshot} = payload;
+            assert(action === 'update' && snapshot.custom.blockDomains.length === 2 &&
+                snapshot.custom.blockIPs.includes('::1'), 'The profile carries both block lists');
+            Object.assign(profiles.find(profile => profile.id === id), snapshot);
+            return reply({message: 'Профиль обновлён'});
+        };
+        updateProfile.click();
+        await settled();
+        assert(posts.length === routesBeforeBlock && !applyProfile.disabled,
+            'Saving both block lists to a profile does not apply the rules');
+        applyProfile.click();
+        await settled();
+        accept = false;
+        assert(posts.at(-1).custom.blockDomains.includes('list.example') &&
+            posts.at(-1).custom.blockIPs.includes('203.0.113.0/24') &&
+            blockedIPs.value.includes('::1') && settings.disabled,
+            'The profile applies and both fields survive the readback');
+        result.append('\nPASS block fields import TXT and BAT, use named lists and round-trip through profiles');
     }
 
     run().then(() => {

@@ -115,12 +115,12 @@ if [ "$action" = save ]; then
     options=$(jq -ce -f "$BACKEND/routing-options-read.jq" "$LIVE") ||
         reply "500 Internal Server Error" "Ошибка чтения режима"
 
-    if ! jq --arg id "$(date +%s)-$$" \
+    if ! printf '%s\n' "$custom" | jq -se --slurpfile db "$DB" --arg id "$(date +%s)-$$" \
         --arg name "$name" \
         --argjson enabled "$enabled" \
-        --argjson custom "$custom" \
         --argjson options "$options" \
         --argjson category_state "$category_state" '
+        .[0] as $custom | $db[0] |
         if any(.profiles[]; .name == $name) then
             error("Duplicate profile")
         else
@@ -133,7 +133,7 @@ if [ "$action" = save ]; then
                 assignments:$category_state.assignments
             }]
         end
-    ' "$DB" > "$tmp"; then
+    ' > "$tmp"; then
         reply "409 Conflict" "Профиль с таким названием уже существует"
     fi
 
@@ -196,8 +196,14 @@ else
         ' 2>/dev/null) || reply "400 Bad Request" "Некорректные источники или режим профиля"
 
         custom=$(printf '%s' "$body" | jq -c '.custom' |
-            jq -ce -f "$BACKEND/routing-custom-validate.jq" 2>/dev/null) ||
-            reply "400 Bad Request" "Некорректный домен или IP-подсеть"
+            jq -ce -f "$BACKEND/routing-custom-validate.jq" 2>&1) || {
+            case "$custom" in
+                *"Conflicting blocked destination"*)
+                    reply "400 Bad Request" "Один домен или IP-сеть указан и в блокировке, и в другом пользовательском поле"
+                    ;;
+                *) reply "400 Bad Request" "Некорректный домен или IP-подсеть" ;;
+            esac
+        }
 
         printf '%s\n%s\n' "$settings" "$custom" |
             jq -se --slurpfile db "$DB" --arg id "$id" '

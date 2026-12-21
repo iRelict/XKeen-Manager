@@ -281,6 +281,15 @@
         '198.51.100.0/24', '#7eb7e8'
     );
 
+    createField(
+        'blockDomains', 'Блокируемые домены',
+        'example.com', '#ffb4b1'
+    );
+    createField(
+        'blockIPs', 'Блокируемые IP',
+        '192.0.2.0/24\n2001:db8:1::/48', '#ffb4b1'
+    );
+
     sourceGrid.after(customGrid);
 
     function showTab(custom) {
@@ -1048,7 +1057,11 @@
     const customHeading = document.createElement('h3');
     customHeading.textContent = 'Пользовательские правила';
 
-    customCard.append(customHeading, customGrid);
+    const blockHint = document.createElement('p');
+    blockHint.className = 'routing-category-description';
+    blockHint.textContent = 'Для обычных входов после системной защиты частных сетей сначала действуют ' +
+        'пользовательские правила «Напрямую», затем ручная блокировка и правила «Через VPN».';
+    customCard.append(customHeading, blockHint, customGrid);
 
     const columns = document.createElement('div');
     columns.className = 'xkm-routing-columns';
@@ -1287,9 +1300,7 @@
         }
 
         if (parts.length === 2) {
-            return /^\d{1,3}$/.test(parts[1]) &&
-                Number(parts[1]) > 0 &&
-                Number(parts[1]) <= (v6 ? 128 : 32);
+            return /^\d{1,3}$/.test(parts[1]) && Number(parts[1]) <= (v6 ? 128 : 32);
         }
 
         return true;
@@ -1389,7 +1400,8 @@
                 for (let line of raw.split(/\r?\n/)) {
                     line = line.trim().toLowerCase();
 
-                    if (!line || /^(#|;|::|rem\b|@?echo\b)/i.test(line)) {
+                    if (!line || /^(#|;|rem\b|@?echo\b)/i.test(line) ||
+                        (isBat && line.startsWith('::'))) {
                         continue;
                     }
 

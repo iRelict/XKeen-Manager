@@ -63,9 +63,76 @@ def ips:
     else error("Invalid IP list")
     end;
 
+def ipv4_octets:
+    split(".") |
+    if length == 4 and all(.[]; test("^(0|[1-9][0-9]{0,2})$") and tonumber <= 255)
+    then map(tonumber)
+    else error("Invalid IPv4 address")
+    end;
+
+def hextets:
+    if . == "" then []
+    else split(":") | map(
+        if test("^[0-9a-f]{1,4}$") then
+            reduce explode[] as $c (0; . * 16 + (if $c <= 57 then $c - 48 else $c - 87 end))
+        else error("Invalid IPv6 group")
+        end)
+    end;
+
+def ipv6_hextets:
+    split("::") |
+    if length == 2 then
+        (.[0] | hextets) as $left | (.[1] | hextets) as $right |
+        (8 - ($left | length) - ($right | length)) as $zeros |
+        if $zeros > 0 then $left + [range($zeros) | 0] + $right
+        else error("Invalid IPv6 compression") end
+    elif length == 1 then
+        .[0] | hextets | if length == 8 then . else error("Invalid IPv6 address") end
+    else error("Invalid IPv6 compression")
+    end;
+
+def ipv6_address:
+    if contains(".") then
+        rindex(":") as $i |
+        (.[$i + 1:] | ipv4_octets) as $v4 |
+        ((.[:$i + 1] + "0:0") | ipv6_hextets | .[:6]) +
+        [$v4[0] * 256 + $v4[1], $v4[2] * 256 + $v4[3]]
+    else ipv6_hextets
+    end;
+
+# Compare the network, including equivalent IPv6 spellings and host prefixes.
+def ip_network_key:
+    if ip_ok | not then error("Invalid IP list") else ascii_downcase end |
+    split("/") |
+    (.[0] | if contains(":") then ipv6_address else ipv4_octets end) as $parts |
+    (if ($parts | length) == 8 then 16 else 8 end) as $width |
+    (.[1] // (($parts | length) * $width) | tonumber) as $prefix |
+    [$width, $prefix, ($parts | to_entries | map(
+        ([$width, $prefix - .key * $width] | min | [., 0] | max) as $bits |
+        pow(2; $width - $bits) as $size |
+        (.value / $size | floor) * $size))];
+
+. as $input |
 {
     vpnDomains: (.vpnDomains | domains),
     directDomains: (.directDomains | domains),
     vpnIPs: (.vpnIPs | ips),
     directIPs: (.directIPs | ips)
-}
+} |
+(if $input | has("blockDomains") then ($input.blockDomains | domains) else [] end) as $blocked_domains |
+(if $input | has("blockIPs") then ($input.blockIPs | ips) else [] end) as $blocked_ips |
+if ($blocked_domains | length) == 0 and ($blocked_ips | length) == 0 then .
+else
+    (.directDomains + .vpnDomains) as $routed_domains |
+    (if ($blocked_ips | length) > 0 then
+        reduce (.directIPs[], .vpnIPs[] | try (ip_network_key | tojson) catch empty) as $network
+            ({}; .[$network] = true)
+     else {} end) as $routed_ips |
+    if any($blocked_domains[]; . as $domain | ($routed_domains | index($domain)) != null) or
+       any($blocked_ips[]; (ip_network_key | tojson) as $network | $routed_ips[$network] == true)
+    then error("Conflicting blocked destination")
+    else
+        (if ($blocked_domains | length) > 0 then . + {blockDomains: $blocked_domains} else . end) |
+        (if ($blocked_ips | length) > 0 then . + {blockIPs: $blocked_ips} else . end)
+    end
+end
