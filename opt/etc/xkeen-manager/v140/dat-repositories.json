@@ -1,0 +1,62 @@
+[
+  {
+    "id": "v2fly-geosite",
+    "repository": "V2Fly",
+    "kind": "domain",
+    "slug": "v2fly-geosite",
+    "name": "V2Fly GeoSite",
+    "description": "Универсальная база доменных категорий",
+    "url": "https://github.com/v2fly/domain-list-community/releases/latest/download/dlc.dat",
+    "checksumUrl": "https://github.com/v2fly/domain-list-community/releases/latest/download/dlc.dat.sha256sum"
+  },
+  {
+    "id": "v2fly-geoip",
+    "repository": "V2Fly",
+    "kind": "ip",
+    "slug": "v2fly-geoip",
+    "name": "V2Fly GeoIP",
+    "description": "Географические и специальные категории IP-адресов",
+    "url": "https://github.com/v2fly/geoip/releases/latest/download/geoip.dat",
+    "checksumUrl": "https://github.com/v2fly/geoip/releases/latest/download/geoip.dat.sha256sum"
+  },
+  {
+    "id": "loyalsoldier-geosite",
+    "repository": "Loyalsoldier",
+    "kind": "domain",
+    "slug": "loyalsoldier-geosite",
+    "name": "Loyalsoldier GeoSite",
+    "description": "Расширенная база доменов и интернет-сервисов",
+    "url": "https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geosite.dat",
+    "checksumUrl": "https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geosite.dat.sha256sum"
+  },
+  {
+    "id": "loyalsoldier-geoip",
+    "repository": "Loyalsoldier",
+    "kind": "ip",
+    "slug": "loyalsoldier-geoip",
+    "name": "Loyalsoldier GeoIP",
+    "description": "Расширенная база IP-адресов и подсетей",
+    "url": "https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geoip.dat",
+    "checksumUrl": "https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geoip.dat.sha256sum"
+  },
+  {
+    "id": "runetfreedom-geosite",
+    "repository": "RunetFreedom",
+    "kind": "domain",
+    "slug": "runetfreedom-geosite",
+    "name": "RunetFreedom GeoSite",
+    "description": "Доменные категории для маршрутизации в России",
+    "url": "https://raw.githubusercontent.com/runetfreedom/russia-v2ray-rules-dat/release/geosite.dat",
+    "checksumUrl": "https://raw.githubusercontent.com/runetfreedom/russia-v2ray-rules-dat/release/geosite.dat.sha256sum"
+  },
+  {
+    "id": "runetfreedom-geoip",
+    "repository": "RunetFreedom",
+    "kind": "ip",
+    "slug": "runetfreedom-geoip",
+    "name": "RunetFreedom GeoIP",
+    "description": "IP-категории для маршрутизации в России",
+    "url": "https://raw.githubusercontent.com/runetfreedom/russia-v2ray-rules-dat/release/geoip.dat",
+    "checksumUrl": "https://raw.githubusercontent.com/runetfreedom/russia-v2ray-rules-dat/release/geoip.dat.sha256sum"
+  }
+]

@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>XKeen Manager</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;padding:24px;background:#111720;color:#e5e9f0;font:15px Arial,sans-serif}
+header{display:flex;justify-content:space-between;align-items:center;gap:20px;flex-wrap:wrap;margin-bottom:25px}
+h1{margin:0 0 8px;font-size:30px}
+#status{color:#aab5c4}
+.toolbar{display:flex;gap:10px;flex-wrap:wrap}
+button{background:#1b2634;color:#dce7f3;border:1px solid #435368;border-radius:6px;padding:9px 13px;font-size:14px;cursor:pointer;white-space:nowrap}
+button:hover:not(:disabled){background:#304458}
+button:disabled{opacity:.5;cursor:default}
+.primary{background:#086fce;border-color:#2996f3;color:white}
+.table-wrap{overflow:auto;border:1px solid #344050;border-radius:9px}
+table{width:100%;border-collapse:collapse;min-width:1050px}
+th,td{padding:12px 10px;text-align:left;border-bottom:1px solid #344050}
+th{background:#202b39;white-space:nowrap}
+td{background:#19212c}
+tr:last-child td{border-bottom:0}
+tr.active td{background:#183a31}
+tr:hover td{filter:brightness(1.09)}
+.center{text-align:center}
+.arrows{white-space:nowrap}
+.arrows button{padding:6px 9px;margin:2px}
+input{width:100%;min-width:110px;background:#131c27;color:#e5e9f0;border:1px solid #3b4b5e;border-radius:5px;padding:9px;font-size:14px}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:8px;background:#8994a3}
+.green{background:#28df71}
+.connect{border-color:#2996f3;color:#8dccff}
+.disconnect{border-color:#e4b83a;color:#ffda69}
+.delete{border-color:#df5555;color:#ff7777}
+</style>
+</head>
+<body>
+
+<header>
+<div>
+<h1>XKeen Manager</h1>
+<div id="status">Загрузка...</div>
+</div>
+<div class="toolbar">
+<button class="primary" disabled>＋ Добавить профиль</button>
+<button disabled>Проверить все</button>
+<button onclick="loadProfiles()">⟳ Обновить список</button>
+</div>
+</header>
+
+<div class="table-wrap">
+<table>
+<thead>
+<tr>
+<th>№</th>
+<th>Порядок</th>
+<th>Профиль</th>
+<th>Статус</th>
+<th>Задержка</th>
+<th>Комментарий</th>
+<th>Конфиг</th>
+<th>Проверка</th>
+<th>Подключение</th>
+<th>Удаление</th>
+</tr>
+</thead>
+<tbody id="profiles"></tbody>
+</table>
+</div>
+
+<script src="control.js"></script>
+<script src="metadata.js"></script>
+<script src="configs.js"></script>
+<script src="import.js"></script>
+<script src="checks.js"></script>
+<script src="highlight.js"></script>
+<script src="traffic.js"></script>
+<script>
+const tbody = document.getElementById('profiles');
+const status = document.getElementById('status');
+
+async function loadProfiles(){
+    try {
+        const response = await fetch('profiles.cgi',{cache:'no-store'});
+        if(!response.ok) throw new Error('HTTP '+response.status);
+        const profiles = await response.json();
+
+        tbody.replaceChildren();
+
+        profiles.forEach((p,i)=>{
+            const row = document.createElement('tr');
+            if(p.active) row.className='active';
+
+            row.innerHTML=`
+                <td>${i+1}</td>
+                <td class="arrows">
+                    <button disabled>↑</button>
+                    <button disabled>↓</button>
+                </td>
+                <td><input class="name" readonly></td>
+                <td>
+                    <span class="dot ${p.active?'green':''}"></span>
+                    ${p.active?'Активен':'Не проверен'}
+                </td>
+                <td class="center">—</td>
+                <td><input placeholder="Комментарий" readonly></td>
+                <td class="center"><button disabled>✎</button></td>
+                <td><button class="connect" disabled>Проверить</button></td>
+                <td>
+                    <button class="${p.active?'disconnect':'connect'}" disabled>
+                        ${p.active?'Отключить':'Подключить'}
+                    </button>
+                </td>
+                <td class="center"><button class="delete" disabled>🗑</button></td>
+            `;
+
+            row.querySelector('.name').value=p.name;
+            enableTraffic(row, p);
+            enableMetadata(row, p, i, profiles);
+            enableConfigActions(row, p);
+            if (p.name) {
+                const btn = row.cells[9].querySelector("button");
+                btn.disabled = false;
+                btn.classList.add("profile-connect");
+                btn.onclick = () => switchProfile(p.name, p.active ? 'disconnect' : 'connect');
+            }
+            enableCheckActions(row, p);
+            tbody.appendChild(row);
+        });
+
+        const active=profiles.find(p=>p.active);
+        status.textContent=active
+            ? '🟢 Активный профиль: '+active.title
+            : '⚪ Нет активного профиля';
+
+    } catch(e){
+        status.textContent='Ошибка загрузки: '+e.message;
+    }
+}
+
+loadProfiles();
+</script>
+<script src="navigation-v140.js"></script>
+<script src="routing-v140.js"></script>
+<script src="sources-v140.js"></script>
+</body>
+</html>

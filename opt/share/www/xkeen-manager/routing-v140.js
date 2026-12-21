@@ -1,0 +1,1480 @@
+(() => {
+    const status = document.getElementById('status');
+    if (!status) return;
+
+    const names = {
+        'ext:geosite_refilter.dat:refilter': 'Refilter',
+        'ext:zkeen.dat:domains': 'Zkeen — Domains',
+        'ext:zkeen.dat:other': 'Zkeen — Other',
+        'ext:zkeen.dat:politic': 'Zkeen — Politic',
+        'ext:zkeen.dat:youtube': 'Zkeen — YouTube',
+        'ext:geoip_refilter.dat:refilter': 'Refilter',
+        'ext:geoip_zkeenip.dat:youtube': 'YouTube',
+        'ext:geoip_zkeenip.dat:meta': 'Meta',
+        'ext:geoip_zkeenip.dat:telegram': 'Telegram',
+        'ext:geoip_zkeenip.dat:discord': 'Discord'
+    };
+
+    const bar = document.createElement('div');
+    bar.style.cssText = 'display:flex;align-items:center;gap:10px;margin-top:8px;font-size:13px;color:#8da2b5';
+
+    const label = document.createElement('span');
+    label.textContent = 'Маршрутизация: загрузка...';
+
+    const button = document.createElement('button');
+    button.textContent = '⚙ Настроить';
+    button.style.cssText = 'padding:5px 10px;font-size:12px';
+
+    bar.append(label, button);
+    status.after(bar);
+
+    const style = document.createElement('style');
+    style.textContent = `
+        #routingDialog::backdrop {
+            background:rgba(0,0,0,.65);
+        }
+        #routingDialog {
+            background:#181f2a;
+            color:#e5edf5;
+            border:1px solid #354354;
+            border-radius:12px;
+            padding:24px;
+            width:670px;
+            max-width:90vw;
+            max-height:85vh;
+            box-sizing:border-box;
+        }
+        .routing-grid {
+            display:grid;
+            grid-template-columns:1fr 1fr;
+            gap:16px;
+            margin:18px 0;
+        }
+        .routing-group {
+            border:1px solid #354354;
+            background:#141c26;
+            border-radius:8px;
+            padding:15px;
+        }
+        .routing-group h3 {
+            margin:0 0 12px;
+            color:#7eb7e8;
+            font-size:15px;
+        }
+        .routing-option {
+            display:flex;
+            align-items:center;
+            gap:10px;
+            padding:9px 0;
+            cursor:pointer;
+        }
+        .routing-option input {
+            width:17px;
+            height:17px;
+            accent-color:#168de2;
+            margin:0;
+        }
+        @media(max-width:600px) {
+            .routing-grid {
+                grid-template-columns:1fr;
+            }
+        }
+    `;
+    document.head.appendChild(style);
+
+    const dialog = document.createElement('section');
+    dialog.id = 'routingDialog';
+
+    dialog.innerHTML = `
+        <h2 style="margin-top:0">Маршрутизация</h2>
+
+        <div class="routing-info"
+             style="color:#91a9bc;font-size:13px"></div>
+
+        <div class="routing-grid">
+            <section class="routing-group">
+                <h3>GeoSite — домены</h3>
+                <div class="routing-domains"></div>
+            </section>
+
+            <section class="routing-group">
+                <h3>GeoIP — IP-адреса</h3>
+                <div class="routing-ips"></div>
+            </section>
+        </div>
+
+        <div class="routing-fixed"
+             style="color:#91a9bc;font-size:13px;line-height:1.9"></div>
+
+        <div class="routing-message"
+             style="margin-top:15px;min-height:20px;font-size:13px"></div>
+
+        <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:18px">
+            <button type="button" class="routing-close">Закрыть</button>
+            <button type="button" class="routing-save"
+                style="background:#0878c9;color:white;border-color:#168de2">
+                Применить
+            </button>
+        </div>
+    `;
+
+    document.getElementById('xkm-routing').appendChild(dialog);
+
+    // XKM_CUSTOM_UI
+
+    const extraStyle = document.createElement('style');
+    extraStyle.textContent = `
+        #routingDialog .routing-option {
+            justify-content:flex-start;
+        }
+        #routingDialog .routing-option input {
+            flex:0 0 17px;
+            min-width:17px;
+        }
+        .routing-tabs {
+            display:flex;
+            gap:8px;
+            margin-top:18px;
+        }
+        .routing-tabs .selected {
+            color:#85caff;
+            border-color:#168de2;
+            background:#183550;
+        }
+        .routing-custom-grid {
+            display:grid;
+            grid-template-columns:1fr 1fr;
+            gap:14px;
+            margin:18px 0;
+        }
+        .routing-custom-grid textarea {
+            box-sizing:border-box;
+            width:100%;
+            height:130px !important;min-height:110px !important;max-height:260px;
+            resize:vertical;
+            background:#101821;
+            border:1px solid #354354;
+            border-radius:6px;
+            padding:10px;
+            color:#e5edf5;
+            font-family:monospace;
+            font-size:12px;
+        }
+        @media(max-width:600px) {
+            .routing-custom-grid {
+                grid-template-columns:1fr;
+            }
+        }
+    `;
+    document.head.appendChild(extraStyle);
+
+    const sourceGrid = dialog.querySelector('.routing-grid');
+
+    const tabs = document.createElement('div');
+    tabs.className = 'routing-tabs';
+
+    const sourceTab = document.createElement('button');
+    sourceTab.textContent = 'Источники';
+
+    const customTab = document.createElement('button');
+    customTab.textContent = 'Пользовательские правила';
+
+    tabs.append(sourceTab, customTab);
+    sourceGrid.before(tabs);
+
+    // XKM_OPTIONS_UI
+
+    const optionsRow = document.createElement('div');
+    optionsRow.style.cssText =
+        'display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-top:14px;font-size:13px';
+
+    const modeSelect = document.createElement('select');
+    modeSelect.style.cssText =
+        'width:auto;background:#141c26;color:#e5edf5;border:1px solid #354354;border-radius:6px;padding:7px';
+
+    modeSelect.innerHTML = `
+        <option value="selective">Выборочная</option>
+        <option value="foreign">Весь зарубежный трафик</option>
+    `;
+
+    const modeLabel = document.createElement('label');
+    modeLabel.style.cssText = 'display:flex;align-items:center;gap:8px';
+    modeLabel.append('Режим:', modeSelect);
+
+    const asnCheckbox = document.createElement('input');
+    asnCheckbox.type = 'checkbox';
+    asnCheckbox.style.cssText =
+        'width:17px;min-width:17px;height:17px;flex:none;accent-color:#168de2;margin:0';
+
+    const asnTitle = document.createElement('span');
+    asnTitle.textContent = 'Пользовательские ASN';
+
+    const asnLabel = document.createElement('label');
+    asnLabel.style.cssText =
+        'display:flex;align-items:center;gap:8px;cursor:pointer';
+
+    asnLabel.append(asnCheckbox, asnTitle);
+    optionsRow.append(modeLabel, asnLabel);
+    tabs.before(optionsRow);
+
+    // XKM_MODE_HINT
+    const modeHint = document.createElement("div");
+    modeHint.style.cssText =
+        "font-size:12px;color:#8da5b8;line-height:1.55;margin-top:8px;margin-bottom:12px";
+    optionsRow.after(modeHint);
+
+    function updateModeHint() {
+        modeHint.textContent = modeSelect.value === "foreign"
+            ? "Локальные и российские IP (по GeoIP) — напрямую, остальные — через VPN. Дополнительные категории GeoSite и GeoIP отключены. Пользовательские исключения продолжают действовать."
+            : "Через VPN — трафик по включённым источникам, ASN и пользовательским правилам VPN. Остальной — напрямую.";
+    }
+
+    updateModeHint();
+
+    modeSelect.onchange = () => {
+        updateModeHint();
+        updateButtons();
+    };
+    asnCheckbox.onchange = updateButtons;
+
+    function readOptions() {
+        return {
+            mode: modeSelect.value,
+            asnEnabled: asnCheckbox.checked
+        };
+    }
+
+    function optionsChanged() {
+        const options = readOptions();
+
+        return options.mode !== state.options.mode ||
+            options.asnEnabled !== state.options.asnEnabled;
+    }
+
+
+    const customGrid = document.createElement('div');
+    customGrid.className = 'routing-custom-grid';
+
+    const fields = {};
+
+    function createField(key, title, placeholder, color) {
+        const panel = document.createElement('section');
+        panel.className = 'routing-group';
+
+        const heading = document.createElement('h3');
+        heading.textContent = title;
+        heading.style.color = color;
+
+        const area = document.createElement('textarea');
+        area.placeholder = placeholder;
+        area.spellcheck = false;
+        area.setAttribute('aria-label', title);
+        area.oninput = updateButtons;
+
+        fields[key] = area;
+
+        panel.append(heading, area);
+        customGrid.appendChild(panel);
+    }
+
+    createField(
+        'vpnDomains', 'Домены через VPN',
+        'example.org', '#49d68a'
+    );
+    createField(
+        'directDomains', 'Домены напрямую',
+        'example.net', '#7eb7e8'
+    );
+    createField(
+        'vpnIPs', 'IP через VPN',
+        '203.0.113.0/24\n2001:db8::/32', '#49d68a'
+    );
+    createField(
+        'directIPs', 'IP напрямую',
+        '198.51.100.0/24', '#7eb7e8'
+    );
+
+    sourceGrid.after(customGrid);
+
+    function showTab(custom) {
+        sourceGrid.style.display = custom ? 'none' : '';
+        customGrid.style.display = custom ? '' : 'none';
+
+        sourceTab.classList.toggle('selected', !custom);
+        customTab.classList.toggle('selected', custom);
+    }
+
+    sourceTab.onclick = () => showTab(false);
+    customTab.onclick = () => showTab(true);
+
+    showTab(false);
+
+    // XKM_ROUTING_PROFILES_UI
+
+    const profileTab = document.createElement('button');
+    profileTab.textContent = 'Профили';
+    tabs.appendChild(profileTab);
+
+    const profilePanel = document.createElement('section');
+    profilePanel.className = 'routing-group';
+    profilePanel.style.cssText = 'display:none;margin:18px 0';
+
+    profilePanel.innerHTML = `
+        <h3>Сохранённые профили маршрутизации</h3>
+
+        <select class="routing-profile-select"
+            style="width:100%;padding:10px;background:#101821;color:#e5edf5;border:1px solid #354354;border-radius:6px;box-sizing:border-box">
+        </select>
+
+        <div class="routing-profile-description"
+             style="color:#91a9bc;font-size:13px;margin:12px 0;min-height:20px">
+        </div>
+
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button type="button" class="routing-profile-load">Загрузить</button>
+            <button type="button" class="routing-profile-rename">Переименовать</button>
+            <button type="button" class="routing-profile-delete"
+                style="color:#ef6868">Удалить</button>
+        </div>
+
+        <div style="border-top:1px solid #354354;margin-top:18px;padding-top:18px">
+            <button type="button" class="routing-profile-save"
+                style="color:#70b7ff">＋ Сохранить текущие настройки</button>
+        </div>
+    `;
+
+    customGrid.after(profilePanel);
+
+    const profileSelect = profilePanel.querySelector('.routing-profile-select');
+    const profileDescription = profilePanel.querySelector('.routing-profile-description');
+    const profileLoad = profilePanel.querySelector('.routing-profile-load');
+    const profileRename = profilePanel.querySelector('.routing-profile-rename');
+    const profileDelete = profilePanel.querySelector('.routing-profile-delete');
+    const profileSave = profilePanel.querySelector('.routing-profile-save');
+
+    let routingProfiles = [];
+
+    function selectedProfile() {
+        return routingProfiles.find(p => p.id === profileSelect.value);
+    }
+
+    function updateProfileButtons() {
+        const exists = !!selectedProfile();
+
+        profileLoad.disabled = busy || !state || !exists;
+        profileRename.disabled = busy || !exists;
+        profileDelete.disabled = busy || !exists;
+
+        profileSave.disabled = busy || !state ||
+            !save.disabled;
+    }
+
+    function describeProfile() {
+        const p = selectedProfile();
+
+        if (!p) {
+            profileDescription.textContent = 'Нет сохранённых профилей';
+        } else {
+            const count = Object.values(p.custom)
+                .reduce((n, list) => n + list.length, 0);
+
+            profileDescription.textContent =
+                (p.options.mode === 'foreign'
+                    ? 'Весь зарубежный'
+                    : 'Выборочная') +
+                ' · Источники: ' + p.enabled.length +
+                ' · ASN: ' + (p.options.asnEnabled ? 'Вкл.' : 'Выкл.') +
+                ' · Свои записи: ' + count;
+        }
+
+        updateProfileButtons();
+    }
+
+    async function refreshProfiles() {
+        const previous = profileSelect.value;
+
+        const response = await fetch('routing-profiles-v140.cgi', {
+            cache:'no-store'
+        });
+
+        if (!response.ok) throw new Error('Ошибка загрузки профилей');
+
+        const data = await response.json();
+        routingProfiles = data.profiles.map(p => p.options.mode === "foreign" ? {...p, enabled:[]} : p);
+
+        profileSelect.replaceChildren();
+        const empty = document.createElement("option");
+        empty.value = "";
+        empty.textContent = "Ручные настройки";
+        profileSelect.appendChild(empty);
+
+        for (const p of routingProfiles) {
+            const option = document.createElement('option');
+            option.value = p.id;
+            option.textContent = p.name;
+            profileSelect.appendChild(option);
+        }
+
+        if (routingProfiles.some(p => p.id === previous)) {
+            profileSelect.value = previous;
+        }
+
+        describeProfile();
+    }
+
+    function showSources() {
+        profilePanel.style.display = 'none';
+        profileTab.classList.remove('selected');
+        showTab(false);
+    }
+
+    sourceTab.onclick = showSources;
+
+    customTab.onclick = () => {
+        profilePanel.style.display = 'none';
+        profileTab.classList.remove('selected');
+        showTab(true);
+    };
+
+    profileTab.onclick = async () => {
+        sourceGrid.style.display = 'none';
+        customGrid.style.display = 'none';
+        profilePanel.style.display = '';
+
+        sourceTab.classList.remove('selected');
+        customTab.classList.remove('selected');
+        profileTab.classList.add('selected');
+
+        try {
+            await refreshProfiles();
+            readRouting().then(header).catch(() => {});
+        } catch(e) {
+            message.style.color = '#ef6868';
+            message.textContent = e.message;
+        }
+    };
+
+    profileSelect.onchange = describeProfile;
+
+    async function profileAction(payload) {
+        if (busy) return;
+
+        busy = true;
+        updateButtons();
+
+        try {
+            const response = await fetch('routing-profiles-v140.cgi', {
+                method:'POST',
+                headers:{
+                    'Content-Type':'application/json',
+                    'X-XKeen-Manager':'1'
+                },
+                body:JSON.stringify(payload)
+            });
+
+            const result = await response.json();
+
+            if (!response.ok) throw new Error(result.message);
+
+            await refreshProfiles();
+            readRouting().then(header).catch(() => {});
+
+            if (payload.name) {
+                const p = routingProfiles.find(p => p.name === payload.name);
+                if (p) profileSelect.value = p.id;
+            }
+
+            describeProfile();
+
+            message.style.color = '#49d68a';
+            message.textContent = result.message;
+
+        } catch(e) {
+            message.style.color = '#ef6868';
+            message.textContent = e.message;
+        } finally {
+            busy = false;
+            updateButtons();
+        }
+    }
+
+    profileSave.onclick = () => {
+        const name = prompt('Название профиля маршрутизации');
+        if (name?.trim()) {
+            profileAction({action:'save', name:name.trim()});
+        }
+    };
+
+    profileRename.onclick = () => {
+        const p = selectedProfile();
+        if (!p) return;
+
+        const name = prompt('Новое название профиля', p.name);
+        if (name?.trim()) {
+            profileAction({
+                action:'rename',
+                id:p.id,
+                name:name.trim()
+            });
+        }
+    };
+
+    profileDelete.onclick = () => {
+        const p = selectedProfile();
+        if (p && confirm('Удалить профиль «'+p.name+'»?')) {
+            profileAction({action:'delete', id:p.id});
+        }
+    };
+
+    profileLoad.onclick = () => {
+        const p = selectedProfile();
+        if (!p || busy) return;
+
+        if (p.options.mode !== "foreign")
+        sourceGrid.querySelectorAll('input').forEach(input => {
+            input.checked = p.enabled.includes(input.value);
+        });
+
+        for (const key of Object.keys(fields)) {
+            fields[key].value = (p.custom[key] || []).join('\n');
+        }
+
+        modeSelect.value = p.options.mode;
+        updateModeHint();
+        asnCheckbox.checked = p.options.asnEnabled;
+
+        message.style.color = '#7eb7e8';
+        message.textContent = 'Профиль загружен. Для изменения маршрутизации нажмите «Применить».';
+
+        updateButtons();
+    };
+
+
+    function readCustom() {
+        const result = {};
+
+        for (const [key, area] of Object.entries(fields)) {
+            result[key] = [...new Set(
+                area.value.split(/\r?\n/)
+                    .map(s => s.trim().toLowerCase())
+                    .filter(Boolean)
+            )].sort();
+        }
+
+        return result;
+    }
+
+    function customChanged() {
+        const values = readCustom();
+
+        return Object.keys(fields).some(key =>
+            JSON.stringify(values[key]) !==
+            JSON.stringify([...(state.custom?.[key] || [])].sort())
+        );
+    }
+
+
+    const info = dialog.querySelector('.routing-info');
+    const fixed = dialog.querySelector('.routing-fixed');
+    const message = dialog.querySelector('.routing-message');
+    const domains = dialog.querySelector('.routing-domains');
+    const ips = dialog.querySelector('.routing-ips');
+    const save = dialog.querySelector('.routing-save');
+    const close = dialog.querySelector('.routing-close');
+
+    let state = null;
+    let busy = false;
+
+    function header(data) {
+        const mode = data.options.mode === "foreign"
+            ? "Весь зарубежный"
+            : "Выборочная";
+
+        // XKM_ACTIVE_PROFILE
+        label.textContent = 'Маршрутизация: '+(data.activeProfile || mode)+
+            ' · '+data.enabled.length+'/'+data.available.length;
+        label.style.color = '#7eb7e8';
+    }
+
+    let lastSelectiveSources = [];
+
+    function rememberSources(values) {
+        lastSelectiveSources = [...values];
+        try { localStorage.setItem("xkm-selective-sources", JSON.stringify(values)); } catch (_) {}
+    }
+
+    function rememberedSources() {
+        try {
+            const values = JSON.parse(localStorage.getItem("xkm-selective-sources"));
+            if (Array.isArray(values)) return values;
+        } catch (_) {}
+        return lastSelectiveSources;
+    }
+
+    function selected() {
+        if (modeSelect.value === "foreign") return [];
+        return [...sourceGrid.querySelectorAll('input:checked')]
+            .map(input => input.value);
+    }
+
+    function updateButtons() {
+        const changed = state &&
+            (JSON.stringify(selected()) !== JSON.stringify(state.enabled) || customChanged() || optionsChanged());
+
+        save.disabled = busy || !changed;
+        close.disabled = busy;
+        updateProfileButtons();
+
+        dialog.querySelectorAll('input,textarea,select').forEach(input => {
+            input.disabled = busy || (modeSelect.value === "foreign" && sourceGrid.contains(input)) || (input === asnCheckbox && (!state || !state.rules.some(r => r.tag === "custom-asn-vpn")));
+        });
+    }
+
+    function option(source, checked, parent) {
+        const row = document.createElement('label');
+        row.className = 'routing-option';
+        row.title = source;
+
+        const input = document.createElement('input');
+        input.type = 'checkbox';
+        input.value = source;
+        input.checked = checked;
+        input.onchange = updateButtons;
+
+        const title = document.createElement('span');
+        title.textContent = names[source] || (source === "ext:zkeenip.dat:cdn77" ? "CDN77" : source);
+
+        row.append(input, title);
+        parent.appendChild(row);
+    }
+
+    async function readRouting() {
+        const response = await fetch('routing-v140.cgi', {cache:'no-store'});
+        if (!response.ok) throw new Error('HTTP '+response.status);
+        return response.json();
+    }
+
+    async function render() {
+        const data = await readRouting();
+        state = data;
+        if (data.options.mode === "selective" || data.enabled.length) rememberSources(data.enabled);
+        const displayedSources = data.options.mode === "foreign" ? rememberedSources() : data.enabled;
+        modeSelect.value = data.options.mode;
+        updateModeHint();
+        asnCheckbox.checked = data.options.asnEnabled;
+        for (const key of Object.keys(fields)) {
+            fields[key].value = (data.custom?.[key] || []).join("\n");
+        }
+        header(data);
+
+        domains.replaceChildren();
+        ips.replaceChildren();
+
+        for (const item of (data.catalog || [])) {
+            names[item.ref] = item.name;
+        }
+        for (const source of data.available) {
+            const parent = (source.startsWith("ext:geoip") || source.startsWith("ext:zkeenip.dat:")) ? ips : domains;
+            option(source, displayedSources.includes(source), parent);
+        }
+
+        info.textContent = 'Активные источники: '+
+            data.enabled.length+' из '+data.available.length;
+
+        const asn = data.rules.find(r => r.tag === 'custom-asn-vpn');
+        asnTitle.textContent = asn ? "ASN (" + asn.ipCount + " подсетей)" : "ASN (не настроен)";
+
+        fixed.textContent = "";
+
+        fixed.textContent +=
+            'Остальные правила и политика xkeen_full сохраняются. '+
+            'При применении VPN кратковременно переподключится.';
+
+        updateButtons();
+    }
+
+    button.onclick = async () => {
+        dialog.showModal();
+        showSources();
+        busy = true;
+        state = null;
+        message.textContent = 'Загрузка...';
+        updateButtons();
+
+        try {
+            await render();
+            message.textContent = '';
+        } catch(e) {
+            message.textContent = 'Ошибка: '+e.message;
+            message.style.color = '#ef6868';
+        } finally {
+            busy = false;
+            updateButtons();
+        }
+    };
+
+    close.onclick = () => dialog.close();
+
+    dialog.addEventListener('cancel', e => {
+        if (busy) e.preventDefault();
+    });
+
+    save.onclick = async () => {
+        if (busy || !state) return;
+
+        if (modeSelect.value === "foreign") {
+            rememberSources([...sourceGrid.querySelectorAll("input:checked")].map(input => input.value));
+        }
+        const enabled = selected();
+
+        busy = true;
+        updateButtons();
+        message.style.color = '#e5be63';
+        message.textContent = 'Проверка и применение конфигурации...';
+
+        try {
+            const response = await fetch('routing-v140.cgi', {
+                method:'POST',
+                headers:{
+                    'Content-Type':'application/json',
+                    'X-XKeen-Manager':'1'
+                },
+                body:JSON.stringify({enabled, custom:readCustom(), options:readOptions()})
+            });
+
+            const result = await response.json();
+
+            if (!response.ok) {
+                throw new Error(result.message || 'Ошибка применения');
+            }
+
+            await render();
+
+            message.style.color = '#49d68a';
+            message.textContent = result.message;
+
+        } catch(e) {
+            try { await render(); } catch (_) { state = null; }
+            message.style.color = '#ef6868';
+            message.textContent = e.message;
+        } finally {
+            busy = false;
+            updateButtons();
+        }
+    };
+
+    // XKM_V140_LAYOUT
+
+    const pageStyle = document.createElement('style');
+
+    pageStyle.textContent = `
+        #routingDialog {
+            width:100%;
+            max-width:none;
+            max-height:none;
+            padding:0;
+            border:0;
+            background:transparent;
+        }
+        .xkm-routing-columns {
+            display:grid;
+            grid-template-columns:1fr 1.2fr;
+            gap:16px;
+        }
+        #routingDialog .routing-grid,
+        #routingDialog .routing-custom-grid {
+            margin:12px 0 0;
+        }
+        .xkm-routing-card {
+            background:#181f2a;
+            border:1px solid #354354;
+            padding:18px;
+            border-radius:9px;
+        }
+        .xkm-routing-card h3 {
+            margin-top:0;
+        }
+        .xkm-routing-footer {
+            display:flex;
+            justify-content:flex-end;
+            flex-wrap:wrap;
+            gap:10px;
+            padding:16px 0;
+            margin-top:12px;
+            border-top:1px solid #354354;
+        }
+        @media(max-width:1000px) {
+            .xkm-routing-columns {
+                grid-template-columns:1fr;
+            }
+        }
+    `;
+
+    document.head.appendChild(pageStyle);
+
+    bar.style.display = 'none';
+    tabs.remove();
+
+    profilePanel.style.display = '';
+    profilePanel.style.margin = '0 0 14px';
+
+    profileSelect.style.width = 'auto';
+    profileSelect.style.minWidth = '250px';
+    profileSelect.setAttribute('aria-label',
+        'Профиль маршрутизации');
+
+    const profileActions = profileLoad.parentElement;
+    profileActions.insertBefore(profileSelect, profileLoad);
+    profileActions.style.alignItems = 'center';
+
+    sourceGrid.style.display = '';
+    customGrid.style.display = '';
+
+    const sourceCard = document.createElement('section');
+    sourceCard.className = 'xkm-routing-card';
+
+    const sourceHeading = document.createElement('h3');
+    sourceHeading.textContent = 'Категории источников';
+
+    sourceCard.append(sourceHeading, info, sourceGrid);
+
+    const customCard = document.createElement('section');
+    customCard.className = 'xkm-routing-card';
+
+    const customHeading = document.createElement('h3');
+    customHeading.textContent = 'Пользовательские правила';
+
+    customCard.append(customHeading, customGrid);
+
+    const columns = document.createElement('div');
+    columns.className = 'xkm-routing-columns';
+    columns.append(sourceCard, customCard);
+
+    const modeCard = document.createElement('section');
+    modeCard.className = 'xkm-routing-card';
+    modeCard.style.marginBottom = '14px';
+
+    const modeHeading = document.createElement('h3');
+    modeHeading.textContent = 'Режим маршрутизации';
+
+    modeCard.append(modeHeading, optionsRow, modeHint);
+
+    const oldSaveRow = profileSave.parentElement;
+
+    const footer = save.parentElement;
+    footer.className = 'xkm-routing-footer';
+
+    save.textContent = 'Применить настройки';
+    profileSave.textContent = 'Сохранить как профиль';
+    close.textContent = 'Отменить';
+
+    footer.replaceChildren(save, profileSave, close);
+    oldSaveRow.remove();
+
+    dialog.replaceChildren(
+        dialog.querySelector('h2'),
+        profilePanel,
+        modeCard,
+        columns,
+        fixed,
+        message,
+        footer
+    );
+
+    fixed.style.marginTop = '14px';
+
+    async function openRoutingPage() {
+        if (busy) return;
+
+        busy = true;
+        updateButtons();
+
+        try {
+            await render();
+            await refreshProfiles();
+            message.textContent = '';
+        } catch(e) {
+            message.style.color = '#ef6868';
+            message.textContent = e.message;
+        } finally {
+            busy = false;
+            updateButtons();
+        }
+    }
+
+    document.addEventListener('xkm:tab', e => {
+        if (e.detail === 'routing' && !state) {
+            openRoutingPage();
+        }
+    });
+
+    button.onclick = () => window.xkmNavigate('routing');
+    close.onclick = openRoutingPage;
+
+    // XKM_V140_PROFILE_ACTIONS
+
+    profileLoad.textContent = 'Применить профиль';
+    profileLoad.style.background = '#0878c9';
+    profileLoad.style.borderColor = '#168de2';
+
+    dialog.querySelector('h2').after(label);
+    label.style.display = 'block';
+    label.style.marginBottom = '14px';
+
+    const loadProfileDraft = profileLoad.onclick;
+    const originalUpdateButtons = updateButtons;
+
+    let previousSelection = profileSelect.value;
+
+    function draftChanged() {
+        return !!state && (
+            JSON.stringify(selected()) !==
+                JSON.stringify(state.enabled) ||
+            customChanged() ||
+            optionsChanged()
+        );
+    }
+
+    function sameList(a, b) {
+        return JSON.stringify([...a].sort()) ===
+            JSON.stringify([...b].sort());
+    }
+
+    function matchesProfile(p) {
+        if (!p || !state) return false;
+
+        const custom = readCustom();
+        const options = readOptions();
+
+        return sameList(selected(), p.enabled) &&
+            options.mode === p.options.mode &&
+            options.asnEnabled === p.options.asnEnabled &&
+            Object.keys(fields).every(key =>
+                sameList(custom[key], p.custom[key] || [])
+            );
+    }
+
+    updateButtons = function() {
+        originalUpdateButtons();
+
+        const changed = draftChanged();
+        const preview = matchesProfile(selectedProfile());
+
+        save.disabled = busy || !changed || preview;
+        profileLoad.disabled = busy || !changed || !preview;
+
+        profileSave.disabled = busy || !state || changed;
+        close.disabled = busy || !changed;
+
+        info.textContent = 'Выбрано категорий: ' +
+            selected().length + ' из ' +
+            (state ? state.available.length : 0);
+        if (modeSelect.value === "foreign") info.textContent = "Категории в этом режиме не используются";
+    };
+
+    const originalDescribeProfile = describeProfile;
+
+    describeProfile = function() {
+        originalDescribeProfile();
+        previousSelection = profileSelect.value;
+        updateButtons();
+    };
+
+    profileSelect.onchange = () => {
+        if (busy || !state) return;
+
+        const previous = routingProfiles.find(
+            p => p.id === previousSelection
+        );
+
+        if (draftChanged() &&
+            selectedProfile() &&
+            !matchesProfile(selectedProfile()) &&
+            !matchesProfile(previous) &&
+            !confirm('Заменить неприменённые настройки профилем?')) {
+
+            profileSelect.value = previousSelection;
+            return;
+        }
+
+        const p = selectedProfile();
+
+        if (p) {
+            if (p.enabled.some(s => !state.available.includes(s))) {
+                profileSelect.value = previousSelection;
+
+                message.style.color = '#ef6868';
+                message.textContent =
+                    'Некоторые категории профиля недоступны.';
+
+                return;
+            }
+
+            loadProfileDraft();
+
+            message.style.color = '#7eb7e8';
+            message.textContent =
+                'Настройки профиля показаны. ' +
+                'Для применения нажмите «Применить профиль».';
+        }
+
+        describeProfile();
+    };
+
+    profileLoad.onclick = () => {
+        if (!profileLoad.disabled) {
+            save.onclick();
+        }
+    };
+
+    modeSelect.onchange = () => {
+        updateModeHint();
+        updateButtons();
+    };
+
+    asnCheckbox.onchange = updateButtons;
+
+    Object.values(fields).forEach(area => {
+        area.oninput = updateButtons;
+    });
+
+    const originalOpenRoutingPage = openRoutingPage;
+
+    openRoutingPage = async function() {
+        await originalOpenRoutingPage();
+
+        if (state) {
+            const active = routingProfiles.find(
+                p => p.name === state.activeProfile
+            );
+
+            profileSelect.value = active ? active.id : '';
+            describeProfile();
+        }
+    };
+
+    close.onclick = openRoutingPage;
+
+    // XKM_V140_IMPORT
+
+    function validDomain(value) {
+        return value.length <= 253 &&
+            value.split('.').length >= 2 &&
+            value.split('.').every(part =>
+                /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(part)
+            );
+    }
+
+    function ipv4(value) {
+        const parts = value.split('.');
+
+        if (parts.length !== 4 ||
+            !parts.every(p => /^\d{1,3}$/.test(p) && Number(p) <= 255)) {
+            return null;
+        }
+
+        return parts.map(Number);
+    }
+
+    function validIP(value) {
+        const parts = value.split('/');
+
+        if (parts.length > 2) return false;
+
+        const address = parts[0];
+        const v6 = address.includes(':');
+
+        if (v6) {
+            if (!/^[0-9a-f:.]+$/i.test(address)) return false;
+
+            try {
+                new URL('http://[' + address + ']/');
+            } catch (_) {
+                return false;
+            }
+        } else if (!ipv4(address)) {
+            return false;
+        }
+
+        if (parts.length === 2) {
+            return /^\d{1,3}$/.test(parts[1]) &&
+                Number(parts[1]) > 0 &&
+                Number(parts[1]) <= (v6 ? 128 : 32);
+        }
+
+        return true;
+    }
+
+    function batRoute(line) {
+        const match = line.match(
+            /^@?route(?:\.exe)?\s+(?:-p\s+)?add\s+(\S+)\s+mask\s+(\S+)\s+(\S+)(?:\s+metric\s+\d+)?(?:\s+if\s+\d+)?(?:\s+::.*)?$/i
+        );
+
+        if (!match) return null;
+
+        const address = ipv4(match[1]);
+        const mask = ipv4(match[2]);
+        const gateway = ipv4(match[3]);
+
+        if (!address || !mask || !gateway) return null;
+
+        const bits = mask.map(n =>
+            n.toString(2).padStart(8, '0')
+        ).join('');
+
+        if (!/^1+0*$/.test(bits)) return null;
+
+        const prefix = bits.replace(/0/g, '').length;
+
+        return address.map((n, i) => n & mask[i])
+            .join('.') + '/' + prefix;
+    }
+
+    const importButtons = [];
+
+    for (const [key, area] of Object.entries(fields)) {
+        const isIP = key.endsWith('IPs');
+
+        const heading = area.parentElement.querySelector('h3');
+        const row = document.createElement('div');
+
+        row.style.cssText =
+            'display:flex;align-items:center;justify-content:space-between;' +
+            'gap:8px;margin-bottom:10px';
+
+        heading.style.margin = '0';
+
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = 'Импорт';
+        button.title = isIP ? 'Импорт BAT или TXT' : 'Импорт TXT';
+        button.style.cssText = 'padding:5px 9px;font-size:12px';
+
+        const fileInput = document.createElement('input');
+        fileInput.type = 'file';
+        fileInput.accept = isIP ? '.bat,.txt' : '.txt';
+        fileInput.hidden = true;
+
+        heading.before(row);
+        row.append(heading, button, fileInput);
+
+        importButtons.push(button);
+
+        button.onclick = () => {
+            if (!busy && state) fileInput.click();
+        };
+
+        fileInput.onchange = async () => {
+            const file = fileInput.files[0];
+            fileInput.value = '';
+
+            if (!file || busy || !state) return;
+
+            try {
+                if (file.size > 2 * 1024 * 1024) {
+                    throw new Error('Файл больше 2 МБ');
+                }
+
+                const isBat = /\.bat$/i.test(file.name);
+
+                if (isBat && !isIP) {
+                    throw new Error('BAT содержит IP-маршруты');
+                }
+
+                const bytes = new Uint8Array(await file.arrayBuffer());
+
+                const encoding =
+                    bytes[0] === 255 && bytes[1] === 254
+                    ? 'utf-16le'
+                    : bytes[0] === 254 && bytes[1] === 255
+                    ? 'utf-16be'
+                    : 'utf-8';
+
+                const raw = new TextDecoder(encoding).decode(bytes);
+
+                const imported = new Set();
+
+                let skipped = 0;
+
+                for (let line of raw.split(/\r?\n/)) {
+                    line = line.trim().toLowerCase();
+
+                    if (!line || /^(#|;|::|rem\b|@?echo\b)/i.test(line)) {
+                        continue;
+                    }
+
+                    const value = isBat ? batRoute(line) : line;
+
+                    if (value &&
+                        (isIP ? validIP(value) : validDomain(value))) {
+                        imported.add(value);
+                    } else {
+                        skipped++;
+                    }
+                }
+
+                if (busy || !state) return;
+
+                const current = new Set(
+                    area.value.split(/\r?\n/)
+                        .map(s => s.trim().toLowerCase())
+                        .filter(Boolean)
+                );
+
+                const added = [...imported].filter(
+                    value => !current.has(value)
+                );
+
+                const summary =
+                    'Найдено уникальных записей: ' + imported.size +
+                    '\nНовых записей: ' + added.length +
+                    '\nПропущено строк: ' + skipped;
+
+                if (!added.length) {
+                    message.style.color = '#7eb7e8';
+                    message.textContent =
+                        'Новых записей для импорта нет.';
+                    alert(summary);
+                    return;
+                }
+
+                if (current.size + added.length > 200) {
+                    throw new Error(
+                        'Превышен лимит 200 записей. ' +
+                        'Импорт отменён. Найдено: ' + imported.size
+                    );
+                }
+
+                if (!confirm(summary + '\n\nДобавить в поле?')) {
+                    return;
+                }
+
+                area.value = [...current, ...added].join('\n');
+
+                message.style.color = '#49d68a';
+                message.textContent =
+                    'Добавлено записей: ' + added.length +
+                    '. Маршрутизация пока не изменена.';
+
+                updateButtons();
+
+            } catch(e) {
+                message.style.color = '#ef6868';
+                message.textContent = 'Ошибка импорта: ' + e.message;
+                alert(message.textContent);
+            }
+        };
+    }
+
+    const updateBeforeImport = updateButtons;
+
+    updateButtons = function() {
+        updateBeforeImport();
+
+        importButtons.forEach(button => {
+            button.disabled = busy || !state;
+        });
+    };
+
+    // XKM_V140_ROUTING_USER_LISTS
+
+    const namedListButtons = [];
+
+    for (const [key, area] of Object.entries(fields)) {
+        const isIP = key.endsWith('IPs');
+
+        const heading = area.parentElement.querySelector('h3');
+        const row = heading.parentElement;
+
+        row.style.flexWrap = 'wrap';
+        heading.style.marginRight = 'auto';
+
+        const button = document.createElement('button');
+
+        button.type = 'button';
+        button.textContent = 'Из списка';
+        button.style.cssText = 'padding:5px 9px;font-size:12px';
+
+        row.appendChild(button);
+
+        namedListButtons.push(button);
+
+        const panel = document.createElement('div');
+
+        panel.hidden = true;
+        panel.style.cssText = 'margin-bottom:10px';
+
+        const select = document.createElement('select');
+        select.style.cssText = 'width:100%;margin-bottom:8px';
+
+        const action = document.createElement('button');
+        action.type = 'button';
+        action.textContent = 'Добавить';
+
+        const cancel = document.createElement('button');
+        cancel.type = 'button';
+        cancel.textContent = 'Отмена';
+        cancel.style.marginLeft = '8px';
+
+        panel.append(select, action, cancel);
+        area.before(panel);
+
+        let available = [];
+
+        button.onclick = async () => {
+            if (busy || !state) return;
+
+            panel.hidden = false;
+            select.replaceChildren();
+
+            action.disabled = true;
+
+            const loading = document.createElement('option');
+            loading.textContent = 'Загрузка списков...';
+
+            select.appendChild(loading);
+
+            try {
+                const response = await fetch('user-lists-v140.cgi', {
+                    cache:'no-store'
+                });
+
+                const data = await response.json();
+
+                if (!response.ok)
+                    throw new Error(data.message || 'Ошибка загрузки');
+
+                available = data.lists.filter(item =>
+                    item.kind === (isIP ? 'ip' : 'domain'));
+
+                select.replaceChildren();
+
+                for (const item of available) {
+                    const option = document.createElement('option');
+                    option.value = item.id;
+                    option.textContent =
+                        item.name + ' (' + item.entries.length + ')';
+
+                    select.appendChild(option);
+                }
+
+                if (!available.length) {
+                    const option = document.createElement('option');
+                    option.textContent = 'Нет подходящих списков';
+                    select.appendChild(option);
+                }
+
+                action.disabled = !available.length;
+
+            } catch(e) {
+                select.replaceChildren();
+
+                const option = document.createElement('option');
+                option.textContent = e.message;
+                select.appendChild(option);
+            }
+        };
+
+        cancel.onclick = () => {
+            panel.hidden = true;
+        };
+
+        action.onclick = () => {
+            if (busy || !state) return;
+
+            const list = available.find(item => item.id === select.value);
+
+            if (!list) return;
+
+            const current = new Set(
+                area.value.split(/\r?\n/)
+                    .map(value => value.trim().toLowerCase())
+                    .filter(Boolean)
+            );
+
+            const before = current.size;
+
+            for (const value of list.entries) {
+                if (!(isIP ? validIP(value) : validDomain(value))) {
+                    message.style.color = '#ef6868';
+                    message.textContent =
+                        'Некорректная запись в пользовательском списке';
+                    return;
+                }
+
+                current.add(value);
+            }
+
+            if (current.size > 200) {
+                message.style.color = '#ef6868';
+                message.textContent =
+                    'Превышен лимит 200 записей в поле';
+                return;
+            }
+
+            area.value = [...current].join('\n');
+
+            panel.hidden = true;
+
+            message.style.color = '#49d68a';
+            message.textContent =
+                'Добавлено записей из списка «' + list.name +
+                '»: ' + (current.size - before) +
+                '. Маршрутизация пока не изменена.';
+
+            updateButtons();
+        };
+    }
+
+    const updateBeforeNamedLists = updateButtons;
+
+    updateButtons = function() {
+        updateBeforeNamedLists();
+
+        namedListButtons.forEach(button => {
+            button.disabled = busy || !state;
+        });
+    };
+
+    // XKM_V140_CATALOG_REFRESH
+
+    let catalogNeedsRefresh = false;
+
+    document.addEventListener('xkm:catalog-changed', () => {
+        catalogNeedsRefresh = true;
+    });
+
+    document.addEventListener('xkm:tab', e => {
+        if (e.detail !== 'routing' ||
+            !catalogNeedsRefresh || busy) return;
+
+        if (draftChanged() &&
+            !confirm('Обновить список категорий и отменить неприменённые настройки?')) {
+            return;
+        }
+
+        catalogNeedsRefresh = false;
+        openRoutingPage();
+    });
+
+    // XKM_PROFILE_STATUS
+    const profileNotice = document.createElement("span");
+    profileNotice.style.cssText = "font-size:13px;margin-left:8px;line-height:1.5;";
+    profileNotice.setAttribute("role", "status");
+    profileDelete.after(profileNotice);
+
+    function syncProfileNotice() {
+        profileNotice.style.color = message.style.color || "#91a9bc";
+        profileNotice.textContent = message.textContent;
+    }
+
+    new MutationObserver(syncProfileNotice).observe(message, {
+        childList:true, characterData:true, subtree:true, attributes:true
+    });
+    syncProfileNotice();
+
+    readRouting().then(header).catch(() => {
+        label.textContent = 'Маршрутизация: ошибка';
+        label.style.color = '#ef6868';
+    });
+})();

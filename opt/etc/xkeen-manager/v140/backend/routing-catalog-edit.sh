@@ -1,0 +1,111 @@
+#!/bin/sh
+
+set -eu
+umask 077
+
+DIR=/opt/etc/xkeen-manager/v140/backend
+CAT="$DIR/routing-catalog.json"
+PROFILES=/opt/etc/xkeen-manager/routing-profiles.json
+LIVE=/opt/etc/xray/configs/05_routing.json
+
+fail() {
+    printf '%s\n' "$2" >&2
+    exit "$1"
+}
+
+action="${1:-}"
+ref="${2:-}"
+name="${3:-}"
+description="${4:-}"
+
+case "$action" in
+    edit|remove|check-remove) ;;
+    *) fail 3 "Invalid action" ;;
+esac
+
+[ -n "$ref" ] || fail 3 "Missing category reference"
+
+exec 9>/opt/var/run/xkeen-manager.flock
+flock -n 9 || fail 4 "Another operation is running"
+
+jq -e 'type == "array"' "$CAT" >/dev/null ||
+    fail 5 "Cannot read category catalog"
+
+jq -e --arg ref "$ref" '
+    any(.[]; .ref == $ref)
+' "$CAT" >/dev/null ||
+    fail 2 "Category is not in the editable catalog"
+
+if [ "$action" = edit ]; then
+
+    jq -ne --arg name "$name" --arg desc "$description" '
+        ($name | length) >= 1 and
+        ($name | length) <= 100 and
+        ($desc | length) <= 300 and
+        ($name | explode | any(.[]; . > 32 and . != 127)) and
+        ($name | explode | all(.[]; . >= 32 and . != 127)) and
+        ($desc | explode | all(.[]; . >= 32 and . != 127))
+    ' >/dev/null || fail 3 "Invalid name or description"
+
+else
+
+    active=$(jq -r --arg ref "$ref" '
+        [.routing.rules[] |
+            ((.domain // []) + (.ip // []))[] |
+            select(ascii_downcase == ($ref | ascii_downcase))
+        ] | length
+    ' "$LIVE") || fail 5 "Cannot read live routing"
+
+    [ "$active" = 0 ] ||
+        fail 4 "Category is used in active routing"
+
+    used=$(jq -r --arg ref "$ref" '
+        if (.profiles | type) != "array" then
+            error("Invalid profiles database")
+        elif any(.profiles[]; (.enabled | type) != "array") then
+            error("Invalid profile")
+        else
+            [.profiles[] |
+                select(any(.enabled[];
+                    ascii_downcase == ($ref | ascii_downcase)
+                ))
+            ] | length
+        end
+    ' "$PROFILES") || fail 5 "Cannot read saved profiles"
+
+    [ "$used" = 0 ] ||
+        fail 4 "Category is used in saved profiles"
+
+    if [ "$action" = check-remove ]; then
+        echo "Category can be removed"
+        exit 0
+    fi
+fi
+
+tmp=$(mktemp "$DIR/catalog-edit.XXXXXX")
+trap 'rm -f "$tmp"' EXIT
+trap 'exit 1' HUP INT TERM
+
+if [ "$action" = edit ]; then
+    jq --arg ref "$ref" \
+       --arg name "$name" \
+       --arg description "$description" '
+        map(
+            if .ref == $ref then
+                .name = $name |
+                .description = $description
+            else .
+            end
+        )
+    ' "$CAT" > "$tmp"
+else
+    jq --arg ref "$ref" '
+        map(select(.ref != $ref))
+    ' "$CAT" > "$tmp"
+fi
+
+jq -e 'type == "array"' "$tmp" >/dev/null
+
+mv "$tmp" "$CAT"
+
+echo "Catalog updated"

@@ -1,0 +1,159 @@
+#!/bin/sh
+
+export PATH=/opt/sbin:/opt/bin:/opt/usr/sbin:/opt/usr/bin:/usr/sbin:/usr/bin:/sbin:/bin
+umask 077
+
+DIR=/opt/etc/xkeen-manager
+RESULTS="$DIR/results.json"
+LOCK=/opt/var/run/xkeen-manager.flock
+
+reply() {
+    printf 'Status: %s\r\nContent-Type: application/json\r\nCache-Control: no-store\r\n\r\n' "$1"
+    jq -n --arg message "$2" '{message:$message}'
+    exit
+}
+
+[ "$REMOTE_USER" = admin ] &&
+[ "$REQUEST_METHOD" = POST ] &&
+[ "$HTTP_X_XKEEN_MANAGER" = 1 ] &&
+[ "$HTTP_HOST" = "192.168.1.1:8080" ] ||
+    reply "403 Forbidden" "Недопустимый запрос"
+
+case "$CONTENT_LENGTH" in
+    ''|*[!0-9]*) reply "400 Bad Request" "Некорректный запрос" ;;
+esac
+
+[ "$CONTENT_LENGTH" -le 1024 ] ||
+    reply "413 Payload Too Large" "Запрос слишком большой"
+
+body=$(dd bs=1 count="$CONTENT_LENGTH" 2>/dev/null)
+name=$(printf '%s' "$body" | jq -r '.name' 2>/dev/null)
+
+case "$name" in
+    ''|before_*|*[!a-zA-Z0-9_-]*)
+        reply "400 Bad Request" "Некорректный профиль" ;;
+esac
+
+file="/opt/etc/xray/04_outbounds_${name}.bak"
+
+[ -f "$file" ] && [ ! -L "$file" ] ||
+    reply "404 Not Found" "Профиль не найден"
+
+exec 9>"$LOCK" || reply "500 Internal Server Error" "Ошибка блокировки"
+flock -n 9 ||
+    reply "409 Conflict" "Другая операция уже выполняется"
+
+dir=""
+probe_pid=""
+tmp=""
+
+cleanup() {
+    if [ -n "$probe_pid" ]; then
+        kill "$probe_pid" 2>/dev/null
+        wait "$probe_pid" 2>/dev/null
+    fi
+
+    if [ -n "$dir" ]; then
+        rm -f "$dir/test.json" "$dir/probe.log" "$dir/xkm-probe"
+        rmdir "$dir"
+    fi
+
+    [ -z "$tmp" ] || rm -f "$tmp"
+
+}
+
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
+
+if netstat -lnt | grep -q ':18081[[:space:]]'; then
+    reply "409 Conflict" "Тестовый порт занят"
+fi
+
+fingerprint=$(md5sum "$file" | cut -d' ' -f1)
+
+dir=$(mktemp -d /opt/tmp/xkeen-probe.XXXXXX) ||
+    reply "500 Internal Server Error" "Ошибка создания каталога"
+
+jq '{
+    log:{loglevel:"warning"},
+    inbounds:[{
+        listen:"127.0.0.1",
+        port:18081,
+        protocol:"socks",
+        settings:{auth:"noauth"}
+    }],
+    outbounds:[
+        .outbounds[] | select(.tag=="vless-reality")
+    ]
+}' "$file" > "$dir/test.json" ||
+    reply "400 Bad Request" "Некорректный конфиг"
+
+jq -e '
+    (.outbounds | length == 1) and
+    (.outbounds[0].protocol == "vless") and
+    (.outbounds[0].proxySettings == null) and
+    (.outbounds[0].streamSettings.sockopt.dialerProxy == null)
+' "$dir/test.json" >/dev/null 2>&1 ||
+    reply "400 Bad Request" "Независимая проверка не поддерживается"
+
+ln -s /opt/sbin/xray "$dir/xkm-probe" ||
+    reply "500 Internal Server Error" "Ошибка подготовки теста"
+
+XRAY_LOCATION_ASSET=/opt/etc/xray/dat \
+XRAY_LOCATION_CONFDIR="$dir" \
+"$dir/xkm-probe" run 9>&- > "$dir/probe.log" 2>&1 &
+
+probe_pid=$!
+
+sleep 2
+
+kill -0 "$probe_pid" 2>/dev/null ||
+    reply "500 Internal Server Error" "Тестовый Xray не запустился"
+
+available=false
+latency=null
+
+for url in \
+    https://www.gstatic.com/generate_204 \
+    https://api.ipify.org
+do
+    result=$(curl --noproxy "" \
+        --socks5-hostname 127.0.0.1:18081 \
+        --connect-timeout 8 \
+        --max-time 12 \
+        -s -o /dev/null \
+        -w '%{http_code} %{time_total}' "$url")
+
+    code="${result%% *}"
+
+    case "$code" in
+        200|204)
+            available=true
+            latency=$(printf '%s\n' "$result" | awk '{printf "%.0f", $2*1000}')
+            break
+            ;;
+    esac
+done
+
+kill "$probe_pid" 2>/dev/null
+wait "$probe_pid" 2>/dev/null
+probe_pid=""
+
+tmp=$(mktemp "$DIR/.results.XXXXXX") ||
+    reply "500 Internal Server Error" "Ошибка создания файла"
+
+jq --arg name "$name" \
+   --arg fingerprint "$fingerprint" \
+   --argjson available "$available" \
+   --argjson latency "$latency" \
+   --argjson checked_at "$(date +%s)" \
+   '.[$name] = {
+       available:$available,
+       latency:$latency,
+       checked_at:$checked_at,
+       fingerprint:$fingerprint
+   }' "$RESULTS" > "$tmp" &&
+mv -f "$tmp" "$RESULTS" ||
+    reply "500 Internal Server Error" "Ошибка сохранения результата"
+
+reply "200 OK" "Проверка завершена"
