@@ -324,6 +324,7 @@
 
         <div style="display:flex;gap:8px;flex-wrap:wrap">
             <button type="button" class="routing-profile-load">Загрузить</button>
+            <button type="button" class="routing-profile-update" disabled>Обновить профиль</button>
             <button type="button" class="routing-profile-rename">Переименовать</button>
             <button type="button" class="routing-profile-delete"
                 style="color:#ef6868">Удалить</button>
@@ -340,6 +341,7 @@
     const profileSelect = profilePanel.querySelector('.routing-profile-select');
     const profileDescription = profilePanel.querySelector('.routing-profile-description');
     const profileLoad = profilePanel.querySelector('.routing-profile-load');
+    const profileUpdate = profilePanel.querySelector('.routing-profile-update');
     const profileRename = profilePanel.querySelector('.routing-profile-rename');
     const profileDelete = profilePanel.querySelector('.routing-profile-delete');
     const profileSave = profilePanel.querySelector('.routing-profile-save');
@@ -356,6 +358,7 @@
 
         profileLoad.disabled = busy || !state || !profile ||
             sameRouting(profile, state) || !profileAvailable(profile);
+        profileUpdate.disabled = busy || !state || !profile || sameRouting(readDraft(), profile);
         profileRename.disabled = busy || !exists;
         profileDelete.disabled = busy || !exists;
 
@@ -456,6 +459,13 @@
         busy = true;
         updateButtons();
 
+        const updating = payload.action === 'update';
+        if (updating) {
+            message.style.color = '#7eb7e8';
+            message.textContent = 'Обновление профиля…';
+        }
+
+        let saved = false;
         try {
             const response = await fetch('routing-profiles-v140.cgi', {
                 method:'POST',
@@ -470,6 +480,7 @@
 
             if (!response.ok) throw new Error(result.message);
 
+            saved = true;
             await refreshProfiles();
             readRouting().then(header).catch(() => {});
 
@@ -485,7 +496,9 @@
 
         } catch(e) {
             message.style.color = '#ef6868';
-            message.textContent = e.message;
+            message.textContent = updating && saved
+                ? 'Профиль обновлён. Не удалось перечитать список профилей.'
+                : e.message;
         } finally {
             busy = false;
             updateButtons();
@@ -497,6 +510,16 @@
         if (name?.trim()) {
             profileAction({action:'save', name:name.trim()});
         }
+    };
+
+    profileUpdate.onclick = () => {
+        if (profileUpdate.disabled) return;
+
+        const profile = selectedProfile();
+        const draft = readDraft();
+        if (!confirm('Перезаписать профиль «' + profile.name + '» настройками из редактора?')) return;
+
+        return profileAction({action:'update', id:profile.id, ...draft});
     };
 
     profileRename.onclick = () => {
@@ -723,7 +746,7 @@
 
         busy = true;
         updateButtons();
-        message.style.color = '#e5be63';
+        message.style.color = '#7eb7e8';
         message.textContent = 'Проверка и применение конфигурации...';
 
         let accepted = false;

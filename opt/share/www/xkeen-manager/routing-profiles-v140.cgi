@@ -5,6 +5,7 @@ export PATH=/opt/sbin:/opt/bin:/opt/usr/sbin:/opt/usr/bin:/usr/sbin:/usr/bin:/sb
 umask 077
 
 DIR=/opt/etc/xkeen-manager
+BACKEND="$DIR/v140/backend"
 DB="$DIR/routing-profiles.json"
 LIVE=/opt/etc/xray/configs/05_routing.json
 
@@ -45,15 +46,19 @@ case "$CONTENT_LENGTH" in
         ;;
 esac
 
-[ "$CONTENT_LENGTH" -le 4096 ] ||
+[ "$CONTENT_LENGTH" -le 196608 ] ||
     reply "413 Payload Too Large" "Запрос слишком большой"
 
-body=$(dd bs=1 count="$CONTENT_LENGTH" 2>/dev/null)
+body=$(head -c "$CONTENT_LENGTH") ||
+    reply "400 Bad Request" "Ошибка чтения запроса"
 
-action=$(printf '%s' "$body" | jq -er '.action | strings') ||
+action=$(printf '%s' "$body" | jq -ser 'select(length == 1) | .[0] | .action | strings') ||
     reply "400 Bad Request" "Некорректное действие"
 
-id=$(printf '%s' "$body" | jq -r '.id // ""')
+[ "$action" = update ] || [ "$CONTENT_LENGTH" -le 4096 ] ||
+    reply "413 Payload Too Large" "Запрос слишком большой"
+
+id=$(printf '%s' "$body" | jq -r '.id | strings')
 
 case "$action" in
     save|rename)
@@ -63,6 +68,9 @@ case "$action" in
             select(length > 0 and length <= 60) |
             select(all(explode[]; . >= 32 and . != 127))
         ') || reply "400 Bad Request" "Некорректное название"
+        ;;
+    update)
+        [ -n "$id" ] || reply "400 Bad Request" "Некорректный профиль"
         ;;
     delete) ;;
     *) reply "400 Bad Request" "Неизвестное действие" ;;
@@ -94,10 +102,10 @@ if [ "$action" = save ]; then
     ]' "$LIVE") ||
         reply "500 Internal Server Error" "Ошибка чтения маршрутизации"
 
-    custom=$(jq -ce -f "/opt/etc/xkeen-manager/v140/backend/routing-custom-read.jq" "$LIVE") ||
+    custom=$(jq -ce -f "$BACKEND/routing-custom-read.jq" "$LIVE") ||
         reply "500 Internal Server Error" "Ошибка чтения правил"
 
-    options=$(jq -ce -f "/opt/etc/xkeen-manager/v140/backend/routing-options-read.jq" "$LIVE") ||
+    options=$(jq -ce -f "$BACKEND/routing-options-read.jq" "$LIVE") ||
         reply "500 Internal Server Error" "Ошибка чтения режима"
 
     if ! jq --arg id "$(date +%s)-$$" \
@@ -141,6 +149,45 @@ else
             reply "409 Conflict" "Название уже используется"
 
         message="Профиль переименован"
+    elif [ "$action" = update ]; then
+        settings=$(printf '%s' "$body" | jq -ce \
+            --slurpfile original "$DIR/routing-original.json" \
+            --slurpfile catalog "$BACKEND/routing-catalog.json" \
+            --slurpfile live "$LIVE" '
+            ([
+                $original[0].routing.rules[] |
+                select(.outboundTag == "vless-reality") |
+                ((.domain // []) + (.ip // []))[] |
+                select(startswith("ext:"))
+            ] + [$catalog[0][].ref]) as $available |
+            select(.options | type == "object" and
+                (.mode == "selective" or .mode == "foreign") and
+                (.asnEnabled | type == "boolean")) |
+            select(.enabled | type == "array" and
+                length == (unique | length) and all(.[]; type == "string")) |
+            select(.options.asnEnabled == false or
+                any($live[0].routing.rules[]; .ruleTag == "custom-asn-vpn")) |
+            select(.options.mode == "foreign" or all(.enabled[];
+                . as $source | ($available | index($source)) != null)) |
+            {
+                enabled: (if .options.mode == "foreign" then [] else .enabled end),
+                options: (.options | {mode, asnEnabled})
+            }
+        ' 2>/dev/null) || reply "400 Bad Request" "Некорректные источники или режим профиля"
+
+        custom=$(printf '%s' "$body" | jq -c '.custom' |
+            jq -ce -f "$BACKEND/routing-custom-validate.jq" 2>/dev/null) ||
+            reply "400 Bad Request" "Некорректный домен или IP-подсеть"
+
+        printf '%s\n%s\n' "$settings" "$custom" |
+            jq -se --slurpfile db "$DB" --arg id "$id" '
+                (.[0] + {custom: .[1]}) as $settings |
+                $db[0] |
+                (.profiles[] | select(.id == $id)) += $settings
+            ' > "$tmp" ||
+            reply "500 Internal Server Error" "Ошибка обновления профиля"
+
+        message="Профиль обновлён"
     else
         jq --arg id "$id" '
             .profiles |= map(select(.id != $id))

@@ -26,6 +26,8 @@
 
     let live = structuredClone(initial);
     const posts = [];
+    const profilePosts = [];
+    let profilePostReply;
     let reads = 0;
     let failedRead = false;
     let postReply;
@@ -45,8 +47,12 @@
     }
 
     window.fetch = async (url, options = {}) => {
-        if (url === 'routing-profiles-v140.cgi' && !options.method) {
-            return reply({profiles});
+        if (url === 'routing-profiles-v140.cgi') {
+            if (!options.method) return reply({profiles});
+            const payload = JSON.parse(options.body);
+            profilePosts.push(payload);
+            if (profilePostReply) return profilePostReply(payload);
+            throw new Error('Unexpected profile action: ' + payload.action);
         }
         if (url !== 'routing-v140.cgi') throw new Error('Unexpected request: ' + url);
         if (options.method === 'POST') {
@@ -75,6 +81,8 @@
     const settings = document.querySelector('.routing-save');
     const applyProfile = document.querySelector('.routing-profile-load');
     const profileSelect = document.querySelector('.routing-profile-select');
+    const updateProfile = document.querySelector('.routing-profile-update');
+    const createProfile = document.querySelector('.routing-profile-save');
     const cancel = document.querySelector('.routing-close');
     const status = document.querySelector('.routing-message');
     const profileStatus = document.querySelector('[role=status]');
@@ -252,6 +260,85 @@
             'Manual apply with the same snapshot as the profile needs no confirmation');
         buttons(false, false, 'Both actions disable after the snapshots converge');
         result.append('\nPASS matching profile does not suppress manual apply');
+
+        assert(updateProfile.disabled, 'A draft matching the stored profile cannot overwrite it');
+        const liveBeforeUpdate = JSON.stringify(live);
+        const routingPostsBeforeUpdate = posts.length;
+        const initialCapture = structuredClone(profiles[0]);
+        const unselectedCapture = JSON.stringify(profiles[1]);
+        change(cdn(), false);
+        type('saved-only.example');
+        assert(!updateProfile.disabled && createProfile.disabled,
+            'Update accepts unapplied edits while create keeps its live-snapshot behaviour');
+        const overwritePromptsBefore = confirmations.length;
+        updateProfile.click();
+        await settled();
+        assert(profilePosts.length === 0 && confirmations.length === overwritePromptsBefore + 1 &&
+            confirmations.at(-1).includes(initialCapture.name), 'Declining overwrite sends no request');
+
+        accept = true;
+        let releaseUpdate;
+        profilePostReply = payload => new Promise(resolve => {
+            releaseUpdate = () => {
+                const {action, id, ...snapshot} = payload;
+                const target = profiles.find(profile => profile.id === id);
+                Object.assign(target, snapshot);
+                resolve(reply({message: 'Профиль обновлён'}));
+            };
+        });
+        updateProfile.click();
+        assert(updateProfile.disabled && status.textContent.includes('Обновление'),
+            'Pending profile update is shown and gated against duplicate clicks');
+        updateProfile.click();
+        assert(profilePosts.length === 1, 'Only one update request was sent');
+        releaseUpdate();
+        await settled();
+        accept = false;
+        const submitted = profilePosts[0];
+        assert(submitted.action === 'update' && submitted.id === initialCapture.id &&
+            !submitted.enabled.includes(cdn77) && submitted.custom.directDomains[0] === 'saved-only.example',
+            'Update sends the selected profile ID and the current unapplied draft');
+        assert(profiles[0].id === initialCapture.id && profiles[0].name === initialCapture.name &&
+            JSON.stringify(profiles[1]) === unselectedCapture, 'Only the chosen profile settings changed');
+        assert(JSON.stringify(live) === liveBeforeUpdate && posts.length === routingPostsBeforeUpdate,
+            'Updating a profile sends no routing POST and preserves live routing');
+        assert(profileSelect.value === initialCapture.id && direct.value === 'saved-only.example' &&
+            !cdn().checked && updateProfile.disabled, 'Update refreshes the profile but preserves the draft');
+        buttons(true, true, 'A saved but unapplied draft can still be applied either way');
+        assert(status.textContent === 'Профиль обновлён' && profileStatus.textContent === status.textContent,
+            'Both locations report the profile update');
+        result.append('\nPASS profile overwrite confirmation, isolated write and refresh');
+
+        type('retry.example');
+        profilePostReply = () => reply({message: 'Другая операция уже выполняется'}, 409);
+        accept = true;
+        updateProfile.click();
+        await settled();
+        accept = false;
+        assert(direct.value === 'retry.example' && !updateProfile.disabled &&
+            profiles[0].custom.directDomains[0] === 'saved-only.example', 'Rejected update preserves the draft and profile');
+        assert(status.textContent.includes('Другая операция') && status.textContent === profileStatus.textContent,
+            'Rejected update shows the CGI error in both locations');
+        assert(posts.length === routingPostsBeforeUpdate, 'Rejected update sends no routing POST');
+        result.append('\nPASS rejected overwrite preserves edits and can be retried');
+
+        cancel.click();
+        await settled();
+        assert(!createProfile.disabled && updateProfile.disabled,
+            'Create remains available with a clean live snapshot and no selected profile');
+        window.prompt = () => 'Новый профиль';
+        profilePostReply = payload => {
+            assert(payload.action === 'save' && payload.name === 'Новый профиль',
+                'Create uses its existing action and name');
+            profiles.push({...structuredClone(live), id: 'new', name: payload.name});
+            return reply({message: 'Профиль сохранён'});
+        };
+        createProfile.click();
+        await settled();
+        assert(profileSelect.value === 'new' && profiles.length === 4 &&
+            posts.length === routingPostsBeforeUpdate && JSON.stringify(live) === liveBeforeUpdate,
+            'Creating a separate profile still works without applying routing');
+        result.append('\nPASS create profile stays available');
     }
 
     run().then(() => {
