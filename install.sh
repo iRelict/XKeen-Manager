@@ -114,14 +114,15 @@ else
     done
 fi
 
-for state in meta.json results.json routing-profiles.json; do
+for state in meta.json results.json routing-profiles.json v140/user-lists.json; do
     path=$manager/$state
     if [ ! -e "$prefix/$path" ] && [ ! -L "$prefix/$path" ]; then
         case "$state" in
             meta.json) printf '{"profiles":{},"order":[]}\n' ;;
             routing-profiles.json) printf '{"profiles":[]}\n' ;;
             results.json) printf '{}\n' ;;
-        esac > "$work/$state"
+            v140/user-lists.json) printf '[]\n' ;;
+        esac > "$work/${state##*/}"
         printf '600 %s\n' "$path" >> "$work/files"
     fi
 done
@@ -169,6 +170,7 @@ while read -r mode path; do
     case "$mode:$path" in
         600:"$original"|600:"$legacy_original") source=$work/original.json ;;
         600:"$catalog") source=$work/catalog.json ;;
+        600:"$manager/v140/user-lists.json") source=$work/user-lists.json ;;
         600:"$manager/meta.json"|600:"$manager/results.json"|600:"$manager/routing-profiles.json")
             source=$work/${path##*/} ;;
         644:*|755:*) ;;
