@@ -1,6 +1,6 @@
 # XKeen Manager v1.5.0
 
-[Русский README](README.md) · [Detailed guide in Russian](INSTALL.md) · [Changelog](CHANGELOG.md)
+[Русский README](README.md) · [Detailed guide in Russian](INSTALL.md) · [Changelog](CHANGELOG.md) · [Screenshots](#screenshots)
 
 XKeen Manager is a local web interface for an existing XKeen and Xray setup on Keenetic and Netcraze devices with Entware. The interface uses lighttpd and CGI. You can switch between Russian and English, and the browser remembers your choice.
 
@@ -35,3 +35,19 @@ Removal keeps the live Xray configuration and DAT files in place. It keeps `99_x
 ## Verification
 
 Routing, migration, installation, update, rollback, removal, and reinstallation were tested locally with anonymized [KN-1011 and NC-1012 fixtures](tests/fixtures/routing-v140/README.md), using Xray 25.8.3 for configuration checks. Physical-device testing is a separate release step. The [installation guide](INSTALL.md) includes commands for the local tests.
+
+## Screenshots
+
+The screenshots show a local copy of the interface running with demo data.
+
+### VPN profiles
+
+![VPN profiles with sample statuses, latency, and traffic statistics](docs/screenshots/en/vpn-profiles.png)
+
+### Routing
+
+![Routing editor with a saved profile, category assignments, and custom rules](docs/screenshots/en/routing.png)
+
+### Sources
+
+![DAT sources with category assignments and a sample custom list](docs/screenshots/en/sources.png)
