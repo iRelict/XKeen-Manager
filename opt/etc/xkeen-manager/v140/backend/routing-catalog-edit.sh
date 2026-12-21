@@ -5,6 +5,8 @@ umask 077
 
 DIR=/opt/etc/xkeen-manager/v140/backend
 CAT="$DIR/routing-catalog.json"
+ASSIGNMENT_DIR="$DIR"
+. "$DIR/routing-assignment-state.sh"
 PROFILES=/opt/etc/xkeen-manager/routing-profiles.json
 LIVE=/opt/etc/xray/configs/05_routing.json
 
@@ -59,6 +61,16 @@ else
     [ "$active" = 0 ] ||
         fail 4 "Category is used in active routing"
 
+    snapshot=$(jq -Sc . "$LIVE") || fail 5 "Cannot read live routing"
+    assignments=$(read_assignments "$snapshot") || fail 5 "Cannot read category assignments"
+    assigned=$(printf '%s\n' "$assignments" |
+        jq -c -L "$DIR" --arg ref "$ref" '
+            include "routing-assignments";
+            any(.assignments | assignment_refs[];
+                ascii_downcase == ($ref | ascii_downcase))
+        ') || fail 5 "Cannot read category assignments"
+    [ "$assigned" = false ] || fail 4 "Category is assigned in routing"
+
     used=$(jq -r --arg ref "$ref" '
         if (.profiles | type) != "array" then
             error("Invalid profiles database")
@@ -66,7 +78,8 @@ else
             error("Invalid profile")
         else
             [.profiles[] |
-                select(any(.enabled[];
+                select(any(((.assignments.vpn // .enabled)[]?,
+                            .assignments.direct[]?, .assignments.block[]?);
                     ascii_downcase == ($ref | ascii_downcase)
                 ))
             ] | length

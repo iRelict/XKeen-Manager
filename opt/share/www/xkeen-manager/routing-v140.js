@@ -225,7 +225,7 @@
 
     function updateModeHint() {
         modeHint.textContent = modeSelect.value === "foreign"
-            ? "Локальные и российские IP (по GeoIP) — напрямую, остальные — через VPN. Дополнительные категории GeoSite и GeoIP отключены. Пользовательские исключения продолжают действовать."
+            ? "Весь зарубежный трафик — через VPN. Категории «Напрямую» и «Блокировать» действуют. Выбор VPN-категорий сохранён для выборочного режима."
             : "Через VPN — трафик по включённым источникам, ASN и пользовательским правилам VPN. Остальной — напрямую.";
     }
 
@@ -544,10 +544,10 @@
     };
 
     function loadProfileDraft(p) {
-
-        if (p.options.mode !== "foreign")
-        sourceGrid.querySelectorAll('input').forEach(input => {
-            input.checked = p.enabled.includes(input.value);
+        const choices = assignmentsOf(p, readCategoryChoices().vpn);
+        sourceGrid.querySelectorAll('.routing-category-action').forEach(select => {
+            select.value = categoryAction(choices, select.dataset.source);
+            select.parentElement.querySelector('input').checked = select.value === 'vpn';
         });
 
         for (const key of Object.keys(fields)) {
@@ -612,14 +612,31 @@
         return lastSelectiveSources;
     }
 
-    function selected() {
-        if (modeSelect.value === "foreign") return [];
-        return [...sourceGrid.querySelectorAll('input:checked')]
-            .map(input => input.value);
+    function assignmentsOf(snapshot, fallback = rememberedSources()) {
+        return snapshot.assignments || {
+            vpn: snapshot.options.mode === "foreign" ? fallback : snapshot.enabled,
+            direct: [],
+            block: []
+        };
+    }
+
+    function categoryAction(choices, source) {
+        return ['vpn', 'direct', 'block'].find(action => choices[action].includes(source)) || '';
+    }
+
+    function readCategoryChoices() {
+        const choices = {vpn: [], direct: [], block: []};
+        sourceGrid.querySelectorAll('.routing-category-action').forEach(select => {
+            if (select.value) choices[select.value].push(select.dataset.source);
+        });
+        return choices;
     }
 
     function readDraft() {
-        return {enabled: selected(), custom: readCustom(), options: readOptions()};
+        const options = readOptions();
+        const assignments = readCategoryChoices();
+        const enabled = options.mode === "foreign" ? [] : assignments.vpn;
+        return {enabled, assignments, custom: readCustom(), options};
     }
 
     function updateButtons() {
@@ -637,45 +654,88 @@
             message.textContent = '';
         }
 
-        info.textContent = modeSelect.value === "foreign"
-            ? "Категории в этом режиме не используются"
-            : 'Выбрано категорий: ' + selected().length + ' из ' +
+        const foreign = modeSelect.value === "foreign";
+        const choices = readCategoryChoices();
+        info.textContent = foreign
+            ? 'Напрямую: ' + choices.direct.length + ' · Блокировать: ' + choices.block.length
+            : 'Выбрано VPN-категорий: ' + choices.vpn.length + ' из ' +
                 (state ? state.available.length : 0);
 
         dialog.querySelectorAll('input,textarea,select').forEach(input => {
-            input.disabled = busy || (modeSelect.value === "foreign" && sourceGrid.contains(input)) || (input === asnCheckbox && (!state || !state.rules.some(r => r.tag === "custom-asn-vpn")));
+            if (sourceGrid.contains(input)) {
+                input.hidden = input.matches('input') ? foreign : !foreign;
+                input.disabled = busy || !state || input.hidden;
+                return;
+            }
+            input.disabled = busy || (input === asnCheckbox &&
+                (!state || !state.rules.some(r => r.tag === "custom-asn-vpn")));
         });
     }
 
-    function option(source, checked, parent) {
-        const row = document.createElement('label');
+    function option(source, action, parent) {
+        const row = document.createElement('div');
         row.className = 'routing-option';
         row.title = source;
+        row.style.justifyContent = 'space-between';
 
+        const label = document.createElement('label');
+        label.style.display = 'flex';
+        label.style.gap = '8px';
         const input = document.createElement('input');
         input.type = 'checkbox';
         input.value = source;
-        input.checked = checked;
-        input.onchange = updateButtons;
+        input.checked = action === 'vpn';
 
         const title = document.createElement('span');
         title.textContent = names[source] || (source === "ext:zkeenip.dat:cdn77" ? "CDN77" : source);
+        label.append(input, title);
 
-        row.append(input, title);
+        const select = document.createElement('select');
+        select.className = 'routing-category-action';
+        select.dataset.source = source;
+        select.setAttribute('aria-label', 'Назначение категории ' + title.textContent);
+        select.style.cssText = 'background:#101821;color:#e5edf5;border:1px solid #354354;';
+        for (const [value, text] of [
+            ['', 'Отключена'], ['vpn', 'VPN (выборочный режим)'],
+            ['direct', 'Напрямую'], ['block', 'Блокировать']
+        ]) {
+            const item = document.createElement('option');
+            item.value = value;
+            item.textContent = text;
+            select.appendChild(item);
+        }
+        select.value = action;
+        input.onchange = () => {
+            select.value = input.checked ? 'vpn' : '';
+            updateButtons();
+        };
+        select.onchange = () => {
+            input.checked = select.value === 'vpn';
+            updateButtons();
+        };
+
+        row.append(label, select);
         parent.appendChild(row);
     }
 
     async function readRouting() {
         const response = await fetch('routing-v140.cgi', {cache:'no-store'});
         if (!response.ok) throw new Error('HTTP '+response.status);
-        return response.json();
+        const data = await response.json();
+        return {...data, assignments: assignmentsOf(data, [])};
     }
 
     async function render() {
         const data = await readRouting();
         state = data;
-        if (data.options.mode === "selective" || data.enabled.length) rememberSources(data.enabled);
-        const displayedSources = data.options.mode === "foreign" ? rememberedSources() : data.enabled;
+        // A pre-upgrade foreign configuration has no persisted VPN choice.
+        // Recover the browser's selection as a draft until the user applies it.
+        const choices = {...data.assignments};
+        if (data.options.mode === "foreign" && !data.assignmentsSaved && !choices.vpn.length) {
+            choices.vpn = rememberedSources().filter(ref =>
+                data.available.includes(ref) && !choices.direct.includes(ref) && !choices.block.includes(ref));
+        }
+        rememberSources(choices.vpn);
         modeSelect.value = data.options.mode;
         updateModeHint();
         asnCheckbox.checked = data.options.asnEnabled;
@@ -692,7 +752,7 @@
         }
         for (const source of data.available) {
             const parent = (source.startsWith("ext:geoip") || source.startsWith("ext:zkeenip.dat:")) ? ips : domains;
-            option(source, displayedSources.includes(source), parent);
+            option(source, categoryAction(choices, source), parent);
         }
 
         info.textContent = 'Активные источники: '+
@@ -736,9 +796,12 @@
         if (busy) e.preventDefault();
     });
 
-    async function applyRouting({enabled, custom, options}) {
+    async function applyRouting(snapshot) {
+        const {custom, options} = snapshot;
+        const assignments = assignmentsOf(snapshot, readCategoryChoices().vpn);
         const payload = {
-            enabled: options.mode === "foreign" ? [] : enabled,
+            enabled: options.mode === "foreign" ? [] : assignments.vpn,
+            assignments,
             custom: Object.fromEntries(Object.keys(fields).map(key => [key, custom[key] || []])),
             options
         };
@@ -767,9 +830,6 @@
             }
 
             accepted = true;
-            if (options.mode === "foreign") {
-                rememberSources([...sourceGrid.querySelectorAll("input:checked")].map(input => input.value));
-            }
             await render();
 
             if (sameRouting(payload, state)) {
@@ -975,16 +1035,18 @@
     }
 
     function sameRouting(a, b) {
+        const left = assignmentsOf(a);
+        const right = assignmentsOf(b);
         return a.options.mode === b.options.mode &&
             a.options.asnEnabled === b.options.asnEnabled &&
-            (a.options.mode === "foreign" || sameList(a.enabled, b.enabled)) &&
+            Object.keys(left).every(key => sameList(left[key], right[key])) &&
             Object.keys(fields).every(key =>
                 sameList(a.custom?.[key] || [], b.custom?.[key] || [])
             );
     }
 
     function profileAvailable(profile) {
-        return profile.enabled.every(source => state.available.includes(source));
+        return Object.values(assignmentsOf(profile)).flat().every(source => state.available.includes(source));
     }
 
     const originalDescribeProfile = describeProfile;

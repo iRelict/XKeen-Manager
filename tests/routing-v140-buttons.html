@@ -9,6 +9,8 @@
 <script>
     const cdn77 = 'ext:zkeenip.dat:cdn77';
     const media = 'ext:geosite_fixture.dat:media';
+    const directCategory = 'ext:geosite_fixture.dat:direct';
+    const blockedCategory = 'ext:geosite_fixture.dat:ads';
     const emptyCustom = {vpnDomains: [], directDomains: [], vpnIPs: [], directIPs: []};
     const selective = {mode: 'selective', asnEnabled: false};
     const initial = {enabled: [media, cdn77], custom: emptyCustom, options: selective};
@@ -69,7 +71,8 @@
         }
         return reply({
             ...live,
-            available: [media, cdn77],
+            available: [media, cdn77, directCategory, blockedCategory],
+            assignmentsSaved: !!live.assignments,
             rules: [],
             activeProfile: reads <= 2 ? profiles[0].name : null
         });
@@ -339,6 +342,66 @@
             posts.length === routingPostsBeforeUpdate && JSON.stringify(live) === liveBeforeUpdate,
             'Creating a separate profile still works without applying routing');
         result.append('\nPASS create profile stays available');
+
+        const action = ref => [...document.querySelectorAll('.routing-category-action')]
+            .find(select => select.dataset.source === ref);
+        change(mode, 'foreign');
+        change(action(directCategory), 'direct');
+        change(action(blockedCategory), 'block');
+        assert(!action(blockedCategory).disabled && !action(blockedCategory).hidden,
+            'Category actions are editable in foreign');
+        settings.click();
+        await settled();
+        const foreign = posts.at(-1);
+        assert(foreign.options.mode === 'foreign' && foreign.enabled.length === 0 &&
+            foreign.assignments.vpn.includes(cdn77) &&
+            foreign.assignments.direct.join() === directCategory &&
+            foreign.assignments.block.join() === blockedCategory,
+            'Direct and block are sent in foreign along with the inactive VPN assignments');
+        assert(action(directCategory).value === 'direct' && action(blockedCategory).value === 'block',
+            'Foreign category assignments survive a read-back');
+
+        change(mode, 'selective');
+        assert(cdn().checked && !cdn().disabled && action(blockedCategory).hidden,
+            'Returning to selective restores VPN without activating foreign actions');
+        settings.click();
+        await settled();
+        const selectiveAgain = posts.at(-1);
+        assert(selectiveAgain.enabled.includes(cdn77) &&
+            selectiveAgain.assignments.block.includes(blockedCategory),
+            'Selective apply keeps the dormant foreign choices');
+        change(mode, 'foreign');
+        assert(action(directCategory).value === 'direct' && action(blockedCategory).value === 'block',
+            'Repeating the mode switch restores the saved foreign choices');
+        result.append('\nPASS foreign direct/block and VPN round trip');
+
+        const beforeProfileAssignment = posts.length;
+        profilePostReply = payload => {
+            const {action, id, ...snapshot} = payload;
+            assert(action === 'update' && snapshot.assignments.vpn.includes(cdn77) &&
+                snapshot.assignments.block.includes(blockedCategory), 'Profile update stores all assignments');
+            Object.assign(profiles.find(profile => profile.id === id), snapshot);
+            return reply({message: 'Профиль обновлён'});
+        };
+        accept = true;
+        updateProfile.click();
+        await settled();
+        accept = false;
+        assert(posts.length === beforeProfileAssignment && profiles.at(-1).assignments.direct.includes(directCategory),
+            'Updating a profile with foreign assignments does not apply the routes');
+        result.append('\nPASS profile retains foreign and inactive VPN assignments');
+
+        live = {...live, enabled: [], options: {...selective, mode: 'foreign'}};
+        delete live.assignments;
+        cancel.click();
+        await settled();
+        assert(action(cdn77).value === 'vpn' && !settings.disabled,
+            'Legacy browser VPN preferences are recovered as unapplied choices');
+        settings.click();
+        await settled();
+        assert(live.assignments.vpn.includes(cdn77) && settings.disabled,
+            'Applying the legacy preference stores it as part of the routing snapshot');
+        result.append('\nPASS legacy foreign browser preferences become a draft before migration');
     }
 
     run().then(() => {

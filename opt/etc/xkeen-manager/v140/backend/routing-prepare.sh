@@ -6,6 +6,8 @@ export PATH=/opt/sbin:/opt/bin:/opt/usr/sbin:/opt/usr/bin:/usr/sbin:/usr/bin:/sb
 umask 077
 
 DIR=/opt/etc/xkeen-manager/v140/backend
+ASSIGNMENT_DIR="$DIR"
+. "$DIR/routing-assignment-state.sh"
 CONF=/opt/etc/xray/configs
 BASE="$DIR/routing-original.json"
 LIVE="$CONF/05_routing.json"
@@ -25,31 +27,23 @@ jq --argjson catalog "$(cat "$DIR/routing-catalog.json")" \
     -f "$DIR/routing-catalog.jq" "$BASE" > "$tmp/base.json"
 BASE="$tmp/base.json"
 
-sources() {
-    jq -c '[
-        .routing.rules[] |
-        select(.outboundTag == "vless-reality") |
-        ((.domain // []) + (.ip // []))[] |
-        select(startswith("ext:"))
-    ]' "$1"
-}
+jq -Sc . "$tmp/live.json" > "$tmp/live.norm"
+PREVIOUS_STATE=$(read_assignments "$(cat "$tmp/live.norm")")
+CURRENT=$(printf '%s\n' "$PREVIOUS_STATE" | jq -Sce .assignments)
 
-ALLOWED=$(sources "$BASE")
-CURRENT=$(sources "$tmp/live.json")
+KNOWN=$(jq -ce '
+    [.routing.rules[] | select(.outboundTag == "vless-reality")] |
+    {
+        domain: [.[].domain[]? | select(startswith("ext:"))] | unique,
+        ip: [.[].ip[]? | select(startswith("ext:"))] | unique
+    }
+' "$BASE")
 # XKM_CUSTOM_ROUTING
 CURRENT_CUSTOM=$(jq -ce \
     -f "$DIR/routing-custom-read.jq" "$tmp/live.json")
 
 CUSTOM=$(printf '%s\n' "${3:-$CURRENT_CUSTOM}" |
     jq -ce -f "$DIR/routing-custom-validate.jq")
-
-jq -en --argjson selected "$ENABLED" --argjson allowed "$ALLOWED" '
-    ($selected | type) == "array" and
-    ($selected | length) == ($selected | unique | length) and
-    all($selected[];
-        . as $s | ($allowed | index($s)) != null
-    )
-' >/dev/null
 
 ASN=$(jq -ce '
     [.routing.rules[] | select(.ruleTag == "custom-asn-vpn")] |
@@ -73,8 +67,25 @@ OPTIONS=$(printf '%s\n' "${4:-$CURRENT_OPTIONS}" | jq -ce '
     else error("Invalid routing options")
     end
 ')
+# Older clients supply enabled only. When entering foreign they used to
+# send an empty list, which must not discard the saved selective choice.
+REQUESTED=${5:-}
+if [ -z "$REQUESTED" ]; then
+    REQUESTED=$(printf '%s\n' "$CURRENT" | jq -ce         --argjson options "$OPTIONS" --argjson enabled "$ENABLED" '
+        if $options.mode == "selective" then .vpn = $enabled else . end
+    ')
+fi
+
+ASSIGNMENTS=$(printf '%s\n' "$REQUESTED" | jq -Sce -L "$DIR" --argjson known "$KNOWN" '
+    include "routing-assignments";
+    validate_assignments($known.domain + $known.ip)
+')
+
 generate() {
-    jq --argjson enabled "$1" \
+    effective_vpn=$(printf '%s\n' "$1" | jq -ce --argjson options "$3" '
+        if $options.mode == "foreign" then [] else .vpn end
+    ') || return 1
+    jq --argjson enabled "$effective_vpn" \
         -f "$DIR/routing-build.jq" "$BASE" \
         > "$tmp/build1.json" || return 1
 
@@ -89,13 +100,20 @@ generate() {
         -f "$DIR/routing-custom.jq" "$tmp/build2.json" > "$tmp/build3.json" || return 1
 
     jq --argjson options "$3" \
-        -f "$DIR/routing-options.jq" "$tmp/build3.json"
+        -f "$DIR/routing-options.jq" "$tmp/build3.json" \
+        > "$tmp/build4.json" || return 1
+
+    if [ "$(printf '%s\n' "$3" | jq -r .mode)" = foreign ]; then
+        jq --argjson known "$KNOWN" --argjson assignments "$1" \
+            -f "$DIR/routing-foreign-categories.jq" "$tmp/build4.json"
+    else
+        cat "$tmp/build4.json"
+    fi
 }
 
 generate "$CURRENT" "$CURRENT_CUSTOM" "$CURRENT_OPTIONS" > "$tmp/expected.json"
 
 jq -Sc . "$tmp/expected.json" > "$tmp/expected.norm"
-jq -Sc . "$tmp/live.json" > "$tmp/live.norm"
 
 cmp -s "$tmp/expected.norm" "$tmp/live.norm" || {
     echo "ERROR: Routing configuration changed externally"
@@ -105,17 +123,39 @@ cmp -s "$tmp/expected.norm" "$tmp/live.norm" || {
 mkdir "$tmp/configs"
 cp "$CONF/"*.json "$tmp/configs/"
 
-if [ "$(printf "%s" "$OPTIONS" | jq -r .mode)" = foreign ]; then
-    ENABLED="[]"
-fi
+generate "$ASSIGNMENTS" "$CUSTOM" "$OPTIONS" > "$tmp/configs/05_routing.json"
 
-generate "$ENABLED" "$CUSTOM" "$OPTIONS" > "$tmp/configs/05_routing.json"
+if jq -e 'any(.routing.rules[]; .outboundTag == "xkm-category-block")' \
+        "$tmp/configs/05_routing.json" >/dev/null; then
+    [ -f "$tmp/configs/99_xkm-category-tail.json" ] || {
+        echo "Missing category blackhole outbound"
+        exit 1
+    }
+    jq -e '.outbounds == [{
+        tag:"xkm-category-block", protocol:"blackhole", settings:{response:{type:"none"}}
+    }]' "$tmp/configs/99_xkm-category-tail.json" >/dev/null || {
+        echo "Invalid category blackhole outbound"
+        exit 1
+    }
+    # Count the reserved tag across Xray's configuration fragments. Some
+    # installed fragments contain JSONC even though their names end in .json.
+    for config in "$tmp/configs/"*.json; do
+        awk -f "$DIR/../jsonc-strip.awk" "$config" || exit 1
+        printf '\n'
+    done > "$tmp/merged-input.json"
+    jq -se '
+        [.[] | .outbounds[]? | select(.tag == "xkm-category-block")] | length == 1
+    ' "$tmp/merged-input.json" >/dev/null || {
+        echo "Conflicting category blackhole outbound"
+        exit 1
+    }
+fi
 
 XRAY_LOCATION_ASSET=/opt/etc/xray/dat \
     xray run -test -confdir "$tmp/configs"
 
 echo "Sources:"
-sources "$tmp/configs/05_routing.json"
+jq -c -L "$DIR" 'include "routing-assignments"; vpn_refs' "$tmp/configs/05_routing.json"
 
 echo "ASN prefixes: $(printf '%s' "$ASN" | jq length)"
 
@@ -130,7 +170,16 @@ NEW="$tmp/configs/05_routing.json"
 jq -Sc . "$NEW" > "$tmp/new.norm"
 
 if cmp -s "$tmp/new.norm" "$tmp/live.norm"; then
-    echo "No changes required"
+    if [ "$CURRENT" != "$ASSIGNMENTS" ]; then
+        cmp -s "$LIVE" "$tmp/live.json" || {
+            echo "ERROR: Routing changed during preparation"
+            exit 1
+        }
+        write_assignments "$(cat "$tmp/live.norm")" "$(cat "$tmp/new.norm")" "$CURRENT" "$ASSIGNMENTS"
+        echo "Category assignments saved"
+    else
+        echo "No changes required"
+    fi
     exit 0
 fi
 
@@ -176,6 +225,7 @@ cmp -s "$LIVE" "$tmp/live.json" || {
 
 cp -p "$LIVE" "$DIR/routing-previous.json"
 
+write_assignments "$(cat "$tmp/live.norm")" "$(cat "$tmp/new.norm")" "$CURRENT" "$ASSIGNMENTS"
 install_routing "$NEW"
 
 if [ -z "$old_pid" ]; then

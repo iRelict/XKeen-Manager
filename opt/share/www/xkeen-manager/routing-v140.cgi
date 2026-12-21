@@ -75,12 +75,22 @@ if [ "$REQUEST_METHOD" = POST ]; then
             reply "400 Bad Request" "Некорректный режим"
     fi
 
-    if result=$("/opt/etc/xkeen-manager/v140/backend/routing-prepare.sh" "$enabled" --apply "$custom" "$options" 2>&1); then
+    assignments=$(printf '%s' "$body" | jq -r '
+        if .assignments == null then ""
+        elif (.assignments | type) == "object" then (.assignments | tojson)
+        else error("Invalid category assignments")
+        end
+    ' 2>/dev/null) || reply "400 Bad Request" "Некорректные назначения категорий"
+
+    if result=$("/opt/etc/xkeen-manager/v140/backend/routing-prepare.sh" "$enabled" --apply "$custom" "$options" "$assignments" 2>&1); then
         printf '%s\n' "$result" > /opt/var/log/xkeen-manager-routing-api.log
 
         case "$result" in
             *"No changes required"*)
                 reply "200 OK" "Нет изменений"
+                ;;
+            *"Category assignments saved"*)
+                reply "200 OK" "Назначения категорий сохранены"
                 ;;
             *)
                 reply "200 OK" "Маршрутизация сохранена"
@@ -95,6 +105,12 @@ if [ "$REQUEST_METHOD" = POST ]; then
                 ;;
             *"Routing configuration changed externally"*)
                 reply "409 Conflict" "Конфигурация изменена вручную"
+                ;;
+            *"Invalid category assignments"*|*"Ambiguous category type"*)
+                reply "400 Bad Request" "Проверьте назначения и доступность категорий"
+                ;;
+            *"category blackhole outbound"*)
+                reply "409 Conflict" "Проверьте отдельный выход blackhole для категорий"
                 ;;
             *"Rollback OK"*)
                 reply "500 Internal Server Error" "Ошибка запуска. Предыдущая конфигурация восстановлена"
@@ -111,6 +127,13 @@ fi
 
 presets=$(jq -ce ".profiles | arrays" "$DIR/routing-profiles.json" 2>/dev/null || printf "[]")
 CATDIR=/opt/etc/xkeen-manager/v140/backend
+ASSIGNMENT_DIR="$CATDIR"
+. "$CATDIR/routing-assignment-state.sh"
+
+snapshot=$(jq -Sc . "$ROUTING") ||
+    reply "500 Internal Server Error" "Ошибка чтения конфигурации"
+category_state=$(read_assignments "$snapshot") ||
+    reply "500 Internal Server Error" "Ошибка чтения назначений категорий"
 
 catalog=$(jq -ce 'select(type == "array")' \
     "$CATDIR/routing-catalog.json") ||
@@ -121,7 +144,8 @@ effective=$(jq -ce --argjson catalog "$catalog" \
     "$DIR/routing-original.json") ||
     reply "500 Internal Server Error" "Ошибка построения каталога"
 
-data=$(jq -ce --argjson presets "$presets" --argjson original "$effective" --argjson catalog "$catalog" '
+data=$(printf '%s\n' "$snapshot" | jq -ce --argjson presets "$presets" \
+    --argjson original "$effective" --argjson catalog "$catalog" --argjson categoryState "$category_state" '
     def values($tag; $key):
         [.routing.rules[] |
          select(.ruleTag == $tag) |
@@ -171,6 +195,8 @@ end
         ruleCount: ($r.rules | length),
         available: ($original | sources), catalog: $catalog,
         enabled: sources,
+        assignments: $categoryState.assignments,
+        assignmentsSaved: $categoryState.saved,
         custom: {
             vpnDomains: (
                 values("xkm-vpn-domains"; "domain") |
@@ -203,7 +229,10 @@ end
             [
                 $presets[] |
                 select(
-                    (.enabled | sort) == ($current.enabled | sort) and
+                    ((.assignments // {
+                        vpn: (if .options.mode == "foreign" then $current.assignments.vpn else .enabled end),
+                        direct: [], block: []
+                    }) | map_values(sort)) == ($current.assignments | map_values(sort)) and
                     .custom == $current.custom and
                     .options == $current.options
                 ) |
@@ -211,7 +240,7 @@ end
             ][0] // null
         )
     }
-' "$ROUTING" 2>/dev/null) ||
+' 2>/dev/null) ||
     reply "500 Internal Server Error" "Ошибка чтения конфигурации"
 
 printf 'Status: 200 OK\r\n'

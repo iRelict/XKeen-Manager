@@ -1,0 +1,13 @@
+{
+  "outbounds": [
+    {
+      "tag": "xkm-category-block",
+      "protocol": "blackhole",
+      "settings": {
+        "response": {
+          "type": "none"
+        }
+      }
+    }
+  ]
+}

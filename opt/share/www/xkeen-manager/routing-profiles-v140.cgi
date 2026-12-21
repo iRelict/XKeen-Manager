@@ -6,6 +6,8 @@ umask 077
 
 DIR=/opt/etc/xkeen-manager
 BACKEND="$DIR/v140/backend"
+ASSIGNMENT_DIR="$BACKEND"
+. "$BACKEND/routing-assignment-state.sh"
 DB="$DIR/routing-profiles.json"
 LIVE=/opt/etc/xray/configs/05_routing.json
 
@@ -102,6 +104,11 @@ if [ "$action" = save ]; then
     ]' "$LIVE") ||
         reply "500 Internal Server Error" "Ошибка чтения маршрутизации"
 
+    snapshot=$(jq -Sc . "$LIVE") ||
+        reply "500 Internal Server Error" "Ошибка чтения маршрутизации"
+    category_state=$(read_assignments "$snapshot") ||
+        reply "500 Internal Server Error" "Ошибка чтения назначений категорий"
+
     custom=$(jq -ce -f "$BACKEND/routing-custom-read.jq" "$LIVE") ||
         reply "500 Internal Server Error" "Ошибка чтения правил"
 
@@ -112,7 +119,8 @@ if [ "$action" = save ]; then
         --arg name "$name" \
         --argjson enabled "$enabled" \
         --argjson custom "$custom" \
-        --argjson options "$options" '
+        --argjson options "$options" \
+        --argjson category_state "$category_state" '
         if any(.profiles[]; .name == $name) then
             error("Duplicate profile")
         else
@@ -121,7 +129,8 @@ if [ "$action" = save ]; then
                 name:$name,
                 enabled:$enabled,
                 custom:$custom,
-                options:$options
+                options:$options,
+                assignments:$category_state.assignments
             }]
         end
     ' "$DB" > "$tmp"; then
@@ -150,16 +159,13 @@ else
 
         message="Профиль переименован"
     elif [ "$action" = update ]; then
-        settings=$(printf '%s' "$body" | jq -ce \
+        settings=$(printf '%s' "$body" | jq -ce -L "$BACKEND" \
+            --slurpfile profiles "$DB" --arg id "$id" \
             --slurpfile original "$DIR/routing-original.json" \
             --slurpfile catalog "$BACKEND/routing-catalog.json" \
             --slurpfile live "$LIVE" '
-            ([
-                $original[0].routing.rules[] |
-                select(.outboundTag == "vless-reality") |
-                ((.domain // []) + (.ip // []))[] |
-                select(startswith("ext:"))
-            ] + [$catalog[0][].ref]) as $available |
+            include "routing-assignments";
+            (($original[0] | vpn_refs) + [$catalog[0][].ref]) as $available |
             select(.options | type == "object" and
                 (.mode == "selective" or .mode == "foreign") and
                 (.asnEnabled | type == "boolean")) |
@@ -169,10 +175,22 @@ else
                 any($live[0].routing.rules[]; .ruleTag == "custom-asn-vpn")) |
             select(.options.mode == "foreign" or all(.enabled[];
                 . as $source | ($available | index($source)) != null)) |
+            . as $request |
+            ($profiles[0].profiles[] | select(.id == $id) | .assignments) as $previous |
+            ($request.assignments //
+                (if $previous == null then null
+                 elif .options.mode == "foreign" then $previous
+                 else $previous | .vpn = $request.enabled |
+                    .direct -= $request.enabled | .block -= $request.enabled
+                 end)) as $assignments |
             {
-                enabled: (if .options.mode == "foreign" then [] else .enabled end),
+                enabled: (if .options.mode == "foreign" then []
+                    else ($assignments.vpn // .enabled) end),
                 options: (.options | {mode, asnEnabled})
-            }
+            } +
+            (if $assignments == null then {}
+             else {assignments: ($assignments | validate_assignments($available))}
+             end)
         ' 2>/dev/null) || reply "400 Bad Request" "Некорректные источники или режим профиля"
 
         custom=$(printf '%s' "$body" | jq -c '.custom' |

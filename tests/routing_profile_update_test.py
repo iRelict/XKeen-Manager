@@ -70,7 +70,8 @@ def verify_profile_cgi(shell, jq, work):
                          encoding="utf-8", newline="\n")
         flock.chmod(0o755)
 
-    for name in ("routing-custom-read.jq", "routing-custom-validate.jq", "routing-options-read.jq"):
+    for name in ("routing-custom-read.jq", "routing-custom-validate.jq", "routing-options-read.jq",
+                 "routing-assignments.jq", "routing-assignment-state.sh"):
         shutil.copyfile(FILTERS / name, backend / name)
     script = work / "routing-profiles.cgi"
     script.write_text(localize(CGI.read_text(encoding="utf-8"), runtime, commands),
