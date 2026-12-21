@@ -1,0 +1,37 @@
+# XKeen Manager v1.5.0
+
+[Русский README](README.md) · [Detailed guide in Russian](INSTALL.md) · [Changelog](CHANGELOG.md)
+
+XKeen Manager is a local web interface for an existing XKeen and Xray setup on Keenetic and Netcraze devices with Entware. The interface uses lighttpd and CGI. You can switch between Russian and English, and the browser remembers your choice.
+
+## Features
+
+- **VPN profiles.** Create and edit profiles, switch VPN connections manually, check availability, and view traffic statistics.
+- **Routing.** Use `selective` or `foreign` mode, save routing profiles, and apply draft settings separately from updating a saved profile. Assign categories to VPN, direct, block, or disabled. In `foreign` mode, selective VPN assignments are kept for when you return to `selective`.
+- **Custom rules.** Route domains and IPs via VPN, route them directly, or block them. Import and list selection are available for all six fields. Optional ad and tracker blocking uses available DAT categories and the Xray `blackhole` outbound. The routing editor shows the live `private` and `ru` exceptions next to the sources.
+- **DAT sources.** View descriptions and repository links, browse categories, search by country code or name, and validate or update databases. Databases can be removed when nothing depends on them.
+
+## Requirements
+
+- A working Entware installation, existing `/opt/sbin/xkeen` and `/opt/sbin/xray`, a supported `/opt/etc/xray/configs/05_routing.json`, and the DAT files referenced by the routing rules and template in `/opt/etc/xray/dat`.
+- Administrator access to Entware and enough space under `/opt` for the installed files, temporary files, and backup copies. Install and update require `sh`, `jq`, `flock`, and standard filesystem utilities. Removal uses `sh`, `flock`, and filesystem utilities.
+- The running manager also uses `awk`, `timeout`, `sha256sum`, `md5sum`, `base64`, `readlink -f`, and `date -r`. VPN checks require `curl` with SOCKS5 support, `netstat`, and an available loopback port `18081`. Remote DAT downloads use HTTPS and require `curl` with working certificate validation. Downloads by URL also use `nslookup`.
+- An authenticated lighttpd/CGI route for `/opt/share/www/xkeen-manager/`. CGI expects the authenticated user `admin` and checks for the exact HTTP `Host` header `192.168.1.1:8080`. The CGI process needs access to manager state and XKeen configuration. Traffic statistics use the local Xray API at `127.0.0.1:10085`. Set up the web server and scheduled jobs separately.
+
+## Install, update, and remove
+
+Extract the package to a separate directory and keep `install.sh`, `uninstall.sh`, `install.manifest`, and `opt/` together. Run the commands as the Entware administrator. Before updating or removing the manager, back up its files and state and pause its CGI route and scheduled checks and statistics jobs.
+
+| Operation | Command | Prerequisite or result |
+| --- | --- | --- |
+| Install on an existing XKeen setup | `sh install.sh install /path/to/routing-original.json` | Provide the device's complete routing template. The live routing file may already have categories filtered out. |
+| Update from v1.4.0 or reinstall after removal | `sh install.sh update` | Uses the existing template and category catalog and keeps user state. |
+| Remove the manager | `sh uninstall.sh` | Run from the package for the installed version. Program files are archived under `/opt/var/backups/` and the script prints the location. |
+
+Install and update validate the live configuration and the routing template with Xray before writing. If a file cannot be installed or removed, the script attempts to restore affected files and reports the backup location if rollback is incomplete.
+
+Removal keeps the live Xray configuration and DAT files in place. It keeps `99_xkm-category-tail.json` so active rules can still reach `xkm-category-block` on the next Xray start. User profiles, lists, and statistics stay in their original locations. The scripts do not restart XKeen. Disable only the manager's web route and scheduled jobs when removing it.
+
+## Verification
+
+Routing, migration, installation, update, rollback, removal, and reinstallation were tested locally with anonymized [KN-1011 and NC-1012 fixtures](tests/fixtures/routing-v140/README.md), using Xray 25.8.3 for configuration checks. Physical-device testing is a separate release step. The [installation guide](INSTALL.md) includes commands for the local tests.
