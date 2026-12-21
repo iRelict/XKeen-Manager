@@ -74,7 +74,7 @@ check_refs() {
         else any(.[0] | .. | (strings, (objects | keys_unsorted[]));
             ascii_downcase |
             . == $name or . == ($path | ascii_downcase) or
-            (sub("^!+"; "") | split(":") |
+            (until(startswith("!") | not; ltrimstr("!")) | split(":") |
                 length >= 3 and
                 (.[0] as $prefix | ["ext", "ext-domain", "ext-site", "ext-ip"] | index($prefix) != null) and
                 (.[1] | split("/") | last) == $name))
@@ -143,7 +143,8 @@ if [ -e "$meta" ] || [ -L "$meta" ]; then
     [ ! -L "$meta" ] && [ -f "$meta" ] || fail 5 "Invalid source metadata"
     expected=$(jq -er --arg file "$file" '
         select(type == "object" and .file == $file) |
-        .sha256 | select(type == "string" and test("^[0-9a-f]{64}$"))
+        .sha256 | select(type == "string" and length == 64 and
+            all(explode[]; (48 <= . and . <= 57) or (97 <= . and . <= 102)))
     ' "$meta") || fail 5 "Invalid source metadata"
     actual=$(sha256sum < "$dest") || fail 5 "Cannot read source checksum"
     [ "$expected" = "${actual%% *}" ] || fail 4 "Source was modified outside manager"
