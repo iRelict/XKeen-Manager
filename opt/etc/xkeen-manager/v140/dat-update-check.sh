@@ -72,17 +72,24 @@ trap 'exit 1' HUP INT TERM
 : > "$work/required.txt"
 : > "$work/active.txt"
 
-for config in "$CAT" "$PROFILES" "$ORIGINAL" "$CONF/"*.json; do
-    [ -r "$config" ] ||
-        fail 5 "Cannot read configuration"
+. "$DIR/backend/xray-config-snapshot.sh"
+[ -d "$CONF" ] && [ -r "$CONF" ] && [ -x "$CONF" ] ||
+    fail 5 "Cannot read configuration"
+for config in "$CAT" "$PROFILES" "$ORIGINAL" "$CONF/"* "$CONF/".*; do
+    case "$config" in
+        "$CONF/"*) is_xray_config "$config" || continue ;;
+    esac
 
-    awk -f "$DIR/jsonc-strip.awk" "$config" \
+    xray_config_json "$config" "$DIR/jsonc-strip.awk" "$DAT" \
         > "$work/clean.json" ||
         fail 5 "Cannot normalize configuration"
 
-    jq -c --arg file "$file" '
+    jq -cs --arg file "$file" '
+        if length != 1 or (.[0] | type != "array" and type != "object")
+        then error("Expected one configuration object or array")
+        else .[0] end |
         [
-            .. | strings |
+            .. | (strings, (objects | keys_unsorted[])) |
             select(ascii_downcase | contains($file))
         ] | unique
     ' "$work/clean.json" > "$work/refs.json" ||

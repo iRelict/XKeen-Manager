@@ -114,9 +114,12 @@ if [ -e "$CRON" ] || [ -L "$CRON" ]; then
 fi
 
 [ -r "$CONF/05_routing.json" ] || fail 5 "Cannot read live routing"
-for config in "$CONF/"*.json "$CONF/"*.jsonc; do
-    [ -e "$config" ] || [ -L "$config" ] || continue
-    check_config "$config" "Source is referenced in active Xray configuration"
+. "$ASSIGNMENT_DIR/xray-config-snapshot.sh"
+for config in "$CONF/"* "$CONF/".*; do
+    is_xray_config "$config" || continue
+    content=$(xray_config_json "$config" "$DIR/jsonc-strip.awk" "$DAT") ||
+        fail 5 "Cannot read configuration"
+    check_refs "Source is referenced in active Xray configuration" "$content"
 done
 check_config "$PROFILES" "Source is referenced in routing-profiles.json"
 for profile in /opt/etc/xray/04_outbounds_*.bak; do
