@@ -27,13 +27,16 @@ def custom_rules:
     if ($rules | length) == 0 then
         .
     else
-        if .[0].outboundTag != "vless-reality" or
-           (.[0].inboundTag | sort) !=
-           ["force-proxy-redirect", "force-proxy-tproxy"]
-        then
+        [to_entries[] |
+         select(.value.outboundTag == "vless-reality") |
+         select(.value.inboundTag | arrays |
+             sort == ["force-proxy-redirect", "force-proxy-tproxy"]) |
+         (.key + 1)] as $insertion_points |
+        if ($insertion_points | length) != 1 then
             error("Unexpected routing structure")
         else
-            .[0:1] +
+            $insertion_points[0] as $insert_at |
+            .[:$insert_at] +
             [{
                 type: "field",
                 ruleTag: "xkm-private-guard",
@@ -42,7 +45,7 @@ def custom_rules:
                 outboundTag: "direct"
             }] +
             $rules +
-            .[1:]
+            .[$insert_at:]
         end
     end
 )

@@ -24,10 +24,12 @@ def custom_rule:
     (.ruleTag // "") | startswith("xkm-");
 
 .routing.rules |= (
+    (map(.ruleTag == "xkm-private-guard") | index(true)) as $guard_index |
     if ([.[] | select(fallback)] | length) != 1 or
        ([.[] | select(asn_rule)] | length) > 1 or
        ([.[] | select(private_rule)] | length) != 1 or
-       ([.[] | select(ru_rule)] | length) != 1
+       ([.[] | select(ru_rule)] | length) != 1 or
+       ($guard_index != null and any(.[:$guard_index][]; fallback))
     then
         error("Unexpected routing structure")
     elif $options.asnEnabled and
