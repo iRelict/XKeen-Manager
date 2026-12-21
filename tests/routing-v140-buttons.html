@@ -36,6 +36,7 @@
     let sourceRoutingUnavailable = false;
     let datRemoved = false;
     let referenceFixtures = false;
+    let systemExceptions;
     const datRemoveRequests = [];
     let adCategories = [adSource];
     let failedRead = false;
@@ -136,6 +137,7 @@
             available: [media, cdn77, directCategory, blockedCategory, adSource,
                 ...(referenceFixtures ? [...referenceCatalog.map(item => item.ref), documentedCN] : [])],
             catalog: referenceFixtures ? referenceCatalog : [],
+            systemExceptions,
             adCategories,
             assignmentsSaved: !!live.assignments,
             rules,
@@ -693,6 +695,32 @@
             link.href === 'https://github.com/v2fly/geoip' && link.rel.includes('noopener')),
             'Repository browser links to the official project');
         result.append('\nPASS official repositories, bilingual category picker, counts and pagination');
+
+        systemExceptions = {
+            private: [{position: 3, inbounds: ['redirect', 'tproxy']}, {position: 5, inbounds: []}],
+            ru: [{position: 6, inbounds: ['redirect', 'tproxy']}]
+        };
+        change(mode, 'selective');
+        cancel.click();
+        await settled();
+        const exceptions = document.querySelector('.routing-system-exceptions');
+        assert(!exceptions.hidden && exceptions.textContent.includes('Весь зарубежный трафик') &&
+            exceptions.textContent.includes('Правило 3') && exceptions.textContent.includes('Правило 5') &&
+            exceptions.textContent.includes('все входы') && exceptions.textContent.includes('Правило 6') &&
+            exceptions.querySelectorAll('[data-state=system]').length === 2 &&
+            !exceptions.querySelector('input,select,button'),
+            'The read-only section shows positions, scopes and both system categories');
+        change(mode, 'selective');
+        assert(exceptions.textContent.includes('Весь зарубежный трафик'),
+            'Changing the draft mode does not change the displayed active mode');
+        systemExceptions = {private: [{position: 2, inbounds: ['redirect', 'tproxy']}], ru: []};
+        settings.click();
+        await settled();
+        assert(exceptions.textContent.includes('Выборочная') && exceptions.textContent.includes('Правило 2') &&
+            exceptions.textContent.includes('Штатное правило не найдено') &&
+            !exceptions.textContent.includes('Правило 6'),
+            'An applied mode refreshes positions and reports an absent standard rule');
+        result.append('\nPASS read-only system exceptions reflect live mode and rule positions');
     }
 
     run().then(() => {

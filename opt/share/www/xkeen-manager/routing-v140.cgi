@@ -185,12 +185,21 @@ else
 end
     ;
 
+    def system_exceptions($name):
+        [.routing.rules | to_entries[] | .key as $position | .value |
+         select(.outboundTag == "direct" and (.type // "field") == "field" and
+             .ip == [("ext:geoip_v2fly.dat:" + $name)] and
+             ((keys - ["type", "ruleTag", "inboundTag", "ip", "outboundTag"]) | length == 0) and
+             ((.ruleTag // "") == "" or ($name == "private" and .ruleTag == "xkm-private-guard"))) |
+         {position: ($position + 1), inbounds: (.inboundTag // [])}];
+
     .routing as $r |
     {
         options: read_options,
         domainStrategy: $r.domainStrategy,
         defaultOutbound: (if (read_options | .mode) == "selective" then "direct" else "vless-reality" end),
         ruleCount: ($r.rules | length),
+        systemExceptions: {private: system_exceptions("private"), ru: system_exceptions("ru")},
         available: ($original | vpn_refs), catalog: $catalog,
         adCategories: ($original | vpn_domain_refs | ad_candidates),
         enabled: vpn_refs,

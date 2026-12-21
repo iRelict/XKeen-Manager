@@ -748,6 +748,7 @@
     async function render() {
         const data = await readRouting();
         state = data;
+        renderSystemExceptions(data);
         // A pre-upgrade foreign configuration has no persisted VPN choice.
         // Recover the browser's selection as a draft until the user applies it.
         const choices = {...data.assignments};
@@ -923,6 +924,17 @@
         .xkm-routing-card h3 {
             margin-top:0;
         }
+        .routing-system-exceptions {
+            margin:0 0 14px;
+            padding-bottom:8px;
+            border-bottom:1px solid #53677d;
+        }
+        .routing-system-exceptions dd {
+            margin:4px 0 10px;
+            color:#c6ced8;
+            font-size:12px;
+            overflow-wrap:anywhere;
+        }
         .xkm-routing-footer {
             display:flex;
             justify-content:flex-end;
@@ -977,7 +989,47 @@
     const searchCount = document.createElement('div');
     searchCount.className = 'routing-category-description';
     searchCount.setAttribute('role', 'status');
-    sourceCard.append(sourceHeading, info, sourceLegend, categorySearch, searchCount, sourceGrid);
+    const systemExceptions = document.createElement('section');
+    systemExceptions.className = 'routing-system-exceptions';
+    systemExceptions.setAttribute('aria-labelledby', 'routing-system-exceptions-title');
+    const exceptionsTitle = document.createElement('h4');
+    exceptionsTitle.id = 'routing-system-exceptions-title';
+    exceptionsTitle.textContent = 'Системные исключения';
+    const exceptionsMode = document.createElement('p');
+    exceptionsMode.className = 'routing-category-description';
+    const exceptionsList = document.createElement('dl');
+    const exceptionsHint = document.createElement('p');
+    exceptionsHint.className = 'routing-category-description';
+    exceptionsHint.textContent = 'Xray использует первое подходящее правило. Приоритет private и force-proxy ' +
+        'зависит от порядка правил и входа. Для ru раньше может сработать пользовательское правило или назначение категории.';
+    systemExceptions.append(exceptionsTitle, exceptionsMode, exceptionsList, exceptionsHint);
+    systemExceptions.hidden = true;
+    sourceCard.append(sourceHeading, systemExceptions, info, sourceLegend, categorySearch, searchCount, sourceGrid);
+
+    function renderSystemExceptions(data) {
+        const mode = data.options.mode === 'foreign' ? 'Весь зарубежный трафик' : 'Выборочная';
+        exceptionsMode.textContent = 'Действующий режим · ' + mode;
+        exceptionsList.replaceChildren();
+        for (const [id, label] of [['private', 'Частные и локальные сети'], ['ru', 'Российские IP']]) {
+            const title = document.createElement('dt');
+            title.textContent = id + ' · ' + label;
+            const detail = document.createElement('dd');
+            const rules = data.systemExceptions?.[id];
+            if (rules?.length) {
+                title.append(' ', categoryStatus.badge('system'));
+                for (const {position, inbounds} of rules) {
+                    const line = document.createElement('div');
+                    const scope = inbounds.length ? inbounds.join(', ') : 'все входы';
+                    line.textContent = 'Правило ' + position + ' · Напрямую при совпадении · ' + scope;
+                    detail.appendChild(line);
+                }
+            } else {
+                detail.textContent = rules ? 'Штатное правило не найдено.' : 'Сведения недоступны.';
+            }
+            exceptionsList.append(title, detail);
+        }
+        systemExceptions.hidden = false;
+    }
 
     function filterCategories() {
         const query = datReference.searchKey(categorySearch.value);
