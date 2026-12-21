@@ -91,7 +91,9 @@
     const profileStatus = document.querySelector('[role=status]');
     const mode = document.querySelector('select:has(option[value=selective])');
     const direct = document.querySelector('textarea[aria-label="Домены напрямую"]');
-    const cdn = () => document.querySelector('input[value="' + cdn77 + '"]');
+    const action = ref => [...document.querySelectorAll('.routing-category-action')]
+        .find(select => select.dataset.source === ref);
+    const cdn = () => action(cdn77);
 
     function assert(condition, title) {
         if (!condition) throw new Error(title);
@@ -126,7 +128,7 @@
         assert(profileSelect.value === 'cdn77', 'Saved CDN77 profile is selected');
         buttons(false, false, 'Initial snapshot is a no-op');
 
-        change(cdn(), false);
+        change(cdn(), '');
         buttons(true, false, 'Removing CDN77 changes only the draft');
 
         let releasePost;
@@ -144,12 +146,12 @@
         releasePost();
         await settled();
         postReply = undefined;
-        assert(reads === readCount + 1 && !cdn().checked, 'Successful apply re-reads live state');
+        assert(reads === readCount + 1 && cdn().value !== 'vpn', 'Successful apply re-reads live state');
         const profileAvailableAfterApply = !applyProfile.disabled;
         assert(status.textContent === 'Маршрутизация сохранена', 'Success is shown at the footer');
         assert(profileStatus.textContent === status.textContent, 'Profile status mirrors the footer');
 
-        change(cdn(), true);
+        change(cdn(), 'vpn');
         buttons(true, true, 'Re-checking CDN77 enables both independent actions');
         assert(profileAvailableAfterApply, 'The saved profile differed from live immediately after apply');
         assert(!status.textContent.includes('сохранена'), 'Editing clears the previous success');
@@ -196,7 +198,7 @@
             posts[2].enabled.length === 0, 'Foreign profile submits no selective categories');
         buttons(false, false, 'Foreign apply becomes a no-op after refresh');
         change(mode, 'selective');
-        assert(cdn().checked, 'Returning to selective restores CDN77 in the draft');
+        assert(cdn().value === 'vpn', 'Returning to selective restores CDN77 in the draft');
         buttons(true, false, 'Changing mode dirties only the manual draft');
         postReply = payload => {
             live = payload;
@@ -269,7 +271,7 @@
         const routingPostsBeforeUpdate = posts.length;
         const initialCapture = structuredClone(profiles[0]);
         const unselectedCapture = JSON.stringify(profiles[1]);
-        change(cdn(), false);
+        change(cdn(), '');
         type('saved-only.example');
         assert(!updateProfile.disabled && createProfile.disabled,
             'Update accepts unapplied edits while create keeps its live-snapshot behaviour');
@@ -306,7 +308,7 @@
         assert(JSON.stringify(live) === liveBeforeUpdate && posts.length === routingPostsBeforeUpdate,
             'Updating a profile sends no routing POST and preserves live routing');
         assert(profileSelect.value === initialCapture.id && direct.value === 'saved-only.example' &&
-            !cdn().checked && updateProfile.disabled, 'Update refreshes the profile but preserves the draft');
+            cdn().value !== 'vpn' && updateProfile.disabled, 'Update refreshes the profile but preserves the draft');
         buttons(true, true, 'A saved but unapplied draft can still be applied either way');
         assert(status.textContent === 'Профиль обновлён' && profileStatus.textContent === status.textContent,
             'Both locations report the profile update');
@@ -343,8 +345,6 @@
             'Creating a separate profile still works without applying routing');
         result.append('\nPASS create profile stays available');
 
-        const action = ref => [...document.querySelectorAll('.routing-category-action')]
-            .find(select => select.dataset.source === ref);
         change(mode, 'foreign');
         change(action(directCategory), 'direct');
         change(action(blockedCategory), 'block');
@@ -362,14 +362,15 @@
             'Foreign category assignments survive a read-back');
 
         change(mode, 'selective');
-        assert(cdn().checked && !cdn().disabled && action(blockedCategory).hidden,
-            'Returning to selective restores VPN without activating foreign actions');
+        assert(cdn().value === 'vpn' && !cdn().disabled && !action(blockedCategory).disabled &&
+            action(blockedCategory).value === 'block',
+            'Returning to selective restores VPN and keeps block editable');
         settings.click();
         await settled();
         const selectiveAgain = posts.at(-1);
         assert(selectiveAgain.enabled.includes(cdn77) &&
             selectiveAgain.assignments.block.includes(blockedCategory),
-            'Selective apply keeps the dormant foreign choices');
+            'Selective apply keeps VPN, direct and block choices');
         change(mode, 'foreign');
         assert(action(directCategory).value === 'direct' && action(blockedCategory).value === 'block',
             'Repeating the mode switch restores the saved foreign choices');
@@ -402,6 +403,37 @@
         assert(live.assignments.vpn.includes(cdn77) && settings.disabled,
             'Applying the legacy preference stores it as part of the routing snapshot');
         result.append('\nPASS legacy foreign browser preferences become a draft before migration');
+
+        // A selective snapshot made by the previous version can contain
+        // saved direct/block choices that are absent from its live rules.
+        live = {
+            ...initial, enabled: foreign.assignments.vpn, assignments: foreign.assignments,
+            categoryAssignmentsPending: true
+        };
+        change(mode, 'selective');
+        cancel.click();
+        await settled();
+        assert(!settings.disabled && cancel.disabled && cdn().value === 'vpn' &&
+            action(directCategory).value === 'direct' && action(blockedCategory).value === 'block',
+            'Saved selective assignments await explicit application with the VPN selection intact');
+        assert(posts.at(-1).options.mode === 'foreign', 'Reading a migrated configuration sends no POST');
+        settings.click();
+        await settled();
+        assert(settings.disabled && posts.at(-1).options.mode === 'selective' &&
+            posts.at(-1).enabled.includes(cdn77) && posts.at(-1).assignments.block.includes(blockedCategory),
+            'Explicit apply activates pre-upgrade choices in selective');
+        result.append('\nPASS selective upgrade waits for explicit apply');
+
+        change(action(directCategory), 'block');
+        change(action(blockedCategory), 'direct');
+        assert(!settings.disabled && cdn().value === 'vpn', 'Editing selective direct/block leaves VPN choice intact');
+        settings.click();
+        await settled();
+        assert(settings.disabled && posts.at(-1).enabled.includes(cdn77) &&
+            posts.at(-1).assignments.direct.includes(blockedCategory) &&
+            posts.at(-1).assignments.block.includes(directCategory),
+            'Selective editor submits its changed assignments and preserves other VPN selections');
+        result.append('\nPASS selective editor applies direct and block with VPN');
     }
 
     run().then(() => {

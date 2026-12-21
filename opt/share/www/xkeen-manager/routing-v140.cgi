@@ -109,6 +109,9 @@ if [ "$REQUEST_METHOD" = POST ]; then
             *"Invalid category assignments"*|*"Ambiguous category type"*)
                 reply "400 Bad Request" "Проверьте назначения и доступность категорий"
                 ;;
+            *"Unexpected category routing priorities"*)
+                reply "409 Conflict" "Порядок системных правил не позволяет безопасно применить назначения"
+                ;;
             *"category blackhole outbound"*)
                 reply "409 Conflict" "Проверьте отдельный выход blackhole для категорий"
                 ;;
@@ -144,8 +147,9 @@ effective=$(jq -ce --argjson catalog "$catalog" \
     "$DIR/routing-original.json") ||
     reply "500 Internal Server Error" "Ошибка построения каталога"
 
-data=$(printf '%s\n' "$snapshot" | jq -ce --argjson presets "$presets" \
+data=$(printf '%s\n' "$snapshot" | jq -ce -L "$CATDIR" --argjson presets "$presets" \
     --argjson original "$effective" --argjson catalog "$catalog" --argjson categoryState "$category_state" '
+    include "routing-assignments";
     def values($tag; $key):
         [.routing.rules[] |
          select(.ruleTag == $tag) |
@@ -197,6 +201,10 @@ end
         enabled: sources,
         assignments: $categoryState.assignments,
         assignmentsSaved: $categoryState.saved,
+        categoryAssignmentsPending: (
+            ((active_assignments | del(.vpn)) | map_values(sort)) !=
+            (($categoryState.assignments | del(.vpn)) | map_values(sort))
+        ),
         custom: {
             vpnDomains: (
                 values("xkm-vpn-domains"; "domain") |
@@ -229,6 +237,7 @@ end
             [
                 $presets[] |
                 select(
+                    ($current.categoryAssignmentsPending | not) and
                     ((.assignments // {
                         vpn: (if .options.mode == "foreign" then $current.assignments.vpn else .enabled end),
                         direct: [], block: []

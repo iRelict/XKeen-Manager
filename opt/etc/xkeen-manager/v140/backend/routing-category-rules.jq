@@ -5,6 +5,23 @@ def system_ip($name):
     (.ruleTag // "") == "" and
     .ip == [("ext:geoip_v2fly.dat:" + $name)];
 
+def ordinary_fallback:
+    ((del(.type) | keys) == ["inboundTag", "outboundTag"]) and
+    ((.inboundTag | sort) == ordinary);
+
+def selective_vpn:
+    .outboundTag == "vless-reality" and
+    ((.inboundTag // []) | length == 0 or any(.[]; . == "redirect" or . == "tproxy")) and
+    (
+        .ruleTag == "custom-asn-vpn" or
+        (
+            (.ruleTag // "") == "" and
+            ((keys - ["type", "ruleTag", "inboundTag", "outboundTag", "ip", "domain"]) | length == 0) and
+            (((.domain // []) | length > 0) != ((.ip // []) | length > 0)) and
+            all(((.domain // []) + (.ip // []))[]; type == "string" and startswith("ext:"))
+        )
+    );
+
 def scoped_rule($kind; $action; $out; $refs):
     if ($refs | length) == 0 then []
     else [{
@@ -29,12 +46,18 @@ then error("Ambiguous category type")
 else
     .routing.rules |= (
         [to_entries[] | select(.value | system_ip("ru")) | .key] as $anchors |
-        if ($anchors | length) != 1 then error("Unexpected foreign routing structure")
+        if ($anchors | length) != 1 then error("Unexpected category routing structure")
         else
-            $anchors[0] as $index |
+            # In selective, a VPN rule may already precede ru. Insert before
+            # the first competing rule, without moving any existing rule.
+            (if $options.mode == "selective" then
+                ($anchors + [to_entries[] |
+                  select(.value | selective_vpn or ordinary_fallback) | .key] | min)
+             else $anchors[0]
+             end) as $index |
             if (any(.[:$index][]; system_ip("private")) | not) or
                any(.[$index:][]; (.ruleTag // "") | startswith("xkm-"))
-            then error("Unexpected foreign routing priorities")
+            then error("Unexpected category routing priorities")
             else
                 .[:$index] +
                 category_rules("block"; "xkm-category-block"; $assignments.block) +

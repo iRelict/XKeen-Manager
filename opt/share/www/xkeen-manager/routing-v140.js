@@ -66,13 +66,7 @@
             align-items:center;
             gap:10px;
             padding:9px 0;
-            cursor:pointer;
-        }
-        .routing-option input {
-            width:17px;
-            height:17px;
-            accent-color:#168de2;
-            margin:0;
+            justify-content:space-between;
         }
         @media(max-width:600px) {
             .routing-grid {
@@ -124,13 +118,6 @@
 
     const extraStyle = document.createElement('style');
     extraStyle.textContent = `
-        #routingDialog .routing-option {
-            justify-content:flex-start;
-        }
-        #routingDialog .routing-option input {
-            flex:0 0 17px;
-            min-width:17px;
-        }
         .routing-tabs {
             display:flex;
             gap:8px;
@@ -226,7 +213,7 @@
     function updateModeHint() {
         modeHint.textContent = modeSelect.value === "foreign"
             ? "Весь зарубежный трафик — через VPN. Категории «Напрямую» и «Блокировать» действуют. Выбор VPN-категорий сохранён для выборочного режима."
-            : "Через VPN — трафик по включённым источникам, ASN и пользовательским правилам VPN. Остальной — напрямую.";
+            : "Блокировка и прямые категории имеют приоритет над VPN-категориями и ASN. Остальной трафик — напрямую.";
     }
 
     updateModeHint();
@@ -357,7 +344,7 @@
         const exists = !!profile;
 
         profileLoad.disabled = busy || !state || !profile ||
-            sameRouting(profile, state) || !profileAvailable(profile);
+            !routingNeedsApply(profile) || !profileAvailable(profile);
         profileUpdate.disabled = busy || !state || !profile || sameRouting(readDraft(), profile);
         profileRename.disabled = busy || !exists;
         profileDelete.disabled = busy || !exists;
@@ -547,7 +534,6 @@
         const choices = assignmentsOf(p, readCategoryChoices().vpn);
         sourceGrid.querySelectorAll('.routing-category-action').forEach(select => {
             select.value = categoryAction(choices, select.dataset.source);
-            select.parentElement.querySelector('input').checked = select.value === 'vpn';
         });
 
         for (const key of Object.keys(fields)) {
@@ -642,29 +628,28 @@
     function updateButtons() {
         const changed = draftChanged();
 
-        save.disabled = busy || !changed;
+        const pending = state?.categoryAssignmentsPending;
+        save.disabled = busy || !(changed || pending);
         close.disabled = busy || (!!state && !changed);
         close.textContent = state ? 'Отменить' : 'Перечитать';
         updateProfileButtons();
 
-        if (changed && (!message.textContent || message.textContent === successMessage)) {
+        if ((changed || pending) && (!message.textContent || message.textContent === successMessage)) {
             message.style.color = '#e5be63';
             message.textContent = pendingChanges;
-        } else if (!changed && message.textContent === pendingChanges) {
+        } else if (!changed && !pending && message.textContent === pendingChanges) {
             message.textContent = '';
         }
 
         const foreign = modeSelect.value === "foreign";
         const choices = readCategoryChoices();
-        info.textContent = foreign
-            ? 'Напрямую: ' + choices.direct.length + ' · Блокировать: ' + choices.block.length
-            : 'Выбрано VPN-категорий: ' + choices.vpn.length + ' из ' +
-                (state ? state.available.length : 0);
+        info.textContent = (foreign ? 'VPN для выборочного режима: ' : 'VPN: ') + choices.vpn.length +
+            ' · Напрямую: ' + choices.direct.length + ' · Блокировать: ' + choices.block.length;
 
         dialog.querySelectorAll('input,textarea,select').forEach(input => {
-            if (sourceGrid.contains(input)) {
-                input.hidden = input.matches('input') ? foreign : !foreign;
-                input.disabled = busy || !state || input.hidden;
+            if (input.matches('.routing-category-action')) {
+                input.options[1].textContent = foreign ? 'VPN (выборочный режим)' : 'Через VPN';
+                input.disabled = busy || !state;
                 return;
             }
             input.disabled = busy || (input === asnCheckbox &&
@@ -676,19 +661,9 @@
         const row = document.createElement('div');
         row.className = 'routing-option';
         row.title = source;
-        row.style.justifyContent = 'space-between';
-
-        const label = document.createElement('label');
-        label.style.display = 'flex';
-        label.style.gap = '8px';
-        const input = document.createElement('input');
-        input.type = 'checkbox';
-        input.value = source;
-        input.checked = action === 'vpn';
 
         const title = document.createElement('span');
         title.textContent = names[source] || (source === "ext:zkeenip.dat:cdn77" ? "CDN77" : source);
-        label.append(input, title);
 
         const select = document.createElement('select');
         select.className = 'routing-category-action';
@@ -696,7 +671,7 @@
         select.setAttribute('aria-label', 'Назначение категории ' + title.textContent);
         select.style.cssText = 'background:#101821;color:#e5edf5;border:1px solid #354354;';
         for (const [value, text] of [
-            ['', 'Отключена'], ['vpn', 'VPN (выборочный режим)'],
+            ['', 'Отключена'], ['vpn', 'Через VPN'],
             ['direct', 'Напрямую'], ['block', 'Блокировать']
         ]) {
             const item = document.createElement('option');
@@ -705,16 +680,9 @@
             select.appendChild(item);
         }
         select.value = action;
-        input.onchange = () => {
-            select.value = input.checked ? 'vpn' : '';
-            updateButtons();
-        };
-        select.onchange = () => {
-            input.checked = select.value === 'vpn';
-            updateButtons();
-        };
+        select.onchange = updateButtons;
 
-        row.append(label, select);
+        row.append(title, select);
         parent.appendChild(row);
     }
 
@@ -805,7 +773,7 @@
             custom: Object.fromEntries(Object.keys(fields).map(key => [key, custom[key] || []])),
             options
         };
-        if (busy || !state || sameRouting(payload, state)) return;
+        if (busy || !routingNeedsApply(payload)) return;
 
         busy = true;
         updateButtons();
@@ -832,7 +800,7 @@
             accepted = true;
             await render();
 
-            if (sameRouting(payload, state)) {
+            if (!routingNeedsApply(payload)) {
                 successMessage = result.message;
                 message.style.color = '#49d68a';
                 message.textContent = successMessage;
@@ -1027,6 +995,10 @@
 
     function draftChanged() {
         return !!state && !sameRouting(readDraft(), state);
+    }
+
+    function routingNeedsApply(snapshot) {
+        return !!state && (state.categoryAssignmentsPending || !sameRouting(snapshot, state));
     }
 
     function sameList(a, b) {

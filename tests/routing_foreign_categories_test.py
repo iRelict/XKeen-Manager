@@ -1,4 +1,4 @@
-"""Offline foreign assignment regressions. Requires POSIX sh, jq, awk, flock and coreutils.
+"""Offline foreign and selective assignment regressions. Requires POSIX sh, jq, awk, flock and coreutils.
 
 Run python tests/routing_foreign_categories_test.py, optionally with --xray /path/to/xray
 to validate the generated Xray configuration against synthetic DAT files.
@@ -6,7 +6,8 @@ No service is started and no network request is made.
 """
 import argparse
 from copy import deepcopy
-from ipaddress import ip_network
+from ipaddress import ip_address, ip_network
+from hashlib import sha256
 import json
 import os
 from pathlib import Path
@@ -69,9 +70,16 @@ def write_assets(work, base, catalog):
         if name.startswith("geosite_"):
             entry = b"\x08\x03" + pb_bytes(2, (code + ".example").encode())
         else:
-            network = ip_network("10.0.0.0/8" if code == "private" else "203.0.113.0/24")
-            entry = pb_bytes(1, network.network_address.packed) + bytes([16, network.prefixlen])
-        data = pb_bytes(1, code.upper().encode()) + pb_bytes(2, entry)
+            networks = {
+                "private": ["10.0.0.0/8"],
+                "ru": ["203.0.113.0/24"],
+            }.get(code, ["198.51.100.128/25", "10.42.0.0/24"])
+            cidrs = [ip_network(value) for value in networks]
+            entry = b"".join(pb_bytes(2, pb_bytes(1, network.network_address.packed) +
+                                      bytes([16, network.prefixlen])) for network in cidrs)
+        if name.startswith("geosite_"):
+            entry = pb_bytes(2, entry)
+        data = pb_bytes(1, code.upper().encode()) + entry
         assets.setdefault(name, bytearray()).extend(pb_bytes(1, data))
     for name, data in assets.items():
         (work / ASSETS / name).write_bytes(data)
@@ -80,7 +88,8 @@ def write_assets(work, base, catalog):
 class Fixture:
     def __init__(self, work, model, tools):
         self.work = work
-        self.shell, jq, xray, commands = tools
+        self.shell, self.jq, xray, commands = tools
+        jq = self.jq
         self.env = os.environ.copy()
         path = [str(self.shell.parent), self.env.get("PATH", "")]
         if commands is not None:
@@ -213,7 +222,9 @@ def verify_priorities(fixture, xray):
 
     selective = {**fixture.options, "mode": "selective"}
     fixture.apply(assigned, options=selective, custom=manual)
-    assert not any(generated(rule) for rule in read(work / LIVE)["routing"]["rules"])
+    selective_rules = read(work / LIVE)["routing"]["rules"]
+    assert [rule for rule in selective_rules if generated(rule)] == [block, direct]
+    assert not fixture.routing()["categoryAssignmentsPending"]
     assert fixture.routing()["enabled"] == assigned["vpn"] and fixture.routing()["assignments"] == assigned
     fixture.apply(assigned, custom=manual)
     assert read(work / LIVE)["routing"]["rules"] == rules
@@ -277,9 +288,8 @@ def verify_catalog_references(fixture):
     existing = fixture.request(cgi)["profiles"][0]
     fixture.request(cgi, {"action": "delete", "id": existing["id"]})
     registered = fixture.catalog[0]["ref"]
-    selective = {**fixture.options, "mode": "selective"}
-    assigned = {"vpn": [], "direct": [], "block": [registered]}
-    fixture.apply(assigned, options=selective)
+    assigned = {"vpn": [registered], "direct": [], "block": []}
+    fixture.apply(assigned)
 
     def removal_check():
         return subprocess.run(
@@ -291,7 +301,7 @@ def verify_catalog_references(fixture):
     assert result.returncode == 4 and b"Category is assigned in routing" in result.stderr, result.stderr
     fixture.request(cgi, {"action": "save", "name": "Dormant category"})
     saved = fixture.request(cgi)["profiles"][0]
-    fixture.apply({key: [] for key in assigned}, options=selective)
+    fixture.apply({key: [] for key in assigned})
     result = removal_check()
     assert result.returncode == 4 and b"Category is used in saved profiles" in result.stderr, result.stderr
     fixture.request(cgi, {"action": "delete", "id": saved["id"]})
@@ -301,28 +311,140 @@ def verify_catalog_references(fixture):
 
 
 
+def destination_rule(rules, inbound, address, matching_categories):
+    for rule in rules:
+        tags = rule.get("inboundTag", [])
+        if tags and inbound not in tags:
+            continue
+        if rule.get("domain"):
+            continue
+        if "ip" in rule and not any(
+            ip in matching_categories if ip.startswith("ext:") else ip_address(address) in ip_network(ip)
+            for ip in rule["ip"]
+        ):
+            continue
+        return rule
+    raise AssertionError((inbound, address))
+
+
+def verify_selective_priorities(fixture):
+    work = fixture.work
+    selective = {**fixture.options, "mode": "selective"}
+    ip_refs = sorted({
+        ref for rule in fixture.base["routing"]["rules"]
+        if rule["outboundTag"] == "vless-reality"
+        for ref in rule.get("ip", []) if ref.startswith("ext:")
+    } | {entry["ref"] for entry in fixture.catalog if entry["kind"] == "ip"})
+    assert len(ip_refs) >= 2
+    vpn_ref, other_ref = ip_refs[:2]
+    domain = next(ref for ref in fixture.enabled if "geosite_" in ref)
+    known_matches = set(ip_refs)
+    selected = {"vpn": sorted([domain, vpn_ref]), "direct": [], "block": []}
+    fixture.apply(selected, options=selective)
+    before = read(work / LIVE)["routing"]["rules"]
+    assert destination_rule(before, "redirect", "198.51.100.200", known_matches)["outboundTag"] == "vless-reality"
+
+    direct = {**selected, "direct": [other_ref]}
+    fixture.apply(direct, options=selective)
+    direct_rules = read(work / LIVE)["routing"]["rules"]
+    assert destination_rule(direct_rules, "redirect", "198.51.100.200", known_matches).get(
+        "ruleTag") == "xkm-category-direct-ip"
+    assert [rule for rule in direct_rules if not rule.get("ruleTag", "").startswith(CATEGORY_PREFIX)] == before
+    assert sorted(fixture.routing()["enabled"]) == selected["vpn"]
+
+    blocked = {"vpn": [domain], "direct": [vpn_ref], "block": [other_ref]}
+    fixture.apply(blocked, options=selective)
+    blocked_rules = read(work / LIVE)["routing"]["rules"]
+    for inbound in ORDINARY:
+        assert destination_rule(blocked_rules, inbound, "198.51.100.200", known_matches)[
+            "outboundTag"] == "xkm-category-block"
+        assert destination_rule(blocked_rules, inbound, "10.42.0.1", known_matches | {PRIVATE})[
+            "outboundTag"] == "direct"
+    for inbound in FORCE:
+        for destination, categories in (("198.51.100.200", known_matches),
+                                        ("10.42.0.1", known_matches | {PRIVATE})):
+            assert destination_rule(blocked_rules, inbound, destination, categories) == \
+                destination_rule(before, inbound, destination, categories)
+    if selective["asnEnabled"]:
+        tags = [rule.get("ruleTag") for rule in blocked_rules]
+        assert tags.index("xkm-category-block-ip") < tags.index("xkm-category-direct-ip") < \
+            tags.index("custom-asn-vpn")
+    print("PASS selective direct beats matching VPN, block beats direct, and force-proxy/private are preserved")
+
+    # Model the previous release: preferences were saved in the sidecar,
+    # but a selective 05_routing.json carried only the VPN assignments.
+    fixture.apply(selected, options=selective)
+    snapshot = read(work / LIVE)
+    normalized = (json.dumps(snapshot, sort_keys=True, ensure_ascii=False, separators=(",", ":")) + "\n").encode()
+    write(work / STATE, {sha256(normalized).hexdigest(): direct})
+    pending = fixture.routing()
+    assert pending["categoryAssignmentsPending"] and pending["assignments"] == direct
+    assert read(work / LIVE) == snapshot
+    fixture.apply(direct, options=selective)
+    current = fixture.routing()
+    assert sorted(current["enabled"]) == selected["vpn"] and not current["categoryAssignmentsPending"]
+    assert destination_rule(read(work / LIVE)["routing"]["rules"], "redirect",
+                            "198.51.100.200", known_matches).get("ruleTag") == "xkm-category-direct-ip"
+    print("PASS pre-upgrade selective preferences stay inactive until explicit apply")
+
+    # An existing selective VPN rule before ru is a valid anchor only if
+    # private and the user rules are already ahead of it.
+    def insert_with_vpn_at(index):
+        reordered = deepcopy(before)
+        vpn = next(rule for rule in reordered if vpn_ref in rule.get("ip", []))
+        reordered.remove(vpn)
+        reordered.insert(index, vpn)
+        result = subprocess.run(
+            [str(fixture.jq), "-ce", "--argjson", "known", json.dumps({"domain": [domain], "ip": ip_refs}),
+             "--argjson", "assignments", json.dumps(direct), "--argjson", "options", json.dumps(selective),
+             "-f", str(ROOT / BACKEND / "routing-category-rules.jq")],
+            input=json.dumps({"routing": {"rules": reordered}}), capture_output=True, text=True, timeout=10,
+        )
+        return result, reordered
+
+    private_index = next(i for i, rule in enumerate(before) if rule.get("ip") == [PRIVATE])
+    safe, reordered = insert_with_vpn_at(private_index + 1)
+    assert safe.returncode == 0, safe.stderr
+    rules = json.loads(safe.stdout)["routing"]["rules"]
+    assert [rule for rule in rules if not rule.get("ruleTag", "").startswith(CATEGORY_PREFIX)] == reordered
+    assert destination_rule(rules, "redirect", "198.51.100.200", known_matches).get(
+        "ruleTag") == "xkm-category-direct-ip"
+    unsafe, _ = insert_with_vpn_at(private_index)
+    assert unsafe.returncode != 0 and "Unexpected category routing priorities" in unsafe.stderr
+    print("PASS early VPN is handled only when insertion can preserve private priority")
+
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--shell", default="sh")
     parser.add_argument("--jq", default="jq")
     parser.add_argument("--xray")
     parser.add_argument("--tools", type=Path)
-    parser.add_argument("--catalog-only", action="store_true")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--catalog-only", action="store_true")
+    modes.add_argument("--selective-only", action="store_true")
     args = parser.parse_args()
     sh, jq = [shutil.which(name) for name in (args.shell, args.jq)]
     xray = Path(args.xray).resolve() if args.xray else None
     if not sh or not jq or (xray and not xray.is_file()):
         parser.error("Provide working sh and jq executables, and optionally Xray.")
     for model in ("KN-1011", "NC-1012"):
-        with tempfile.TemporaryDirectory(prefix="xkeen-foreign-categories-") as directory:
-            stand = Fixture(Path(directory), model, (Path(sh), Path(jq), xray, args.tools))
-            print(model, flush=True)
-            if not args.catalog_only:
-                selected, manual = verify_priorities(stand, xray)
-                verify_api(stand, selected, manual)
-        with tempfile.TemporaryDirectory(prefix="xkeen-foreign-catalog-") as directory:
-            stand = Fixture(Path(directory), model, (Path(sh), Path(jq), xray, args.tools))
-            verify_catalog_references(stand)
+        print(model, flush=True)
+        for check in (
+            (() if args.catalog_only else ("selective",)) +
+            (() if args.catalog_only or args.selective_only else ("foreign",)) +
+            (() if args.selective_only else ("catalog",))
+        ):
+            with tempfile.TemporaryDirectory(prefix="xkeen-category-" + check + "-") as directory:
+                stand = Fixture(Path(directory), model, (Path(sh), Path(jq), xray, args.tools))
+                if check == "foreign":
+                    selected, manual = verify_priorities(stand, xray)
+                    verify_api(stand, selected, manual)
+                elif check == "selective":
+                    verify_selective_priorities(stand)
+                else:
+                    verify_catalog_references(stand)
 
 
 if __name__ == "__main__":

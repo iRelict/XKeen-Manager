@@ -30,6 +30,9 @@ BASE="$tmp/base.json"
 jq -Sc . "$tmp/live.json" > "$tmp/live.norm"
 PREVIOUS_STATE=$(read_assignments "$(cat "$tmp/live.norm")")
 CURRENT=$(printf '%s\n' "$PREVIOUS_STATE" | jq -Sce .assignments)
+# Versions that only activated assignments in foreign could store selective
+# preferences that had no corresponding live rules yet.
+CURRENT_ACTIVE=$(jq -Sce -L "$DIR" 'include "routing-assignments"; active_assignments' "$tmp/live.json")
 
 KNOWN=$(jq -ce '
     [.routing.rules[] | select(.outboundTag == "vless-reality")] |
@@ -103,15 +106,11 @@ generate() {
         -f "$DIR/routing-options.jq" "$tmp/build3.json" \
         > "$tmp/build4.json" || return 1
 
-    if [ "$(printf '%s\n' "$3" | jq -r .mode)" = foreign ]; then
-        jq --argjson known "$KNOWN" --argjson assignments "$1" \
-            -f "$DIR/routing-foreign-categories.jq" "$tmp/build4.json"
-    else
-        cat "$tmp/build4.json"
-    fi
+    jq --argjson known "$KNOWN" --argjson assignments "$1" --argjson options "$3" \
+        -f "$DIR/routing-category-rules.jq" "$tmp/build4.json"
 }
 
-generate "$CURRENT" "$CURRENT_CUSTOM" "$CURRENT_OPTIONS" > "$tmp/expected.json"
+generate "$CURRENT_ACTIVE" "$CURRENT_CUSTOM" "$CURRENT_OPTIONS" > "$tmp/expected.json"
 
 jq -Sc . "$tmp/expected.json" > "$tmp/expected.norm"
 
