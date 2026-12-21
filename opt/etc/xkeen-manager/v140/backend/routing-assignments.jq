@@ -10,7 +10,13 @@ def vpn_domain_refs:
      .domain[]? | select(startswith("ext:"))];
 
 def ad_candidates:
-    map(select(test("^ext:[^:]+:category-ads(-all)?$"; "i"))) | unique;
+    map(select(
+        split(":") |
+        length == 3 and
+        (.[0] | ascii_downcase) == "ext" and
+        .[1] != "" and
+        (.[2] | ascii_downcase | . == "category-ads" or . == "category-ads-all")
+    )) | unique;
 
 def category_refs($action):
     [.routing.rules[] |
