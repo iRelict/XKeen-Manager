@@ -6,6 +6,7 @@ umask 077
 BASE=/opt/etc/xray
 ACTIVE="$BASE/configs/04_outbounds.json"
 LOCK=/opt/var/run/xkeen-manager.flock
+LOG=/opt/var/log/xkeen-manager-control.log
 
 reply() {
     printf 'Status: %s\r\n' "$1"
@@ -57,12 +58,17 @@ flock -n 9 || timeout 2 flock 9 ||
 
 dir=""
 candidate=""
+rollback=""
+keep_rollback=no
 
 cleanup() {
     if [ -n "$dir" ]; then
         rm -rf "$dir"
     fi
     [ -z "$candidate" ] || rm -f "$candidate"
+    if [ "$keep_rollback" = no ] && [ -n "$rollback" ]; then
+        rm -f "$rollback"
+    fi
 }
 
 trap cleanup EXIT
@@ -71,7 +77,7 @@ if [ "$action" = disconnect ]; then
     cmp -s "$file" "$ACTIVE" ||
         reply "409 Conflict" "Профиль больше не активен"
     /opt/etc/xkeen-manager/traffic.sh --locked >/opt/var/log/xkeen-manager-traffic.log 2>&1 || : # XKM_TRAFFIC_HOOK
-    if XKEEN_FOREGROUND=1 /opt/sbin/xkeen -stop 9>&- >/opt/var/log/xkeen-manager-control.log 2>&1 && ! pidof xray >/dev/null 2>&1; then
+    if XKEEN_FOREGROUND=1 /opt/sbin/xkeen -stop 9>&- >"$LOG" 2>&1 && ! pidof xray >/dev/null 2>&1; then
         reply "200 OK" "XKeen остановлен"
     else
         reply "500 Internal Server Error" "Не удалось остановить XKeen"
@@ -98,20 +104,68 @@ fi
 candidate=$(mktemp "$BASE/configs/.xkeen-manager.XXXXXX") ||
     reply "500 Internal Server Error" "Ошибка создания файла"
 
+if [ -f "$original" ]; then
+    rollback=$(mktemp "$BASE/configs/.xkeen-manager-rollback.XXXXXX") &&
+        cp -pP "$ACTIVE" "$rollback" ||
+        reply "500 Internal Server Error" "Ошибка копирования"
+    cmp -s "$rollback" "$original" ||
+        reply "409 Conflict" "Конфигурация изменена вручную"
+fi
+
+: >"$LOG" ||
+    reply "500 Internal Server Error" "Ошибка применения профиля"
+cp "$dir/04_outbounds.json" "$candidate" &&
+    chmod 600 "$candidate" ||
+    reply "500 Internal Server Error" "Ошибка применения профиля"
+
+old_pid=$(pidof xray 2>/dev/null || :)
 xray_config_snapshot_matches "$BASE/configs" "$dir" 04_outbounds.json "$original" ||
     reply "409 Conflict" "Конфигурация изменена вручную"
 
-cp "$dir/04_outbounds.json" "$candidate" &&
-chmod 600 "$candidate" &&
-mv -f "$candidate" "$ACTIVE" ||
+# Retain the previous file if rollback cannot complete.
+keep_rollback=yes
+if ! mv -f "$candidate" "$ACTIVE"; then
+    keep_rollback=no
     reply "500 Internal Server Error" "Ошибка применения профиля"
-
-old_pid=$(pidof xray 2>/dev/null)
-if XKEEN_FOREGROUND=1 /opt/sbin/xkeen -restart 9>&- >/opt/var/log/xkeen-manager-control.log 2>&1; then
-    new_pid=$(pidof xray 2>/dev/null)
-    [ -n "$new_pid" ] && [ "$new_pid" != "$old_pid" ] ||
-        reply "500 Internal Server Error" "Перезапуск Xray не подтверждён"
-    reply "200 OK" "Перезапуск XKeen завершён"
-else
-    reply "500 Internal Server Error" "Ошибка перезапуска XKeen"
 fi
+candidate=""
+
+restart_xkeen() {
+    XKEEN_FOREGROUND=1 /opt/sbin/xkeen -restart 9>&- >>"$LOG" 2>&1 || return 1
+    new_pid=$(pidof xray 2>/dev/null || :)
+    [ -n "$new_pid" ] && [ "$new_pid" != "$1" ] && return 0
+    printf '%s\n' 'Xray restart was not confirmed' >>"$LOG"
+    return 1
+}
+
+if restart_xkeen "$old_pid"; then
+    keep_rollback=no
+    reply "200 OK" "Перезапуск XKeen завершён"
+fi
+
+printf '%s\n' 'VPN switch failed. Restoring previous outbounds.' >>"$LOG"
+restore_outbounds() {
+    if [ -e "$ACTIVE" ] || [ -L "$ACTIVE" ]; then
+        [ ! -L "$ACTIVE" ] && cmp -s "$ACTIVE" "$dir/04_outbounds.json" || return 1
+    fi
+    if [ -n "$rollback" ]; then
+        mv -f "$rollback" "$ACTIVE"
+    else
+        rm -f "$ACTIVE"
+    fi
+}
+
+if ! restore_outbounds; then
+    printf 'Outbounds rollback failed. Previous file: %s\n' "${rollback:-absent}" >>"$LOG"
+    reply "500 Internal Server Error" "Не удалось восстановить предыдущую конфигурацию VPN"
+fi
+keep_rollback=no
+
+if [ -n "$old_pid" ]; then
+    restart_xkeen "$(pidof xray 2>/dev/null || :)" ||
+        reply "500 Internal Server Error" "Конфигурация VPN восстановлена. Не удалось восстановить состояние XKeen"
+elif ! XKEEN_FOREGROUND=1 /opt/sbin/xkeen -stop 9>&- >>"$LOG" 2>&1 || pidof xray >/dev/null 2>&1; then
+    reply "500 Internal Server Error" "Конфигурация VPN восстановлена. Не удалось восстановить состояние XKeen"
+fi
+
+reply "500 Internal Server Error" "Ошибка запуска. Предыдущая конфигурация восстановлена"
