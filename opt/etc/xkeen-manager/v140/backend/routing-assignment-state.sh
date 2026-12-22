@@ -6,19 +6,22 @@ assignment_key() (
 )
 
 read_assignments() (
-    stored=null
-    if [ -e "$ASSIGNMENT_DIR/routing-assignments.json" ]; then
-        key=$(assignment_key "$1") || exit 1
-        stored=$(jq -ce --arg key "$key" '
-            select(type == "object") | {snapshot: .[$key]}
-        ' "$ASSIGNMENT_DIR/routing-assignments.json") || exit 1
+    snapshot=$1
+    state_file="$ASSIGNMENT_DIR/routing-assignments.json"
+    if [ -e "$state_file" ]; then
+        key=$(assignment_key "$snapshot") || exit 1
+        set -- --slurpfile stored "$state_file" --arg key "$key"
+    else
+        set -- --argjson stored '[{}]' --arg key ''
     fi
 
-    printf '%s\n' "$1" | jq -ce -L "$ASSIGNMENT_DIR" --argjson stored "$stored" '
+    printf '%s\n' "$snapshot" | jq -ce -L "$ASSIGNMENT_DIR" "$@" '
         include "routing-assignments";
+        # An existing state file must provide exactly one object.
+        ([$stored[] | objects] | select(length == 1) | .[0][$key]) as $saved |
         {
-            assignments: ($stored.snapshot // active_assignments),
-            saved: ($stored.snapshot != null)
+            assignments: ($saved // active_assignments),
+            saved: ($saved != null)
         }
     '
 )
