@@ -140,13 +140,10 @@ CATDIR=/opt/etc/xkeen-manager/v140/backend
 ASSIGNMENT_DIR="$CATDIR"
 . "$CATDIR/routing-assignment-state.sh"
 
-# Pin the routing file before checking the store: an apply can replace both.
-command exec 8<"$ROUTING" ||
+snapshot=$(jq -Sc . "$ROUTING") ||
     reply "500 Internal Server Error" "Ошибка чтения конфигурации"
 category_state=null
 if [ -e "$ASSIGNMENT_DIR/routing-assignments.json" ]; then
-    snapshot=$(jq -Sc . <&8) ||
-        reply "500 Internal Server Error" "Ошибка чтения конфигурации"
     category_state=$(read_assignments "$snapshot") ||
         reply "500 Internal Server Error" "Ошибка чтения назначений категорий"
 fi
@@ -160,8 +157,8 @@ effective=$(jq -ce --argjson catalog "$catalog" \
     "$DIR/routing-original.json") ||
     reply "500 Internal Server Error" "Ошибка построения каталога"
 
-render_get() {
-    jq -cse -L "$CATDIR" \
+# Read the custom rules from the same parsed snapshot used for the response.
+data=$(jq -cse -L "$CATDIR" \
     --argjson original "$effective" --argjson catalog "$catalog" --argjson categoryState "$category_state" '
     include "routing-assignments";
     include "routing-custom-read";
@@ -261,19 +258,11 @@ end
             ][0] // null
         )
     }
-' 2>/dev/null
-}
-
-if [ "$category_state" = null ]; then
-    # Invalidate the input if the pinned file could only be read partially.
-    data=$( { cat <&8 && printf '\n%s\n' "$presets" || printf '\n!\n'; } | render_get )
-else
-    data=$(render_get <<XKM_GET_INPUT
+' 2>/dev/null <<XKM_GET_INPUT
 $snapshot
 $presets
 XKM_GET_INPUT
-)
-fi || {
+) || {
     case "$?" in
         42) reply "500 Internal Server Error" "Ошибка чтения пользовательских правил" ;;
         43) reply "500 Internal Server Error" "Ошибка чтения назначений категорий" ;;
