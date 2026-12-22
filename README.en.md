@@ -1,6 +1,6 @@
 # XKeen Manager v1.5.0
 
-[Русский README](README.md) · [Detailed guide in Russian](INSTALL.md) · [Changelog](CHANGELOG.md) · [Screenshots](#screenshots) · [Licensing review](docs/licensing/PROVENANCE.md) · [Third-party notices](THIRD_PARTY_NOTICES.md)
+[Русский README](README.md) · [Detailed guide in Russian](INSTALL.md) · [Changelog](CHANGELOG.md) · [Screenshots](#screenshots) · [MIT license](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md)
 
 XKeen Manager is a local web interface for an existing XKeen and Xray setup on Keenetic and Netcraze devices with Entware. The interface uses lighttpd and CGI. You can switch between Russian and English, and the browser remembers your choice.
 
@@ -51,3 +51,9 @@ The screenshots show a local copy of the interface running with demo data.
 ### Sources
 
 ![DAT sources with category assignments and a sample custom list](docs/screenshots/en/sources.png)
+
+## License
+
+The source code and original materials in this release, including documentation, synthetic test data, screenshots, and the XKeen Manager icon, are available under the [MIT License](LICENSE). See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for the terms of third-party components and DAT databases, and the [provenance record](docs/licensing/PROVENANCE.md) for the origin of release materials.
+
+Project idea: Relict. The code, interface, and icon were created with ChatGPT.
