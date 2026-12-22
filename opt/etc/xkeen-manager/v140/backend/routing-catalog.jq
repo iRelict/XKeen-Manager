@@ -21,13 +21,12 @@ def managed($key):
         . == "ruleTag"
     ));
 
-def additions($catalog; $kind):
+def additions($kind):
     [$catalog[] |
         select(.kind == $kind) |
         .ref
     ];
 
-def build_catalog($catalog):
 . as $base |
 
 if ($catalog | type) != "array" then
@@ -69,7 +68,7 @@ else
     .
 end |
 
-if ((additions($catalog; "domain") | length) > 0) and
+if ((additions("domain") | length) > 0) and
    ([$base.routing.rules[] | select(managed("domain"))] | length) != 1
 then
     error("Unknown domain rule structure")
@@ -77,7 +76,7 @@ else
     .
 end |
 
-if ((additions($catalog; "ip") | length) > 0) and
+if ((additions("ip") | length) > 0) and
    ([$base.routing.rules[] | select(managed("ip"))] | length) != 1
 then
     error("Unknown IP rule structure")
@@ -87,28 +86,10 @@ end |
 
 .routing.rules |= map(
     if managed("domain") then
-        .domain += additions($catalog; "domain")
+        .domain += additions("domain")
     elif managed("ip") then
-        .ip += additions($catalog; "ip")
+        .ip += additions("ip")
     else
         .
     end
-);
-
-if ($ARGS.named | has("catalogFile")) then
-    [$ARGS.named.catalogFile[] | arrays] as $catalogs |
-    if ($catalogs | length) == 0 then
-        "" | halt_error(44)
-    elif ($catalogs | length) != 1 then
-        error("Several source catalog arrays")
-    else
-        $catalogs[0] as $catalog |
-        [inputs | build_catalog($catalog)] |
-        if length == 1 then {catalog: $catalog, effective: .[0]}
-        elif length == 0 then empty
-        else "" | halt_error(46)
-        end
-    end
-else
-    build_catalog($ARGS.named.catalog)
-end
+)
