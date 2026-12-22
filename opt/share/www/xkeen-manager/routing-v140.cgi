@@ -192,23 +192,13 @@ else
 end
     ;
 
-    def system_exceptions:
-        reduce (.routing.rules | to_entries[]) as $entry ({private: [], ru: []};
-            $entry.value as $rule |
-            ($rule.ip |
-                if . == ["ext:geoip_v2fly.dat:private"] then "private"
-                elif . == ["ext:geoip_v2fly.dat:ru"] then "ru"
-                else null
-                end
-            ) as $name |
-            if $name != null and $rule.outboundTag == "direct" and
-                ($rule.type // "field") == "field" and
-                (($rule | keys - ["type", "ruleTag", "inboundTag", "ip", "outboundTag"]) | length == 0) and
-                (($rule.ruleTag // "") == "" or ($name == "private" and $rule.ruleTag == "xkm-private-guard"))
-            then .[$name] += [{position: ($entry.key + 1), inbounds: ($rule.inboundTag // [])}]
-            else .
-            end
-        );
+    def system_exceptions($name):
+        [.routing.rules | to_entries[] | .key as $position | .value |
+         select(.outboundTag == "direct" and (.type // "field") == "field" and
+             .ip == [("ext:geoip_v2fly.dat:" + $name)] and
+             ((keys - ["type", "ruleTag", "inboundTag", "ip", "outboundTag"]) | length == 0) and
+             ((.ruleTag // "") == "" or ($name == "private" and .ruleTag == "xkm-private-guard"))) |
+         {position: ($position + 1), inbounds: (.inboundTag // [])}];
 
     .[1] as $presets | .[0] |
     # With no saved store, derive assignments from the snapshot already parsed here.
@@ -218,16 +208,15 @@ end
     }) as $state |
     (try read_custom catch ("" | halt_error(42))) as $custom |
     .routing as $r |
-    read_options as $options |
     {
-        options: $options,
+        options: read_options,
         domainStrategy: $r.domainStrategy,
-        defaultOutbound: (if $options.mode == "selective" then "direct" else "vless-reality" end),
+        defaultOutbound: (if (read_options | .mode) == "selective" then "direct" else "vless-reality" end),
         ruleCount: ($r.rules | length),
-        systemExceptions: system_exceptions,
+        systemExceptions: {private: system_exceptions("private"), ru: system_exceptions("ru")},
         available: ($original | vpn_refs), catalog: $catalog,
         adCategories: ($original | vpn_domain_refs | ad_candidates),
-        enabled: (if $categoryState == null then $state.assignments.vpn else vpn_refs end),
+        enabled: vpn_refs,
         assignments: $state.assignments,
         assignmentsSaved: $state.saved,
         categoryAssignmentsPending: (
