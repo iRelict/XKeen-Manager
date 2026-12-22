@@ -142,8 +142,11 @@ ASSIGNMENT_DIR="$CATDIR"
 
 snapshot=$(jq -Sc . "$ROUTING") ||
     reply "500 Internal Server Error" "Ошибка чтения конфигурации"
-category_state=$(read_assignments "$snapshot") ||
-    reply "500 Internal Server Error" "Ошибка чтения назначений категорий"
+category_state=null
+if [ -e "$ASSIGNMENT_DIR/routing-assignments.json" ]; then
+    category_state=$(read_assignments "$snapshot") ||
+        reply "500 Internal Server Error" "Ошибка чтения назначений категорий"
+fi
 
 catalog=$(jq -ce 'select(type == "array")' \
     "$CATDIR/routing-catalog.json") ||
@@ -155,7 +158,7 @@ effective=$(jq -ce --argjson catalog "$catalog" \
     reply "500 Internal Server Error" "Ошибка построения каталога"
 
 # Read the custom rules from the same parsed snapshot used for the response.
-data=$(printf '%s\n%s\n' "$snapshot" "$presets" | jq -cse -L "$CATDIR" \
+data=$(jq -cse -L "$CATDIR" \
     --argjson original "$effective" --argjson catalog "$catalog" --argjson categoryState "$category_state" '
     include "routing-assignments";
     include "routing-custom-read";
@@ -198,6 +201,11 @@ end
          {position: ($position + 1), inbounds: (.inboundTag // [])}];
 
     .[1] as $presets | .[0] |
+    # With no saved store, derive assignments from the snapshot already parsed here.
+    ($categoryState // {
+        assignments: (try active_assignments catch ("" | halt_error(43))),
+        saved: false
+    }) as $state |
     (try read_custom catch ("" | halt_error(42))) as $custom |
     .routing as $r |
     {
@@ -209,11 +217,12 @@ end
         available: ($original | vpn_refs), catalog: $catalog,
         adCategories: ($original | vpn_domain_refs | ad_candidates),
         enabled: vpn_refs,
-        assignments: $categoryState.assignments,
-        assignmentsSaved: $categoryState.saved,
+        assignments: $state.assignments,
+        assignmentsSaved: $state.saved,
         categoryAssignmentsPending: (
-            (active_assignments | category_effects) !=
-            ($categoryState.assignments | category_effects)
+            if $categoryState == null then false
+            else (active_assignments | category_effects) != ($state.assignments | category_effects)
+            end
         ),
         custom: $custom,
         rules: [
@@ -249,10 +258,15 @@ end
             ][0] // null
         )
     }
-' 2>/dev/null) || {
-    if [ "$?" -eq 42 ]; then
-        reply "500 Internal Server Error" "Ошибка чтения пользовательских правил"
-    fi
+' 2>/dev/null <<XKM_GET_INPUT
+$snapshot
+$presets
+XKM_GET_INPUT
+) || {
+    case "$?" in
+        42) reply "500 Internal Server Error" "Ошибка чтения пользовательских правил" ;;
+        43) reply "500 Internal Server Error" "Ошибка чтения назначений категорий" ;;
+    esac
     reply "500 Internal Server Error" "Ошибка чтения конфигурации"
 }
 
