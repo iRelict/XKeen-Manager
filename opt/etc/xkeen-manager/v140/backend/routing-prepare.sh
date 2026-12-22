@@ -43,8 +43,7 @@ KNOWN=$(jq -ce '
     }
 ' "$BASE")
 # XKM_CUSTOM_ROUTING
-CURRENT_CUSTOM=$(jq -ce \
-    -f "$DIR/routing-custom-read.jq" "$tmp/live.json")
+CURRENT_CUSTOM=$(jq -ce -L "$DIR" 'include "routing-custom-read"; read_custom' "$tmp/live.json")
 
 if [ "${3:-}" = --custom-stdin ]; then
     REQUESTED_CUSTOM=$(cat)

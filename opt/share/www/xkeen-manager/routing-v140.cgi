@@ -154,12 +154,11 @@ effective=$(jq -ce --argjson catalog "$catalog" \
     "$DIR/routing-original.json") ||
     reply "500 Internal Server Error" "Ошибка построения каталога"
 
-custom=$(printf '%s\n' "$snapshot" | jq -ce -f "$CATDIR/routing-custom-read.jq") ||
-    reply "500 Internal Server Error" "Ошибка чтения пользовательских правил"
-
-data=$(printf '%s\n%s\n%s\n' "$snapshot" "$custom" "$presets" | jq -cse -L "$CATDIR" \
+# Read the custom rules from the same parsed snapshot used for the response.
+data=$(printf '%s\n%s\n' "$snapshot" "$presets" | jq -cse -L "$CATDIR" \
     --argjson original "$effective" --argjson catalog "$catalog" --argjson categoryState "$category_state" '
     include "routing-assignments";
+    include "routing-custom-read";
     def read_options:
 .routing.rules | to_entries as $rules |
 
@@ -198,7 +197,8 @@ end
              ((.ruleTag // "") == "" or ($name == "private" and .ruleTag == "xkm-private-guard"))) |
          {position: ($position + 1), inbounds: (.inboundTag // [])}];
 
-    .[1] as $custom | .[2] as $presets | .[0] |
+    .[1] as $presets | .[0] |
+    (try read_custom catch ("" | halt_error(42))) as $custom |
     .routing as $r |
     {
         options: read_options,
@@ -249,8 +249,12 @@ end
             ][0] // null
         )
     }
-' 2>/dev/null) ||
+' 2>/dev/null) || {
+    if [ "$?" -eq 42 ]; then
+        reply "500 Internal Server Error" "Ошибка чтения пользовательских правил"
+    fi
     reply "500 Internal Server Error" "Ошибка чтения конфигурации"
+}
 
 printf 'Status: 200 OK\r\n'
 printf 'Content-Type: application/json\r\n'

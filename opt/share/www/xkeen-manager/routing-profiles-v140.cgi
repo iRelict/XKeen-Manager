@@ -109,7 +109,7 @@ if [ "$action" = save ]; then
     category_state=$(read_assignments "$snapshot") ||
         reply "500 Internal Server Error" "Ошибка чтения назначений категорий"
 
-    custom=$(jq -ce -f "$BACKEND/routing-custom-read.jq" "$LIVE") ||
+    custom=$(jq -ce -L "$BACKEND" 'include "routing-custom-read"; read_custom' "$LIVE") ||
         reply "500 Internal Server Error" "Ошибка чтения правил"
 
     options=$(jq -ce -f "$BACKEND/routing-options-read.jq" "$LIVE") ||
