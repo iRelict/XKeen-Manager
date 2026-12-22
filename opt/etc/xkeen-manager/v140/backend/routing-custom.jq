@@ -35,7 +35,9 @@ def custom_rules($custom):
         [to_entries[] |
          select(.value.outboundTag == "vless-reality") |
          select(.value.inboundTag | arrays |
-             sort == ["force-proxy-redirect", "force-proxy-tproxy"]) |
+             sort |
+             . == ["force-proxy-redirect", "force-proxy-tproxy"] or
+             . == ["force-proxy-redirect", "force-proxy-tproxy", "monitor-socks"]) |
          (.key + 1)] as $insertion_points |
         if ($insertion_points | length) != 1 then
             error("Unexpected routing structure")
