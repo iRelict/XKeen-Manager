@@ -148,18 +148,21 @@ if [ -e "$ASSIGNMENT_DIR/routing-assignments.json" ]; then
         reply "500 Internal Server Error" "Ошибка чтения назначений категорий"
 fi
 
-catalog=$(jq -ce 'select(type == "array")' \
-    "$CATDIR/routing-catalog.json") ||
-    reply "500 Internal Server Error" "Ошибка каталога"
-
-effective=$(jq -ce --argjson catalog "$catalog" \
-    -f "$CATDIR/routing-catalog.jq" \
-    "$DIR/routing-original.json") ||
+template="$DIR/routing-original.json"
+# An unreadable template yields no input after jq has validated the catalog.
+[ -f "$template" ] && [ -r "$template" ] || template=/dev/null
+catalog_data=$(jq -cne --slurpfile catalogFile "$CATDIR/routing-catalog.json" \
+    -f "$CATDIR/routing-catalog.jq" "$template") || {
+    case "$?" in
+        2|44) reply "500 Internal Server Error" "Ошибка каталога" ;;
+        46) reply "500 Internal Server Error" "Ошибка чтения конфигурации" ;;
+    esac
     reply "500 Internal Server Error" "Ошибка построения каталога"
+}
 
 # Read the custom rules from the same parsed snapshot used for the response.
 data=$(jq -cse -L "$CATDIR" \
-    --argjson original "$effective" --argjson catalog "$catalog" --argjson categoryState "$category_state" '
+    --argjson categoryState "$category_state" '
     include "routing-assignments";
     include "routing-custom-read";
     def read_options:
@@ -200,7 +203,7 @@ end
              ((.ruleTag // "") == "" or ($name == "private" and .ruleTag == "xkm-private-guard"))) |
          {position: ($position + 1), inbounds: (.inboundTag // [])}];
 
-    .[1] as $presets | .[0] |
+    .[0] as $catalogData | .[2] as $presets | .[1] |
     # With no saved store, derive assignments from the snapshot already parsed here.
     ($categoryState // {
         assignments: (try active_assignments catch ("" | halt_error(43))),
@@ -214,8 +217,8 @@ end
         defaultOutbound: (if (read_options | .mode) == "selective" then "direct" else "vless-reality" end),
         ruleCount: ($r.rules | length),
         systemExceptions: {private: system_exceptions("private"), ru: system_exceptions("ru")},
-        available: ($original | vpn_refs), catalog: $catalog,
-        adCategories: ($original | vpn_domain_refs | ad_candidates),
+        available: ($catalogData.effective | vpn_refs), catalog: $catalogData.catalog,
+        adCategories: ($catalogData.effective | vpn_domain_refs | ad_candidates),
         enabled: vpn_refs,
         assignments: $state.assignments,
         assignmentsSaved: $state.saved,
@@ -259,6 +262,7 @@ end
         )
     }
 ' 2>/dev/null <<XKM_GET_INPUT
+$catalog_data
 $snapshot
 $presets
 XKM_GET_INPUT
