@@ -112,7 +112,8 @@ exec 8>"$DIR/dat-import.lock"
 flock -n 8 || fail 4 "Another import is running"
 
 work=$(mktemp -d "$DAT/.xkm-import.XXXXXX")
-trap 'rm -rf "$work"' EXIT
+catalog_stage=
+trap 'rm -rf "$work"; if [ -n "$catalog_stage" ]; then rm -f "$catalog_stage"; fi' EXIT
 trap 'exit 1' HUP INT TERM
 
 cp "$file" "$work/database.dat"
@@ -165,6 +166,23 @@ if [ -e "$dest" ] || [ -L "$dest" ]; then
     fail 4 "Source already exists"
 fi
 
+if [ "$repository_id" = v2fly-geosite ] &&
+   jq -e '(.categories | map(ascii_downcase)) as $codes |
+       all(["category-ads","category-ads-all"][]; . as $code | $codes | index($code) != null)' \
+       "$work/validation.json" >/dev/null
+then
+    backend=$DIR/backend
+    catalog=$backend/routing-catalog.json
+    original=$backend/routing-original.json
+    catalog_stage=$(mktemp "$backend/.xkm-ad-catalog.XXXXXX")
+    jq -ce -L "$backend" --arg file "$filename" --slurpfile base "$original" '
+        include "routing-ad-defaults"; add_ad_defaults($file; $base[0])
+    ' "$catalog" > "$catalog_stage" || fail 5 "Cannot register default ad categories"
+    jq -e --argjson catalog "$(cat "$catalog_stage")" \
+        -f "$backend/routing-catalog.jq" "$original" >/dev/null ||
+        fail 5 "Cannot register default ad categories"
+fi
+
 chmod 644 "$work/database.dat"
 
 mv "$work/metadata.json" "$meta"
@@ -173,6 +191,12 @@ if ! ln "$work/database.dat" "$dest"; then
     rm -f "$meta"
     fail 5 "Cannot install database"
 fi
+
+if [ -n "$catalog_stage" ] && ! mv -f "$catalog_stage" "$catalog"; then
+    rm -f "$dest" "$meta"
+    fail 5 "Cannot register default ad categories"
+fi
+catalog_stage=
 
 # Prepopulate category cache.
 if key=$(ls -lni "$dest" | awk 'NR==1 {print $1 ":" $6}') &&

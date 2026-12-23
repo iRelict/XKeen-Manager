@@ -1,8 +1,6 @@
 (() => {
     const page = document.getElementById('xkm-sources');
     if (!page) return;
-    const categoryStatus = window.xkmCategoryStatus;
-
     const datReference = window.xkmDatReference;
 
     const style = document.createElement('style');
@@ -29,7 +27,10 @@
             line-height:1.6;
         }
         #xkm-sources .category-item {
-            display:inline-block;
+            display:inline-flex;
+            align-items:center;
+            flex-wrap:wrap;
+            gap:6px;
             margin:2px 4px 2px 0;
             padding:3px 8px;
             background:#181f2a;
@@ -38,6 +39,23 @@
             font-size:12px;
             color:#e5edf5;
         }
+        #xkm-sources .source-repository:link,
+        #xkm-sources .source-repository:visited {
+            color:#67d69d;
+            text-decoration:underline;
+            text-underline-offset:2px;
+        }
+        #xkm-sources .source-repository:hover { color:#abebc9; }
+        #xkm-sources .source-checksum { margin-top:5px; }
+        #xkm-sources .source-checksum summary { cursor:pointer; }
+        #xkm-sources .source-checksum code { overflow-wrap:anywhere; word-break:break-all; }
+        #xkm-sources .category-item button {
+            padding:2px 6px;
+            font-size:inherit;
+        }
+        #xkm-sources .category-system-note { color:#ffe08b; }
+        #xkm-sources .source-row-actions { display:grid; gap:6px; width:max-content; }
+        #xkm-sources .source-row-actions button { width:100%; }
     `;
 
     document.head.appendChild(style);
@@ -59,13 +77,13 @@
         <h3>${xkmT("installed_databases_and_lists")}</h3>
 
         <div class="table-wrap">
-            <table aria-describedby="sources-category-legend">
+            <table>
                 <thead>
                     <tr>
                         <th>${xkmT("source")}</th>
                         <th>${xkmT("type")}</th>
                         <th>${xkmT("description")}</th>
-                        <th>${xkmT("routing_categories")}</th>
+                        <th>${xkmT("source_categories")}</th>
                         <th>${xkmT("size")}</th>
                         <th>${xkmT("file_date")}</th>
                         <th>${xkmT("actions")}</th>
@@ -79,10 +97,6 @@
             ${xkmT("only_categories_registered_in_the_configuration_are_sho")}
         </div>
     `;
-
-    const sourceLegend = categoryStatus.legend();
-    sourceLegend.id = 'sources-category-legend';
-    page.querySelector('.table-wrap').before(sourceLegend);
 
     const rows = page.querySelector('#source-rows');
     const summary = page.querySelector('#source-summary');
@@ -128,26 +142,6 @@
             }
 
             const data = await response.json();
-            const editableCatalog = new Map();
-            let liveActions;
-
-            try {
-                const catalogResponse = await fetch(
-                    'routing-v140.cgi', {cache:'no-store'}
-                );
-
-                if (catalogResponse.ok) {
-                    const catalogData = await catalogResponse.json();
-
-                    liveActions = categoryStatus.active(catalogData);
-                    for (const entry of (catalogData.catalog || [])) {
-                        editableCatalog.set(entry.ref, entry);
-                    }
-                }
-            } catch(e) {
-                console.warn('Category catalog unavailable', e);
-            }
-
             if (!Array.isArray(data.installed)) {
                 throw new Error(xkmT("invalid_api_response"));
             }
@@ -181,42 +175,67 @@
                 );
 
                 const reference = datReference.database(db);
-                const details = cell(row, reference.description);
-                const link = datReference.repositoryLink(reference.id,
-                    db.metadata ? xkmT("official_repository") : xkmT("reference_repository"));
+                const snapshot = db.metadata?.source === 'local' &&
+                    /^RunetFreedom snapshot: [^;]+; upstream SHA-256 ([0-9a-f]{64})\s*$/i.exec(reference.description);
+                const details = cell(row, snapshot ? xkmT("source_runetfreedom_snapshot") : reference.description);
+                if (snapshot) {
+                    const disclosure = document.createElement('details');
+                    disclosure.className = 'source-checksum source-muted';
+                    const label = document.createElement('summary');
+                    label.textContent = xkmT("source_upstream_checksum");
+                    const hash = document.createElement('code');
+                    hash.textContent = snapshot[1];
+                    disclosure.append(label, hash);
+                    details.appendChild(disclosure);
+                }
+                const repositoryId = snapshot
+                    ? {domain:'runetfreedom-geosite', ip:'runetfreedom-geoip'}[db.kind]
+                    : reference.id;
+                const link = datReference.repositoryLink(repositoryId,
+                    xkmT(db.metadata && !snapshot ? "official_repository" : "reference_repository"));
                 if (link) {
                     const repository = document.createElement('div');
+                    link.classList.add('source-repository');
                     repository.appendChild(link);
                     details.appendChild(repository);
                 }
 
-                const categoryCell = cell(row, db.categories.length ? xkmT("registered") + xkmNumber(db.categories.length) : '');
-                if (db.categories.length) categoryCell.appendChild(document.createElement('br'));
+                const categoryCell = cell(row, '');
 
                 for (const category of db.categories) {
-                    const metadata = editableCatalog.get(category.ref);
-                    const item = document.createElement(metadata ? "button" : "span");
-
+                    const item = document.createElement('span');
                     item.className = 'category-item';
                     item.textContent = category.category;
                     const description = datReference.category(db.file, db.kind, category.category,
-                        metadata?.description, reference.id).description;
-                    item.title = [category.ref, metadata?.name, description].filter(Boolean).join(' · ');
-                    if (metadata) {
-                        item.type = 'button';
-                        item.textContent = category.category + ' ✎';
-                        item.style.cursor = 'pointer';
-
-                        item.onclick = () =>
-                            openCategoryEdit(metadata);
+                        category.description, reference.id).description;
+                    item.title = [category.ref, category.name, description].filter(Boolean).join(' · ');
+                    if (category.system) {
+                        const notes = {
+                            'ext:geoip_v2fly.dat:private': 'source_system_private',
+                            'ext:geoip_v2fly.dat:ru': 'source_system_ru'
+                        };
+                        const note = document.createElement('span');
+                        note.className = 'category-system-note';
+                        note.textContent = xkmT(notes[category.ref] ?? 'system_protected');
+                        item.append(note);
+                    } else if (category.adDefault) {
+                        const note = document.createElement('span');
+                        note.className = 'category-system-note';
+                        note.textContent = xkmT('source_ads_protected');
+                        item.append(note);
+                    } else if (category.removable) {
+                        const remove = document.createElement('button');
+                        remove.type = 'button';
+                        remove.className = 'delete category-remove';
+                        remove.textContent = xkmT('source_remove_category');
+                        remove.setAttribute('aria-label', xkmT('source_remove_category') + ' ' + category.category);
+                        remove.onclick = () => removeCategory(category, remove, categoryCell);
+                        item.append(remove);
                     }
 
                     if (category.system) system++;
                     else categories++;
 
-                    const state = category.system ? 'system' :
-                        liveActions ? liveActions.get(category.ref) || 'inactive' : 'unknown';
-                    item.append(' ', categoryStatus.badge(state));
                     categoryCell.appendChild(item);
                 }
 
@@ -232,7 +251,9 @@
                     : '—'
                 );
 
-                const actions = cell(row, "");
+                const actions = document.createElement('div');
+                actions.className = 'source-row-actions';
+                cell(row, '').append(actions);
                 if (db.kind !== "unknown") {
                     const button = document.createElement("button");
                     button.type = "button";
@@ -244,7 +265,6 @@
                 removeButton.type = 'button';
                 removeButton.className = 'delete';
                 removeButton.textContent = xkmT("delete_database");
-                removeButton.style.marginLeft = '8px';
                 removeButton.onclick = () => removeSource(db, removeButton);
                 actions.appendChild(removeButton);
                 if (db.metadata &&
@@ -459,6 +479,11 @@
     searchInput.placeholder = xkmT("code_or_country_name");
     codeLabel.appendChild(searchInput);
 
+    const hideCountries = document.createElement('button');
+    hideCountries.type = 'button';
+    hideCountries.hidden = true;
+    categoryCancel.before(hideCountries);
+
     const categoryList = document.createElement('select');
     categoryList.size = 7;
     categoryList.style.cssText =
@@ -474,26 +499,20 @@
     categoryCounter.setAttribute('role', 'status');
     searchBox.appendChild(categoryCounter);
 
-    const showMore = document.createElement('button');
-    showMore.type = 'button';
-    showMore.textContent = xkmT("show_more");
-    showMore.hidden = true;
-    searchBox.appendChild(showMore);
-    const categoryPageSize = 100;
-    let visibleCategories = categoryPageSize;
-
     let categoryChoices = [];
     let searchRequest = 0;
+    let countriesHidden = false;
 
     function updateCategoryList() {
         const query = datReference.searchKey(searchInput.value);
-        const filtered = categoryChoices.filter(item => item.search.includes(query));
-        const visible = filtered.slice(0, visibleCategories);
+        const visible = countriesHidden ? categoryChoices.filter(item => !item.country) : categoryChoices;
+        const filtered = visible.filter(item => item.search.includes(query));
+        hideCountries.textContent = xkmT(countriesHidden ? "show_geoip_countries" : "hide_geoip_countries");
         const selected = categoryCode.value;
 
         const fragment = document.createDocumentFragment();
 
-        for (const {code, description} of visible) {
+        for (const {code, description} of filtered) {
             const option = document.createElement('option');
             option.value = code;
             option.textContent = description ? code + ' · ' + description : code;
@@ -504,20 +523,15 @@
         categoryList.value = selected;
         categoryCode.value = categoryList.value;
         categorySave.disabled = !categoryCode.value;
-        showMore.hidden = visible.length >= filtered.length;
         categoryCounter.textContent = xkmT("found") + xkmNumber(filtered.length) +
-            xkmT("of") + xkmNumber(categoryChoices.length) +
-            (showMore.hidden ? '' : xkmT("shown") + xkmNumber(visible.length));
+            xkmT("of") + xkmNumber(visible.length);
     }
 
-    searchInput.oninput = () => {
-        visibleCategories = categoryPageSize;
+    hideCountries.onclick = () => {
+        countriesHidden = !countriesHidden;
         updateCategoryList();
     };
-    showMore.onclick = () => {
-        visibleCategories += categoryPageSize;
-        updateCategoryList();
-    };
+    searchInput.oninput = updateCategoryList;
 
     categoryList.onchange = () => {
         categoryCode.value = categoryList.value;
@@ -536,7 +550,9 @@
         const request = ++searchRequest;
 
         searchInput.value = '';
-        visibleCategories = categoryPageSize;
+        countriesHidden = false;
+        hideCountries.hidden = db.kind !== 'ip';
+        hideCountries.disabled = true;
         categoryChoices = [];
         updateCategoryList();
 
@@ -569,9 +585,11 @@
                     /^[a-z0-9._!-]{1,128}$/i.test(code)
             ).map(code => {
                 const {description, terms} = datReference.category(db.file, db.kind, code, '', id);
-                return {code, description, search: datReference.searchKey(code, description, ...terms)};
+                return {code, description, search: datReference.searchKey(code, description, ...terms),
+                    country: db.kind === 'ip' && datReference.isCountry(code)};
             });
 
+            hideCountries.disabled = !categoryChoices.some(item => item.country);
             updateCategoryList();
 
             categoryMessage.textContent = categoryChoices.length
@@ -589,11 +607,11 @@
     categorySave.onclick = async () => {
         const selected = categoryCode.value;
 
-        if (!selected || !categoryChoices.some(item => item.code === selected)) return;
+        if (categoryBusy || !selected || !categoryChoices.some(item => item.code === selected)) return;
 
         searchInput.disabled = true;
         categoryList.disabled = true;
-        showMore.disabled = true;
+        hideCountries.disabled = true;
 
         try {
             await originalCategorySave();
@@ -603,12 +621,12 @@
                     item => item.code !== selected
                 );
 
-                updateCategoryList();
             }
         } finally {
             searchInput.disabled = false;
             categoryList.disabled = false;
-            showMore.disabled = false;
+            hideCountries.disabled = !categoryChoices.some(item => item.country);
+            updateCategoryList();
         }
     };
 
@@ -624,108 +642,31 @@
     categoryName.placeholder = xkmT("display_name");
     categoryDescription.placeholder = xkmT("optional_description");
 
-    const editForm = document.createElement('section');
+    let categoryRemoveBusy = false;
+    const categoryRemovalResult = document.createElement('p');
+    categoryRemovalResult.className = 'source-muted';
+    categoryRemovalResult.setAttribute('role', 'status');
+    categoryRemovalResult.hidden = true;
+    page.querySelector('.table-wrap').before(categoryRemovalResult);
 
-    editForm.className = 'xkm-category-form';
-    editForm.hidden = true;
+    async function removeCategory(category, button, cell) {
+        if (loading || categoryBusy || categoryRemoveBusy || uploadBusy || sourceRemoveBusy) return;
+        if (!confirm(xkmT("remove_category") + category.category +
+                     xkmT("from_the_routing_catalog_the_dat_file_will_be_kept"))) return;
 
-    editForm.innerHTML = `
-        <h3 style="margin-top:0">${xkmT("edit_category")}</h3>
-
-        <div class="xkm-category-fields">
-            <label>
-                ${xkmT("category_code")}
-                <input id="category-edit-ref" readonly>
-            </label>
-            <label>
-                ${xkmT("name")}
-                <input id="category-edit-name" maxlength="100">
-            </label>
-            <label>
-                ${xkmT("description")}
-                <input id="category-edit-description" maxlength="300">
-            </label>
-        </div>
-
-        <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
-            <button type="button" class="primary" id="category-edit-save">
-                ${xkmT("save")}
-            </button>
-            <button type="button" class="delete" id="category-edit-remove">
-                ${xkmT("remove_from_catalog")}
-            </button>
-            <button type="button" id="category-edit-cancel">
-                ${xkmT("cancel_2")}
-            </button>
-            <span id="category-edit-message" style="font-size:13px"></span>
-        </div>
-    `;
-
-    page.querySelector('.source-header').after(editForm);
-
-    const editRef = editForm.querySelector('#category-edit-ref');
-    const editName = editForm.querySelector('#category-edit-name');
-    const editDescription = editForm.querySelector('#category-edit-description');
-    const editSave = editForm.querySelector('#category-edit-save');
-    const editRemove = editForm.querySelector('#category-edit-remove');
-    const editCancel = editForm.querySelector('#category-edit-cancel');
-    const editMessage = editForm.querySelector('#category-edit-message');
-
-    let editBusy = false;
-    let editReference = '';
-
-    function openCategoryEdit(entry) {
-        if (editBusy || categoryBusy) return;
-
-        searchRequest++;
-        categoryForm.hidden = true;
-
-        editReference = entry.ref;
-        editRef.value = entry.ref;
-        editName.value = entry.name;
-        editDescription.value = entry.description || '';
-
-        editMessage.textContent = '';
-        editForm.hidden = false;
-        editSave.disabled = false;
-        editRemove.disabled = false;
-
-        editForm.scrollIntoView({block:'nearest'});
-        editName.focus();
-    }
-
-    const openCategoryAddition = openCategory;
-
-    openCategory = function(db) {
-        if (editBusy) return;
-
-        editForm.hidden = true;
-        openCategoryAddition(db);
-    };
-
-    editCancel.onclick = () => {
-        if (!editBusy) editForm.hidden = true;
-    };
-
-    async function manageCategory(action) {
-        if (editBusy || !editReference) return;
-
-        if (action === 'remove' && !confirm(
-            xkmT("remove_category") + editName.value +
-            xkmT("from_the_routing_catalog_the_dat_file_will_be_kept")
-        )) return;
-
-        editBusy = true;
-
-        const controls = [
-            editSave, editRemove, editCancel,
-            editName, editDescription
-        ];
-
-        controls.forEach(control => control.disabled = true);
-
-        editMessage.style.color = '#91a9bc';
-        editMessage.textContent = xkmT("operation_in_progress");
+        categoryRemoveBusy = true;
+        button.disabled = true;
+        refresh.disabled = true;
+        categoryRemovalResult.hidden = true;
+        let notice = cell.querySelector('.category-remove-notice');
+        if (!notice) {
+            notice = document.createElement('div');
+            notice.className = 'category-remove-notice source-muted';
+            notice.setAttribute('role', 'status');
+            cell.appendChild(notice);
+        }
+        notice.style.color = '';
+        notice.textContent = xkmT("operation_in_progress");
 
         try {
             const response = await fetch('category-edit-v140.cgi', {
@@ -734,50 +675,25 @@
                     'Content-Type':'application/json',
                     'X-XKeen-Manager':'1'
                 },
-                body:JSON.stringify({
-                    action,
-                    ref:editReference,
-                    name:editName.value.trim(),
-                    description:editDescription.value.trim()
-                })
+                body:JSON.stringify({action:'remove', ref:category.ref})
             });
-
             const result = await response.json();
-
             if (!response.ok)
                 throw new Error(xkmApiMessage(result.message) || xkmT("operation_failed"));
 
             await renderSources();
-
-            document.dispatchEvent(
-                new CustomEvent('xkm:catalog-changed')
-            );
-
-            editMessage.style.color = '#49d68a';
-            editMessage.textContent = xkmApiMessage(result.message);
-
-            if (action === 'remove') {
-                editReference = '';
-                editRef.value = '';
-                editName.value = '';
-                editDescription.value = '';
-            }
-
+            document.dispatchEvent(new CustomEvent('xkm:catalog-changed'));
+            categoryRemovalResult.textContent = xkmApiMessage(result.message);
+            categoryRemovalResult.hidden = false;
         } catch(e) {
-            editMessage.style.color = '#ef6868';
-            editMessage.textContent = e.message;
+            notice.style.color = '#ef6868';
+            notice.textContent = e.message;
         } finally {
-            editBusy = false;
-
-            controls.forEach(control => control.disabled = false);
-
-            editSave.disabled = !editReference;
-            editRemove.disabled = !editReference;
+            categoryRemoveBusy = false;
+            button.disabled = false;
+            refresh.disabled = false;
         }
     }
-
-    editSave.onclick = () => manageCategory('edit');
-    editRemove.onclick = () => manageCategory('remove');
 
     // XKM_V140_SOURCE_UPLOAD
 
@@ -850,12 +766,11 @@
     let uploadBusy = false;
 
     uploadButton.onclick = () => {
-        if (categoryBusy || editBusy || uploadBusy) return;
+        if (categoryBusy || categoryRemoveBusy || uploadBusy) return;
 
         searchRequest++;
 
         categoryForm.hidden = true;
-        editForm.hidden = true;
         uploadForm.hidden = false;
 
         uploadForm.scrollIntoView({block:'nearest'});
@@ -882,18 +797,11 @@
     };
 
     const openAddBeforeUpload = openCategory;
-    const openEditBeforeUpload = openCategoryEdit;
 
     openCategory = function(db) {
-        if (uploadBusy) return;
+        if (uploadBusy || categoryRemoveBusy) return;
         uploadForm.hidden = true;
         openAddBeforeUpload(db);
-    };
-
-    openCategoryEdit = function(entry) {
-        if (uploadBusy) return;
-        uploadForm.hidden = true;
-        openEditBeforeUpload(entry);
     };
 
     uploadSave.onclick = async () => {
@@ -1027,7 +935,7 @@
 
     async function removeSource(db, button) {
         if (sourceRemoveBusy || uploadBusy ||
-            categoryBusy || editBusy) return;
+            categoryBusy || categoryRemoveBusy) return;
 
         if (!confirm(
             xkmT("delete_dat_database") + db.file +
@@ -1155,7 +1063,9 @@
                 cache:'no-store'
             });
 
-            const data = await response.json();
+            const data = await response.json().catch(() => {
+                throw new Error(xkmT("invalid_api_response") + ' (HTTP ' + response.status + ')');
+            });
 
             if (!response.ok)
                 throw new Error(xkmApiMessage(data.message) || xkmT("catalog_error"));
@@ -1188,8 +1098,22 @@
                     'color:#91a9bc;font-size:13px;margin-top:5px';
 
                 details.append(title, description);
+                const size = document.createElement('div');
+                size.className = 'source-download-size';
+                const tooLarge = Number.isFinite(entry.downloadSize) && entry.downloadSize > data.maxDownloadSize;
+                size.textContent = Number.isFinite(entry.downloadSize)
+                    ? xkmT("source_download_size") + sizeText(entry.downloadSize)
+                    : xkmT("source_size_unavailable");
+                if (tooLarge) {
+                    size.textContent += ' · ' + xkmT("source_download_limit") + sizeText(data.maxDownloadSize);
+                    size.style.color = '#ff4545';
+                }
+                details.appendChild(size);
                 const link = datReference.repositoryLink(entry.id);
-                if (link) details.appendChild(link);
+                if (link) {
+                    link.classList.add('source-repository');
+                    details.appendChild(link);
+                }
 
                 const action = document.createElement('button');
                 action.type = 'button';
@@ -1206,7 +1130,7 @@
                 } else {
                     action.textContent = xkmT("install");
                     action.className = 'primary';
-                    action.disabled = uploadBusy;
+                    action.disabled = uploadBusy || tooLarge;
                     action.onclick = () => installRepository(entry);
                 }
 
@@ -1243,7 +1167,7 @@
 
     async function installRepository(entry) {
         if (uploadBusy || sourceRemoveBusy ||
-            categoryBusy || editBusy) return;
+            categoryBusy || categoryRemoveBusy) return;
 
         uploadBusy = true;
 
@@ -1448,7 +1372,7 @@
 
     urlSave.onclick = async () => {
         if (uploadBusy || sourceRemoveBusy ||
-            categoryBusy || editBusy) return;
+            categoryBusy || categoryRemoveBusy) return;
 
         urlMessage.style.color = '#ef6868';
 
@@ -1665,13 +1589,12 @@
 
     async function openSourceUpdate(db) {
         if (uploadBusy || sourceRemoveBusy ||
-            categoryBusy || editBusy) return;
+            categoryBusy || categoryRemoveBusy) return;
 
         searchRequest++;
 
         uploadForm.hidden = true;
         categoryForm.hidden = true;
-        editForm.hidden = true;
         sourceNotice.hidden = true;
 
         updateFile = db.file;
@@ -1701,7 +1624,7 @@
 
     async function performSourceUpdate(action, version = '') {
         if (uploadBusy || sourceRemoveBusy ||
-            categoryBusy || editBusy) return;
+            categoryBusy || categoryRemoveBusy) return;
 
         const sha256 = action === 'update'
             ? updateSha.value.trim().toLowerCase()
@@ -1798,14 +1721,6 @@
         if (uploadBusy) return;
         updatePanel.hidden = true;
         categoryBeforeUpdate(db);
-    };
-
-    const editBeforeUpdate = openCategoryEdit;
-
-    openCategoryEdit = function(entry) {
-        if (uploadBusy) return;
-        updatePanel.hidden = true;
-        editBeforeUpdate(entry);
     };
 
     // XKM_V140_USER_LISTS

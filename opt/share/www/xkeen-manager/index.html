@@ -6,41 +6,71 @@
 <title>XKeen Manager</title>
 <style>
 *{box-sizing:border-box}
-body{margin:0;padding:24px;background:#111720;color:#e5e9f0;font:15px Arial,sans-serif}
+body{margin:0;padding:24px;background:#090909;color:#e5e9f0;font:15px Arial,sans-serif}
 header{display:flex;justify-content:space-between;align-items:center;gap:20px;flex-wrap:wrap;margin-bottom:25px}
 h1{margin:0 0 8px;font-size:30px}
+.manager-version{color:#aab5c4;font-size:16px;white-space:nowrap}
 #status{color:#aab5c4}
 .toolbar{display:flex;gap:10px;flex-wrap:wrap}
-button{background:#1b2634;color:#dce7f3;border:1px solid #435368;border-radius:6px;padding:9px 13px;font-size:14px;cursor:pointer;white-space:nowrap}
-button:hover:not(:disabled){background:#304458}
+button{background:#191919;color:#dce7f3;border:1px solid #343434;border-radius:6px;padding:9px 13px;font-size:14px;cursor:pointer;white-space:nowrap}
+button:hover:not(:disabled){background:#242424}
 button:disabled{opacity:.5;cursor:default}
 .primary{background:#086fce;border-color:#2996f3;color:white}
 .table-wrap{overflow:auto;border:1px solid #344050;border-radius:9px}
 table{width:100%;border-collapse:collapse;min-width:1050px}
 th,td{padding:12px 10px;text-align:left;border-bottom:1px solid #344050}
-th{background:#202b39;white-space:nowrap}
-td{background:#19212c}
+th{background:#1c1c1c;white-space:nowrap}
+td{background:#141414}
 tr:last-child td{border-bottom:0}
 tr.active td{background:#183a31}
 tr:hover td{filter:brightness(1.09)}
 .center{text-align:center}
 .arrows{white-space:nowrap}
 .arrows button{padding:6px 9px;margin:2px}
-input{width:100%;min-width:110px;background:#131c27;color:#e5e9f0;border:1px solid #3b4b5e;border-radius:5px;padding:9px;font-size:14px}
+input{width:100%;min-width:110px;background:#151515;color:#e5e9f0;border:1px solid #414141;border-radius:5px;padding:9px;font-size:14px}
 .dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:8px;background:#8994a3}
 .green{background:#28df71}
 .connect{border-color:#2996f3;color:#8dccff}
 .disconnect{border-color:#e4b83a;color:#ffda69}
 .delete{border-color:#df5555;color:#ff7777}
 .language-picker{display:flex;align-items:center;gap:8px;font-size:13px}
-.language-picker select{background:#1b2634;color:#e5edf5;border:1px solid #53677d;border-radius:4px;padding:4px 6px}
+.language-picker select{background:#191919;color:#e5edf5;border:1px solid #4a4a4a;border-radius:4px;padding:4px 6px}
+
+[hidden]{display:none!important}
+.xkm-routing-settings .xkm-mode-columns{align-items:stretch;margin-bottom:14px}
+.xkm-routing-settings .xkm-routing-card{background:#141414;border-color:#303030}
+.xkm-mode-choices,.xkm-ads-choices{border:0;margin:0;padding:0;display:grid;gap:8px;min-width:0}
+.xkm-ads-choices{grid-template-columns:repeat(2,minmax(0,1fr))}
+.xkm-mode-choices label,.xkm-ads-choices label{display:flex;align-items:flex-start;gap:10px;padding:12px;border:1px solid #383838;border-radius:8px;color:#ababab;cursor:pointer}
+.xkm-mode-choices label:has(:checked),.xkm-ads-choices label:has([value="yes"]:checked){color:#82b4ff;border-color:#537caf}
+.xkm-ads-choices label:has([value=""]:checked){color:#ccc;border-color:#777}
+.xkm-mode-choices small{display:block;color:inherit;margin-top:3px;font-size:13px;line-height:1.45}
+.xkm-mode-choices input,.xkm-ads-choices input,.xkm-asn input[type=checkbox]{width:17px;min-width:17px;height:17px;flex:none;margin:2px 0 0;padding:0;accent-color:#74a8ff}
+.xkm-ad-sources,.xkm-asn ul{list-style:none;padding:0}
+.xkm-ad-sources li,.xkm-asn li{padding:8px 0;border-bottom:1px solid #303030;overflow-wrap:anywhere}
+.xkm-ad-sources a{color:#82b4ff}
+.xkm-asn p{color:#ababab;margin:8px 0}
+.xkm-asn-row,.xkm-asn label{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.xkm-asn li{display:grid;grid-template-columns:fit-content(28rem) minmax(8.5rem,10rem) max-content;align-items:center;justify-content:start;gap:8px 12px}
+.xkm-asn li select{width:100%;min-width:0;background:#191919;color:#e5e9f0;border:1px solid #414141;padding:8px}
+.xkm-asn-row input:not([type=checkbox]){width:150px}
+.xkm-mode-choices.routing-draft-change label:has(:checked),
+.xkm-ads-choices.routing-draft-change label:has(:checked){color:#ffda69;border-color:#a98b43;background:#302715}
+.xkm-mode-choices.routing-draft-change input:checked,
+.xkm-ads-choices.routing-draft-change input:checked,
+.xkm-asn .routing-draft-change input[type=checkbox]{accent-color:#ffda69}
+#routingDialog .xkm-asn.routing-draft-change{border-color:#a98b43}
+.xkm-asn li.routing-draft-change label,
+.xkm-asn li.routing-draft-change select{color:#ffda69}
+.xkm-asn li.routing-draft-change select{border-color:#a98b43}
+@media(max-width:480px){.xkm-asn li{grid-template-columns:minmax(0,1fr) auto}.xkm-asn li select{grid-row:2;grid-column:1/-1}}
 </style>
 </head>
 <body>
 
 <header>
 <div>
-<h1>XKeen Manager</h1>
+<h1>XKeen Manager <span class="manager-version">v1.5.1-rc.1</span></h1>
 <div id="status" data-i18n="loading">Загрузка...</div>
 </div>
 <label class="language-picker" for="xkm-language"><span data-i18n="language">Язык</span> <select id="xkm-language"><option value="ru">RU</option><option value="en">EN</option></select></label>

@@ -9,13 +9,16 @@ def vpn_domain_refs:
      select(.outboundTag == "vless-reality") |
      .domain[]? | select(startswith("ext:"))];
 
+def ad_category_codes:
+    ["category-ads", "category-ads-all", "category-ads-and-telemetry", "category-ads-ir"];
+
 def ad_candidates:
     map(select(
         split(":") |
         length == 3 and
         (.[0] | ascii_downcase) == "ext" and
         .[1] != "" and
-        (.[2] | ascii_downcase | . == "category-ads" or . == "category-ads-all")
+        (.[2] | ascii_downcase as $code | ad_category_codes | index($code) != null)
     )) | unique;
 
 def category_refs($action):
@@ -55,7 +58,9 @@ def validate_assignments($allowed; $ad_allowed):
         (.ads // []) as $ads |
         if ($refs | length) != ($refs | unique | length) or
            ($refs | allowed_refs($allowed) | not) or
-           ($ads | length) > 1 or ($ads | allowed_refs($ad_allowed) | not)
+           ($ads | length) > (ad_category_codes | length) or
+           ($ads | unique | length) != ($ads | length) or
+           ($ads | allowed_refs($ad_allowed) | not)
         then error("Invalid category assignments")
         else
             (if ($ads | length) == 0 then del(.ads) else . end) | map_values(sort)

@@ -71,7 +71,7 @@ def verify_profile_cgi(shell, jq, work):
         flock.chmod(0o755)
 
     for name in ("routing-custom-read.jq", "routing-custom-validate.jq", "routing-options-read.jq",
-                 "routing-assignments.jq", "routing-assignment-state.sh"):
+                 "routing-assignments.jq", "routing-assignment-state.sh", "routing-asn.jq"):
         shutil.copyfile(FILTERS / name, backend / name)
     script = work / "routing-profiles.cgi"
     script.write_text(localize(CGI.read_text(encoding="utf-8"), runtime, commands),
@@ -168,7 +168,8 @@ def verify_profile_cgi(shell, jq, work):
     profiles = req()["profiles"]
     assert len(profiles) == 3 and profiles[:2] == [foreign, other]
     assert profiles[2]["name"] == "Новый профиль" and profiles[2]["enabled"] == initial["enabled"]
-    assert profiles[2]["options"] == initial["options"] and profiles[2]["custom"] == initial["custom"]
+    assert profiles[2]["options"] == {**initial["options"], "asn": {"enabled": False, "entries": []}}
+    assert profiles[2]["custom"] == initial["custom"]
     assert live.read_bytes() == live_before
     print("PASS creating a separate profile still saves the live snapshot")
 

@@ -40,6 +40,28 @@ if [ "$REQUEST_METHOD" = POST ]; then
 
     body=$(dd bs=1 count="$CONTENT_LENGTH" 2>/dev/null)
 
+    if [ "$(printf '%s' "$body" | jq -r '.action')" = lookup_asn ]; then
+        number=$(printf '%s' "$body" | jq -er -L "$DIR/v140/backend" '
+            include "routing-asn"; .number | select(asn_number)
+        ' 2>/dev/null) || reply "400 Bad Request" "Некорректный номер ASN"
+        response=$(curl -fsS --connect-timeout 4 --max-time 12 --max-filesize 4194304 \
+            "https://stat.ripe.net/data/ris-prefixes/data.json?resource=$number&types=o&list_prefixes=true&noise=filter") ||
+            reply "502 Bad Gateway" "Не удалось получить подсети RIPEstat"
+        result=$(printf '%s' "$response" | jq -ce -L "$DIR/v140/backend" --argjson number "$number" '
+            include "routing-asn";
+            select(.status == "ok") |
+            {number:$number, enabled:false, action:"vpn",
+             prefixes: ((.data.prefixes.v4.originating // []) + (.data.prefixes.v6.originating // []) | unique)} |
+            {enabled:false,entries:[.]} | validate_asn | .entries[0]
+        ' 2>/dev/null) || reply "422 Unprocessable Entity" "Нет подходящих подсетей либо список превышает лимит"
+        printf 'Status: 200 OK\r\nContent-Type: application/json\r\nCache-Control: no-store\r\n\r\n%s\n' "$result"
+        exit
+    fi
+
+    asn=$(printf '%s' "$body" | jq -cr -L "$DIR/v140/backend" '
+        include "routing-asn"; .options.asn | if . == null then "" else validate_asn end
+    ' 2>/dev/null) || reply "400 Bad Request" "Некорректные настройки ASN"
+
     enabled=$(printf '%s' "$body" | jq -ce '
         .enabled |
         select(type == "array") |
@@ -89,7 +111,7 @@ if [ "$REQUEST_METHOD" = POST ]; then
     ' 2>/dev/null) || reply "400 Bad Request" "Некорректные назначения категорий"
 
     if result=$(printf '%s\n' "$custom" |
-        "/opt/etc/xkeen-manager/v140/backend/routing-prepare.sh" "$enabled" --apply --custom-stdin "$options" "$assignments" 2>&1); then
+        "/opt/etc/xkeen-manager/v140/backend/routing-prepare.sh" "$enabled" --apply --custom-stdin "$options" "$assignments" "$asn" 2>&1); then
         printf '%s\n' "$result" > /opt/var/log/xkeen-manager-routing-api.log
 
         case "$result" in
@@ -157,9 +179,21 @@ effective=$(jq -ce --argjson catalog "$catalog" \
     "$DIR/routing-original.json") ||
     reply "500 Internal Server Error" "Ошибка построения каталога"
 
+dat=/opt/etc/xray/dat
+source_aliases=$(
+    for link in "$dat/"*.dat; do
+        [ -L "$link" ] || continue
+        target=$(readlink -f "$link" 2>/dev/null) || continue
+        [ -f "$target" ] && [ "${target%/*}" = "$dat" ] || continue
+        case "${link##*/}:${target##*/}" in *[!A-Za-z0-9._:-]*) continue ;; esac
+        printf '%s\t%s\n' "${link##*/}" "${target##*/}"
+    done | jq -Rnc '[inputs | split("\t") | {key:.[0],value:.[1]}] | from_entries'
+) || source_aliases='{}'
+
 # Read the custom rules from the same parsed snapshot used for the response.
 data=$(jq -cse -L "$CATDIR" \
-    --argjson original "$effective" --argjson catalog "$catalog" --argjson categoryState "$category_state" '
+    --argjson original "$effective" --argjson catalog "$catalog" --argjson categoryState "$category_state" \
+    --argjson sourceAliases "$source_aliases" '
     include "routing-assignments";
     include "routing-custom-read";
     def read_options:
@@ -209,12 +243,13 @@ end
     (try read_custom catch ("" | halt_error(42))) as $custom |
     .routing as $r |
     {
-        options: read_options,
+        options: (read_options + (if ($state.asn.entries // [] | length) > 0 or $state.asn.legacyAction != null
+                                 then {asn:$state.asn} else {} end)),
         domainStrategy: $r.domainStrategy,
         defaultOutbound: (if (read_options | .mode) == "selective" then "direct" else "vless-reality" end),
         ruleCount: ($r.rules | length),
         systemExceptions: {private: system_exceptions("private"), ru: system_exceptions("ru")},
-        available: ($original | vpn_refs), catalog: $catalog,
+        available: ($original | vpn_refs), catalog: $catalog, sourceAliases: $sourceAliases,
         adCategories: ($original | vpn_domain_refs | ad_candidates),
         enabled: vpn_refs,
         assignments: $state.assignments,
@@ -252,7 +287,9 @@ end
                     }) | map_values(sort)) == ($current.assignments | map_values(sort)) and
                     (.custom | .blockDomains //= [] | .blockIPs //= []) ==
                         ($current.custom | .blockDomains //= [] | .blockIPs //= []) and
-                    .options == $current.options
+                    (.options | del(.asn)) == ($current.options | del(.asn)) and
+                    ((.options.asn // {enabled:false,entries:[]}) ==
+                        ($current.options.asn // {enabled:false,entries:[]}))
                 ) |
                 .name
             ][0] // null

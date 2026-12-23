@@ -100,9 +100,12 @@ rows=$(
 result=$(
     printf '%s\n' "$rows" |
 
-    jq -cs \
+    jq -cs -L "$CATDIR" \
         --argjson original "$effective" \
+        --argjson catalog "$catalog" \
         --slurpfile live "$LIVE" '
+
+        include "routing-ad-defaults";
 
         def refs:
             .routing.rules[] |
@@ -120,6 +123,7 @@ result=$(
 
         [$original | refs] as $available |
         [$live[0] | refs | .ref] as $active |
+        ($catalog | map({key:.ref,value:{name,description}}) | from_entries) as $editable |
 
         {
             installed: map(
@@ -134,8 +138,12 @@ result=$(
                         ) |
                         . + {
                             active:($active | index($ref.ref)) != null,
-                            system:(.outbound != "vless-reality")
-                        }
+                            system:(.outbound != "vless-reality"),
+                            adDefault:($ref.ref | protected_ad_category),
+                            removable:(.outbound == "vless-reality" and $editable[$ref.ref] != null and
+                                       ($ref.ref | protected_ad_category | not))
+                        } + ($editable[$ref.ref] // {}) |
+                        if .system then del(.name,.description) | .removable = false else . end
                     ] | unique_by(.ref)
                 }
             )

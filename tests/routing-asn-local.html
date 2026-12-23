@@ -1,0 +1,310 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<title>XKeen Manager · Локальная проверка ASN</title>
+<!-- Открыть локально в браузере из каталога tests после применения патча. CGI подменён. -->
+<style>
+*{box-sizing:border-box}
+body{margin:0;padding:24px;background:#090909;color:#e5e9f0;font:15px Arial,sans-serif}
+header{display:flex;justify-content:space-between;align-items:center;gap:20px;flex-wrap:wrap;margin-bottom:25px}
+h1{margin:0 0 8px;font-size:30px}
+.manager-version{color:#aab5c4;font-size:16px;white-space:nowrap}
+#status{color:#aab5c4}
+.toolbar{display:flex;gap:10px;flex-wrap:wrap}
+button{background:#191919;color:#dce7f3;border:1px solid #343434;border-radius:6px;padding:9px 13px;font-size:14px;cursor:pointer;white-space:nowrap}
+button:hover:not(:disabled){background:#242424}
+button:disabled{opacity:.5;cursor:default}
+.primary{background:#086fce;border-color:#2996f3;color:white}
+.table-wrap{overflow:auto;border:1px solid #344050;border-radius:9px}
+table{width:100%;border-collapse:collapse;min-width:1050px}
+th,td{padding:12px 10px;text-align:left;border-bottom:1px solid #344050}
+th{background:#1c1c1c;white-space:nowrap}
+td{background:#141414}
+tr:last-child td{border-bottom:0}
+tr.active td{background:#183a31}
+tr:hover td{filter:brightness(1.09)}
+.center{text-align:center}
+.arrows{white-space:nowrap}
+.arrows button{padding:6px 9px;margin:2px}
+input{width:100%;min-width:110px;background:#151515;color:#e5e9f0;border:1px solid #414141;border-radius:5px;padding:9px;font-size:14px}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:8px;background:#8994a3}
+.green{background:#28df71}
+.connect{border-color:#2996f3;color:#8dccff}
+.disconnect{border-color:#e4b83a;color:#ffda69}
+.delete{border-color:#df5555;color:#ff7777}
+.language-picker{display:flex;align-items:center;gap:8px;font-size:13px}
+.language-picker select{background:#191919;color:#e5edf5;border:1px solid #4a4a4a;border-radius:4px;padding:4px 6px}
+
+[hidden]{display:none!important}
+.xkm-routing-settings .xkm-mode-columns{align-items:stretch;margin-bottom:14px}
+.xkm-routing-settings .xkm-routing-card{background:#141414;border-color:#303030}
+.xkm-mode-choices,.xkm-ads-choices{border:0;margin:0;padding:0;display:grid;gap:8px;min-width:0}
+.xkm-ads-choices{grid-template-columns:repeat(2,minmax(0,1fr))}
+.xkm-mode-choices label,.xkm-ads-choices label{display:flex;align-items:flex-start;gap:10px;padding:12px;border:1px solid #383838;border-radius:8px;color:#ababab;cursor:pointer}
+.xkm-mode-choices label:has(:checked),.xkm-ads-choices label:has([value="yes"]:checked){color:#82b4ff;border-color:#537caf}
+.xkm-ads-choices label:has([value=""]:checked){color:#ccc;border-color:#777}
+.xkm-mode-choices small{display:block;color:inherit;margin-top:3px;font-size:13px;line-height:1.45}
+.xkm-mode-choices input,.xkm-ads-choices input,.xkm-asn input[type=checkbox]{width:17px;min-width:17px;height:17px;flex:none;margin:2px 0 0;padding:0;accent-color:#74a8ff}
+.xkm-ad-sources,.xkm-asn ul{list-style:none;padding:0}
+.xkm-ad-sources li,.xkm-asn li{padding:8px 0;border-bottom:1px solid #303030;overflow-wrap:anywhere}
+.xkm-ad-sources a{color:#82b4ff}
+.xkm-asn p{color:#ababab;margin:8px 0}
+.xkm-asn-row,.xkm-asn label{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.xkm-asn li{display:grid;grid-template-columns:fit-content(28rem) minmax(8.5rem,10rem) max-content;align-items:center;justify-content:start;gap:8px 12px}
+.xkm-asn li select{width:100%;min-width:0;background:#191919;color:#e5e9f0;border:1px solid #414141;padding:8px}
+.xkm-asn-row input:not([type=checkbox]){width:150px}
+.xkm-mode-choices.routing-draft-change label:has(:checked),
+.xkm-ads-choices.routing-draft-change label:has(:checked){color:#ffda69;border-color:#a98b43;background:#302715}
+.xkm-mode-choices.routing-draft-change input:checked,
+.xkm-ads-choices.routing-draft-change input:checked,
+.xkm-asn .routing-draft-change input[type=checkbox]{accent-color:#ffda69}
+#routingDialog .xkm-asn.routing-draft-change{border-color:#a98b43}
+.xkm-asn li.routing-draft-change label,
+.xkm-asn li.routing-draft-change select{color:#ffda69}
+.xkm-asn li.routing-draft-change select{border-color:#a98b43}
+@media(max-width:480px){.xkm-asn li{grid-template-columns:minmax(0,1fr) auto}.xkm-asn li select{grid-row:2;grid-column:1/-1}}
+</style>
+<h1>XKeen Manager</h1><p>Локальный стенд · ответы роутера и RIPEstat подменены тестовыми данными</p><div id="status"></div>
+<main id="xkm-routing"></main>
+<main id="xkm-sources"></main>
+<pre id="result">RUNNING</pre>
+<script>
+    const cdn77 = 'ext:zkeenip.dat:cdn77';
+    const media = 'ext:geosite_fixture.dat:media';
+    const directCategory = 'ext:geosite_fixture.dat:direct';
+    const blockedCategory = 'ext:geosite_fixture.dat:ads';
+    const adSource = 'ext:geosite_fixture.dat:category-ads-all';
+    const emptyCustom = {vpnDomains: [], directDomains: [], vpnIPs: [], directIPs: []};
+    const selective = {mode: 'selective', asnEnabled: false};
+    const initial = {enabled: [media, cdn77], custom: emptyCustom, options: selective};
+    const profiles = [
+        {id: 'cdn77', name: 'CDN77 включена', ...initial},
+        {
+            id: 'foreign', name: 'Зарубежный трафик',
+            enabled: [], custom: emptyCustom, options: {...selective, mode: 'foreign'}
+        },
+        {
+            id: 'missing', name: 'Недоступная категория',
+            ...initial, enabled: ['ext:geosite_fixture.dat:missing']
+        }
+    ];
+
+    let live = structuredClone(initial);
+    const posts = [];
+    const profilePosts = [];
+    let profilePostReply;
+    let reads = 0;
+    let sourceRoutingUnavailable = false;
+    let datRemoved = false;
+    let referenceFixtures = false;
+    let cdn77Available = true;
+    let systemExceptions;
+    let userLists = [];
+    const datRemoveRequests = [];
+    let adCategories = [adSource];
+    let failedRead = false;
+    let postReply;
+    const confirmations = [];
+    let accept = false;
+    window.confirm = text => {
+        confirmations.push(text);
+        return accept;
+    };
+    window.alert = () => {};
+    window.addEventListener('error', event => {
+        document.querySelector('#result').append('\nERROR ' + event.message);
+    });
+
+    function reply(data, status = 200) {
+        return {ok: status >= 200 && status < 300, status, json: async () => structuredClone(data)};
+    }
+
+    const privateRef = 'ext:geoip_fixture.dat:private';
+    const germany = 'ext:geoip_fixture.dat:DE';
+    const unknownGeo = 'ext:geoip_fixture.dat:ZZ';
+    const domainDE = 'ext:geosite_fixture.dat:DE';
+    const documentedCN = 'ext:geosite_v2fly.dat:geolocation-cn';
+    const referenceCatalog = [
+        {ref: germany, kind: 'ip', name: 'Пользовательская категория', description: 'Пользовательское описание'},
+        {ref: unknownGeo, kind: 'ip', name: 'Код ZZ'},
+        {ref: domainDE, kind: 'domain', name: 'Домены DE'}
+    ];
+    const sourceRefs = [cdn77, directCategory, blockedCategory, adSource, privateRef];
+    window.fetch = async (url, options = {}) => {
+        if (url === 'user-lists-v140.cgi') return reply({lists: userLists});
+        if (url === 'dat-remove-v140.cgi') {
+            datRemoveRequests.push(JSON.parse(options.body));
+            if (datRemoveRequests.length === 1) {
+                return reply({message: 'Источник используется в сохранённых профилях'}, 409);
+            }
+            datRemoved = true;
+            return reply({message: 'Источник удалён'});
+        }
+        if (url === 'sources-v140.cgi') {
+            if (referenceFixtures) {
+                return reply({installed: [
+                    {file: 'geoip_fixture.dat', aliases: [], kind: 'ip',
+                        categories: [{ref: germany, category: 'DE'}]},
+                    {file: 'legacy.dat', aliases: ['zkeen.dat'], kind: 'domain', categories: []},
+                    {file: 'geoip_v2fly.dat', aliases: [], kind: 'ip', categories: []},
+                    {file: 'geosite_xkm_runetfreedom-geosite.dat', aliases: [], kind: 'domain', categories: [],
+                        metadata: {source: 'repository', repositoryId: 'runetfreedom-geosite', description: 'Импорт'}},
+                    {file: 'unknown.dat', aliases: [], kind: 'domain', categories: [],
+                        metadata: {source: 'url', url: 'https://example.invalid/unknown.dat'}}
+                ]});
+            }
+            return reply({installed: datRemoved ? [] : [{
+                file: 'geosite_fixture.dat', aliases: [], kind: 'domain',
+                categories: sourceRefs.map(ref => ({
+                    ref, category: ref.split(':').at(-1), active: true, system: ref === privateRef
+                }))
+            }]});
+        }
+        if (url === 'category-list-v140.cgi?file=geoip_fixture.dat') {
+            const categories = [...Array.from({length: 105}, (_, i) => 'fixture-' + i), 'DE', 'US', 'FR', 'ZZ'];
+            return reply({categories, count: categories.length});
+        }
+        if (url === 'dat-repository-v140.cgi' && !options.method) {
+            return reply({repositories: [{id: 'v2fly-geoip', name: 'V2Fly GeoIP', description: 'IP-категории'}]});
+        }
+        if (url === 'routing-profiles-v140.cgi') {
+            if (!options.method) return reply({profiles});
+            const payload = JSON.parse(options.body);
+            profilePosts.push(payload);
+            if (profilePostReply) return profilePostReply(payload);
+            throw new Error('Unexpected profile action: ' + payload.action);
+        }
+        if (url !== 'routing-v140.cgi') throw new Error('Unexpected request: ' + url);
+        if (options.method === 'POST') {
+            const payload = JSON.parse(options.body);
+            if (payload.action === 'lookup_asn') {
+                if (payload.number === 7) return reply({}, 502);
+                return reply({number:payload.number, enabled:false, action:'vpn',
+                    prefixes:payload.number === 13335 ? ['192.0.2.0/25'] : ['2001:db8::/32']});
+            }
+            posts.push(payload);
+            if (postReply) return postReply(payload);
+            live = {...payload, enabled: [...payload.enabled].reverse()};
+            return reply({message: 'Маршрутизация сохранена'});
+        }
+        if (sourceRoutingUnavailable) return reply({}, 503);
+        reads++;
+        if (failedRead) {
+            failedRead = false;
+            return reply({}, 503);
+        }
+        const rules = [{tag:'custom-asn-vpn', ipCount:243}];
+        if (live.assignments && !live.categoryAssignmentsPending) {
+            for (const action of ['direct', 'block', 'ads']) {
+                const sources = live.assignments[action] || [];
+                if (sources.length) rules.push({tag: 'xkm-category-' + action + '-domain', sources});
+            }
+        }
+        return reply({
+            ...live,
+            available: [media, ...(cdn77Available ? [cdn77] : []), directCategory, blockedCategory, adSource,
+                ...(referenceFixtures ? [...referenceCatalog.map(item => item.ref), documentedCN] : [])],
+            catalog: referenceFixtures ? referenceCatalog : [],
+            systemExceptions,
+            adCategories,
+            assignmentsSaved: !!live.assignments,
+            rules,
+            activeProfile: reads <= 2 ? profiles[0].name : null
+        });
+    };
+</script>
+<script src="../opt/share/www/xkeen-manager/locale-ru.js"></script>
+<script src="../opt/share/www/xkeen-manager/locale-en.js"></script>
+<script src="../opt/share/www/xkeen-manager/locale-v140.js"></script>
+<script src="../opt/share/www/xkeen-manager/category-status-v140.js"></script>
+<script src="../opt/share/www/xkeen-manager/dat-reference-v140.js"></script>
+<script src="../opt/share/www/xkeen-manager/routing-v140.js"></script>
+<script src="../opt/share/www/xkeen-manager/sources-v140.js"></script>
+
+<script>
+const result = document.querySelector('#result');
+const settle = () => new Promise(resolve => setTimeout(resolve, 0));
+const button = name => [...document.querySelectorAll('.xkm-asn button')].find(item => item.textContent === name);
+const form = () => document.querySelector('.xkm-asn-row[hidden]') ??
+    document.querySelectorAll('.xkm-asn-row')[1];
+const rows = () => document.querySelectorAll('.xkm-asn li[data-asn]');
+const apply = document.querySelector('.routing-save');
+const cancel = document.querySelector('.routing-close');
+function check(condition, message) { if (!condition) throw new Error(message); }
+async function add(number) {
+    if (form().hidden) button('Добавить ASN').click();
+    form().querySelector('input').value = number;
+    button('Получить подсети').click();
+    await settle();
+}
+function choose(row, action) {
+    const select = rows()[row].querySelector('select');
+    select.value = action;
+    select.dispatchEvent(new Event('change'));
+}
+async function runAsn() {
+    document.dispatchEvent(new CustomEvent('xkm:tab', {detail:'routing'}));
+    await settle();
+    check(apply.disabled && !document.querySelector('.xkm-asn-row input[type=checkbox]'), 'No ASN master switch');
+    check(document.querySelectorAll('.xkm-mode-choices small').length === 2, 'Both mode descriptions visible');
+    document.querySelector('.xkm-mode-choices [value=foreign]').click();
+    check(!apply.disabled, 'Mode radio changes draft');
+    const activeLabel = group => document.querySelector(group + ' input:checked').closest('label');
+    const yellow = element => getComputedStyle(element).color === 'rgb(255, 218, 105)';
+    check(yellow(activeLabel('.xkm-mode-choices')), 'Edited routing mode is yellow');
+    document.querySelector('.xkm-ads-choices [value=yes]').click();
+    check(yellow(activeLabel('.xkm-ads-choices')), 'Edited ad blocking is yellow');
+    cancel.click();
+    await settle();
+    check(!yellow(activeLabel('.xkm-mode-choices')) && !yellow(activeLabel('.xkm-ads-choices')),
+        'Cancel clears mode and ad blocking highlighting');
+    button('Добавить ASN').click();
+    form().querySelector('input').value = 'AS15169';
+    form().querySelectorAll('button')[1].click();
+    check(form().hidden && rows().length === 0 && apply.disabled, 'Cancel add form preserves the draft');
+    await add('AS7');
+    check(rows().length === 0 && apply.disabled, 'Failed lookup does not add a rule');
+    await add('AS13335');
+    await add('AS15169');
+    check(rows().length === 2, 'ASN entries added as a draft');
+    check(yellow(rows()[0].querySelector('label')) && yellow(rows()[1].querySelector('label')),
+        'Added ASN rows are yellow');
+    choose(0, 'direct');
+    choose(1, 'block');
+    const legacy = () => document.querySelector('.xkm-asn li:not([data-asn])');
+    const legacySelect = legacy().querySelector('select');
+    legacySelect.value = 'block';
+    legacySelect.dispatchEvent(new Event('change'));
+    check(yellow(legacy().querySelector('label')) && !legacy().querySelector('input').checked,
+        'Legacy action changes independently and remains inactive until checked');
+    rows()[0].querySelector('input').click();
+    check(!rows()[1].querySelector('input').checked, 'Rule checkboxes are independent');
+    apply.click();
+    await settle();
+    check(posts.at(-1).options.asn.entries[0].action === 'direct', 'Direct action in CGI payload');
+    check(posts.at(-1).options.asn.entries[1].action === 'block', 'Block action in CGI payload');
+    check(posts.at(-1).options.asn.legacyAction === 'block' && !posts.at(-1).options.asnEnabled,
+        'Legacy action is saved without enabling that group');
+    check(posts.at(-1).options.asn.enabled && posts.at(-1).options.asn.entries[0].enabled &&
+        !posts.at(-1).options.asn.entries[1].enabled, 'One row activates without a master switch');
+    check(apply.disabled && rows()[0].querySelector('select').value === 'direct', 'Saved settings reload');
+    check(!yellow(rows()[0].querySelector('label')), 'Apply clears ASN highlighting');
+    rows()[0].querySelector('button').click();
+    check(rows().length === 1 && !apply.disabled, 'Remove is an unapplied change');
+    check(document.querySelector('.xkm-asn').classList.contains('routing-draft-change'), 'Deletion highlights ASN section');
+    cancel.click();
+    await settle();
+    check(rows().length === 2 && rows()[0].querySelector('select').value === 'direct', 'Cancel restores ASN');
+    result.textContent = 'PASS mode, ASN lookup failure, add, independent actions, apply, remove and cancel';
+    document.documentElement.dataset.result = 'passed';
+}
+if (new URL(location.href).searchParams.has('test')) {
+    runAsn().catch(error => {
+        result.textContent = 'FAIL ' + error.message;
+        document.documentElement.dataset.result = 'failed';
+    });
+} else {
+    result.textContent = '';
+    document.dispatchEvent(new CustomEvent('xkm:tab', {detail:'routing'}));
+}
+</script>

@@ -7,6 +7,13 @@ def system_ip($name):
     (.ruleTag // "") == "" and
     .ip == [("ext:geoip_v2fly.dat:" + $name)];
 
+def ordinary_private:
+    .outboundTag == "direct" and
+    .ip == ["ext:geoip_v2fly.dat:private"] and
+    (.type // "field") == "field" and
+    ((keys - ["type", "ruleTag", "inboundTag", "outboundTag", "ip"]) | length == 0) and
+    ((.inboundTag // []) | sort | . == [] or . == ordinary);
+
 def ordinary_fallback:
     ((del(.type) | keys) == ["inboundTag", "outboundTag"]) and
     ((.inboundTag | sort) == ordinary);
@@ -58,11 +65,22 @@ else
                   select(.value | selective_vpn or ordinary_fallback) | .key] | min)
              else $anchors[0]
              end) as $index |
-            if (any(.[:$index][]; system_ip("private")) | not) or
-               any(.[$index:][]; (.ruleTag // "") | startswith("xkm-"))
+            if any(.[$index:][]; (.ruleTag // "") | startswith("xkm-"))
             then error("Unexpected category routing priorities")
             else
-                .[:$index] +
+                (if any(.[:$index][]; ordinary_private and
+                    ((.ruleTag // "") == "" or .ruleTag == "xkm-private-guard")) then []
+                 # Older templates can run ASN before private. Keep the original
+                 # private rule and guard the ordinary inbounds before ASN.
+                 elif $options.mode == "selective" and .[$index].ruleTag == "custom-asn-vpn" then
+                    [.[$index:][] | select(system_ip("private") and ordinary_private)] |
+                    if length == 1 then
+                        map(. + {type: "field", ruleTag: "xkm-private-guard", inboundTag: ordinary})
+                    else error("Unexpected category routing priorities")
+                    end
+                 else error("Unexpected category routing priorities")
+                 end) as $guard |
+                .[:$index] + $guard +
                 category_rules("block"; "xkm-category-block"; $assignments.block) +
                 category_rules("direct"; "direct"; $assignments.direct) +
                 scoped_rule("domain"; "ads"; "xkm-category-block"; $ads) +

@@ -1,4 +1,4 @@
-# Установка и обслуживание XKeen Manager v1.5.0
+# Установка и обслуживание XKeen Manager v1.5.1-rc.1
 
 [README](README.md) · [English instructions](README.en.md)
 
@@ -31,7 +31,7 @@ sh install.sh install /path/to/routing-original.json
 
 Для имеющейся установки, в том числе после удаления файлов программы с сохранением данных, используйте режим `update`.
 
-## Обновление с v1.4.0
+## Обновление существующей установки
 
 Установщик использует существующий шаблон `routing-original.json` и каталог `/opt/etc/xkeen-manager/v140/backend/routing-catalog.json`.
 

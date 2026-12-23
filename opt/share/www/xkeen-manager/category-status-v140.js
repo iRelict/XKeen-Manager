@@ -20,9 +20,15 @@
             color:#c6ced8;
             background:#232b36;
         }
-        .xkm-category-status[data-state="vpn"] { color:#9bd5ff; background:#183047; }
-        .xkm-category-status[data-state="direct"] { color:#a0f0bf; background:#17342a; }
-        .xkm-category-status[data-state="block"] { color:#ffb4b1; background:#40242b; }
+        .xkm-category-status[data-state="vpn"] { color:#49d68a; background:#17342a; }
+        .xkm-category-status[data-state="direct"] { color:#7eb7e8; background:#183047; }
+        .xkm-category-status[data-state="block"] { color:#ff4545; background:#341b1b; }
+        #routingDialog .routing-category-action, #routingDialog .xkm-asn select {
+            color:#fff !important; color-scheme:dark; background:#171717;
+        }
+        #routingDialog .routing-category-action option, #routingDialog .xkm-asn select option {
+            color:#fff; background:#171717;
+        }
         .xkm-category-status[data-state="system"] { color:#ffe08b; background:#302b20; }
         .xkm-category-legend {
             display:flex;

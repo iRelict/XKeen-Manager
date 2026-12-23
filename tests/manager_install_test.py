@@ -138,6 +138,28 @@ def update(stand, legacy):
     assert stand.cgi("autocheck.cgi") == {"enabled": True}
 
 
+def default_ad_categories(stand):
+    refs = {f"ext:geosite_v2fly.dat:{code}" for code in ("category-ads", "category-ads-all")}
+    write_assets(stand.work, read(stand.template), stand.catalog + [{"ref": ref} for ref in sorted(refs)])
+    stand.xkeen = snapshot(stand.xkeen)
+    stand.run("install", stand.template)
+    catalog = stand.work / BACKEND / "routing-catalog.json"
+    assert {entry["ref"] for entry in read(catalog)} == refs
+    installed = catalog.read_bytes()
+    stand.run("update")
+    assert catalog.read_bytes() == installed
+
+    removal = stand.work / BACKEND / "routing-catalog-edit.sh"
+    localized = removal.read_text(encoding="utf-8").replace("/opt/", "./opt/")
+    removal.write_text(localized, encoding="utf-8", newline="\n")
+    env = dict(stand.env, PATH=os.pathsep.join((str(stand.opt / "bin"), stand.env["PATH"])))
+    for ref in sorted(refs):
+        proc = subprocess.run([stand.shell, removal, "remove", ref], cwd=stand.work,
+                              env=env, encoding="utf-8", capture_output=True, timeout=30)
+        assert proc.returncode == 2 and "is protected" in proc.stderr, (proc.stdout, proc.stderr)
+    assert catalog.read_bytes() == installed
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--shell", type=Path, default=Path(shutil.which("sh") or "sh"))
@@ -147,9 +169,13 @@ def main():
     parser.add_argument("--tools", type=Path, action="append", default=[])
     models = ("KN-1011", "NC-1012")
     parser.add_argument("--model", choices=models)
+    cases = (clean_install, update, default_ad_categories)
+    parser.add_argument("--case", choices=[case.__name__ for case in cases])
     args = parser.parse_args()
     for model in (args.model,) if args.model else models:
-        for case in (clean_install, update):
+        for case in cases:
+            if args.case and args.case != case.__name__:
+                continue
             with tempfile.TemporaryDirectory(prefix="xkm-installer-") as work:
                 stand = Stand(Path(work), model, args)
                 if case is update:

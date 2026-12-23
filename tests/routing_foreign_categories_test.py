@@ -419,12 +419,15 @@ def verify_selective_priorities(fixture):
 def verify_ad_block(fixture):
     work = fixture.work
     ads = "ext:geosite_ads_fixture.dat:category-ads-all"
+    additional_ads = [f"ext:geosite_ads_fixture.dat:{code}" for code in
+                      ("category-ads", "category-ads-and-telemetry", "category-ads-ir")]
     lookalike = "ext:geosite_ads_fixture.dat:category-ads-extra"
     ip_ads = "ext:geoip_ads_fixture.dat:category-ads"
     catalog = fixture.catalog + [
         {"ref": ads, "kind": "domain", "name": "Ads and trackers"},
         {"ref": lookalike, "kind": "domain", "name": "Other domains"},
         {"ref": ip_ads, "kind": "ip", "name": "Other networks"},
+        *({"ref": ref, "kind": "domain", "name": ref.split(":")[-1]} for ref in additional_ads),
     ]
     write(work / BACKEND / "routing-catalog.json", catalog)
     write_assets(work, fixture.base, catalog)
@@ -435,7 +438,8 @@ def verify_ad_block(fixture):
     opted_in = {**plain, "ads": [ads]}
     custom = {**EMPTY_CUSTOM, "directDomains": ["exception.example"]}
     initial = fixture.routing()
-    assert initial["adCategories"] == [ads] and "ads" not in initial["assignments"]
+    all_ads = sorted([ads, *additional_ads])
+    assert initial["adCategories"] == all_ads and "ads" not in initial["assignments"]
 
     for mode in ("foreign", "selective"):
         options = {**fixture.options, "mode": mode}
@@ -482,6 +486,9 @@ def verify_ad_block(fixture):
     assert tag in [rule["tag"] for rule in fixture.routing()["rules"]]
     print("PASS an explicit VPN choice takes priority, profile update is passive, and its application restores ads")
 
+    fixture.apply({**plain, "ads": all_ads}, options, custom)
+    rules = read(work / LIVE)["routing"]["rules"]
+    assert next(rule for rule in rules if rule.get("ruleTag") == tag)["domain"] == all_ads
     fixture.apply({**plain, "ads": []}, options, custom)
     state = fixture.routing()
     assert "ads" not in state["assignments"] and tag not in [rule["tag"] for rule in state["rules"]]

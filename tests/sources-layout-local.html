@@ -1,0 +1,258 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<title>XKeen Manager · Проверка вкладки «Источники»</title>
+<style>body{background:#090909;color:#eee;font:16px system-ui} [hidden]{display:none!important}</style>
+<div id="status"></div>
+<main id="xkm-routing"></main>
+<main id="xkm-sources"></main>
+<pre id="result">RUNNING</pre>
+<script>
+const builtin = 'ext:zkeenip.dat:youtube';
+const managed = 'ext:geoip_zkeenip.dat:telegram';
+const privateRef = 'ext:geoip_v2fly.dat:private';
+const ruRef = 'ext:geoip_v2fly.dat:ru';
+const sourceFile = 'geoip_zkeenip.dat';
+let included = true;
+let confirmRemove = false;
+let allowRemove = false;
+let requests = [];
+let categoryRequests = [];
+let mode = 'selective';
+let profileName = 'Выборочная';
+const adRef = 'ext:geosite_v2fly.dat:category-ads';
+const upstreamHash = 'a'.repeat(64);
+const snapshotFile = 'geosite_xkm_runetfreedom-base.dat';
+const extraAdRefs = ['category-ads-and-telemetry', 'category-ads-ir'].map(code => 'ext:geosite_v2fly.dat:' + code);
+window.confirm = () => confirmRemove;
+const respond = (value, status = 200) =>
+    ({ok: status >= 200 && status < 300, json: async () => structuredClone(value)});
+const routing = () => ({
+    options:{mode, asnEnabled:false}, custom:{},
+    available:[builtin, ...(included ? [managed] : []), ...extraAdRefs],
+    enabled:mode === 'selective' ? [builtin] : [], rules:[], sourceAliases:{'zkeenip.dat':sourceFile},
+    assignments:{vpn:[builtin],direct:[],block:[]},
+    adCategories:extraAdRefs, catalog:included ? [{ref:managed,kind:'ip',name:'Telegram'}] : []
+});
+window.fetch = async (url, options = {}) => {
+    if (url === 'routing-v140.cgi' && !options.method) return respond(routing());
+    if (url === 'routing-v140.cgi' && options.method === 'POST') {
+        const draft = JSON.parse(options.body);
+        if (draft.assignments.vpn[0] !== builtin) throw new Error('Selective VPN preference was lost');
+        mode = draft.options.mode;
+        return respond({message:'Маршрутизация сохранена'});
+    }
+    if (url === 'routing-profiles-v140.cgi' && !options.method)
+        return respond({profiles:[{...routing(),id:'selective',name:profileName,options:{mode:'selective',asnEnabled:false}}]});
+    if (url === 'routing-profiles-v140.cgi' && options.method === 'POST') {
+        const draft = JSON.parse(options.body);
+        if (draft.action !== 'rename') throw new Error('Unexpected profile action');
+        profileName = draft.name;
+        return respond({message:'Профиль переименован'});
+    }
+    if (url === 'user-lists-v140.cgi' && !options.method) return respond({lists:[]});
+    if (url === 'dat-repository-v140.cgi' && !options.method) return respond({maxDownloadSize:33554432, repositories:[
+        {id:'runetfreedom-geosite',name:'RunetFreedom GeoSite',description:'GeoSite',downloadSize:95398983},
+        {id:'runetfreedom-geoip',name:'RunetFreedom GeoIP',description:'GeoIP',downloadSize:18146200},
+        {id:'v2fly-geoip',name:'V2Fly GeoIP',description:'GeoIP',downloadSize:null}
+    ]});
+    if (url === 'category-list-v140.cgi?file=' + sourceFile) {
+        return respond({categories:[...Array.from({length:1555}, (_, i) => 'test' + (i + 1)), 'ru', 'us', 'xk', 'cloudflare']});
+    }
+    if (url === 'category-v140.cgi' && options.method === 'POST') {
+        categoryRequests.push(JSON.parse(options.body));
+        if (categoryRequests.length === 1) return respond({message:'Тестовая ошибка проверки'}, 422);
+        return respond({message:'Категория добавлена'}, 201);
+    }
+    if (url === 'sources-v140.cgi') return respond({installed:[
+        {file:sourceFile, kind:'ip', aliases:['zkeenip.dat'], categories:[
+            {ref:builtin,category:'youtube',system:false,removable:false},
+            ...(included ? [{ref:managed,category:'telegram',system:false,removable:true}] : [])
+        ]},
+        {file:'geoip_v2fly.dat', kind:'ip', aliases:[], categories:[
+            {ref:privateRef,category:'private',system:true,removable:false},
+            {ref:ruRef,category:'ru',system:true,removable:false}
+        ]},
+        {file:'geosite_v2fly.dat', kind:'domain', aliases:[], categories:[
+            {ref:adRef,category:'category-ads',adDefault:true,removable:false}
+        ]},
+        {file:snapshotFile,kind:'domain',aliases:[],
+            metadata:{source:'local',description:'RunetFreedom snapshot: ru-blocked and telegram; upstream SHA-256 ' + upstreamHash},
+            categories:['ru-blocked','telegram'].map(category=>({category,ref:`ext:${snapshotFile}:${category}`}))},
+        {file:'geoip_xkm_runetfreedom-base.dat',kind:'ip',aliases:[],
+            metadata:{source:'local',description:'RunetFreedom snapshot: re-filter; upstream SHA-256 ' + upstreamHash},
+            categories:[{category:'re-filter',ref:'ext:geoip_xkm_runetfreedom-base.dat:re-filter'}]}
+    ]});
+    if (url === 'category-edit-v140.cgi') {
+        requests.push(JSON.parse(options.body));
+        if (!allowRemove) return respond({message:'Категория используется в сохранённых профилях'}, 409);
+        included = false;
+        return respond({message:'Категория удалена из каталога'});
+    }
+    throw new Error('Unexpected request: ' + url);
+};
+</script>
+<script src="../opt/share/www/xkeen-manager/locale-ru.js"></script>
+<script src="../opt/share/www/xkeen-manager/locale-en.js"></script>
+<script src="../opt/share/www/xkeen-manager/locale-v140.js"></script>
+<script src="../opt/share/www/xkeen-manager/category-status-v140.js"></script>
+<script src="../opt/share/www/xkeen-manager/dat-reference-v140.js"></script>
+<script src="../opt/share/www/xkeen-manager/routing-v140.js"></script>
+<script src="../opt/share/www/xkeen-manager/sources-v140.js"></script>
+<script>
+const status = document.getElementById('result');
+const require = (condition, name) => { if (!condition) throw new Error(name); };
+const settle = () => new Promise(resolve => setTimeout(resolve, 0));
+const tab = name => document.dispatchEvent(new CustomEvent('xkm:tab',{detail:name}));
+const source = ref => [...document.querySelectorAll('#xkm-sources .category-item')]
+    .find(el => el.title.startsWith(ref));
+const action = ref => [...document.querySelectorAll('.routing-category-action')]
+    .find(el => el.dataset.source === ref);
+async function test() {
+    tab('routing');
+    await settle();
+    const group = action(builtin).closest('.routing-source-group');
+    require(group.querySelector('h4').textContent === sourceFile, 'Installed filename names the group');
+    require(group === action(managed).closest('.routing-source-group'), 'Alias and canonical ref share a group');
+    require(action(builtin).value === 'vpn' && action(managed).value === '', 'Saved direction choices preserved');
+    require(extraAdRefs.every(ref => action(ref).closest('.routing-option').hidden), 'Additional advertising categories have no ordinary routing controls');
+    require(extraAdRefs.every(ref => document.querySelector('.xkm-ads-choices').parentElement.textContent.includes(ref.split(':').at(-1))),
+        'Additional advertising categories appear in the advertising block');
+    const routingMode = value => document.querySelector('.xkm-mode-choices input[value="' + value + '"]').click();
+    const badge = () => action(builtin).parentElement.querySelector('.xkm-category-status');
+    require(getComputedStyle(action(builtin)).color === 'rgb(255, 255, 255)' &&
+        getComputedStyle(action(managed)).color === 'rgb(255, 255, 255)' &&
+        parseFloat(getComputedStyle(action(builtin)).fontSize) < 20, 'Enabled and inactive choices are compact and white');
+    routingMode('foreign');
+    require(action(builtin).value === '' && badge().dataset.state === 'inactive', 'Foreign draft displays inactive VPN in both places');
+    document.querySelector('.routing-save').click();
+    await settle();
+    require(mode === 'foreign' && action(builtin).value === '' && badge().dataset.state === 'inactive',
+        'Applied foreign mode displays matching menu and status');
+    routingMode('selective');
+    require(action(builtin).value === 'vpn', 'Switching back restores the saved VPN selection');
+    document.querySelector('.routing-save').click();
+    await settle();
+    const profiles = document.querySelector('.routing-profile-select');
+    profiles.value = 'selective';
+    profiles.dispatchEvent(new Event('change'));
+    document.querySelector('.routing-profile-rename').click();
+    const renameDialog = document.querySelector('.routing-rename-dialog');
+    require(renameDialog.open, 'Rename opens an in-page dialog');
+    renameDialog.querySelector('input').value = 'Новая выборочная';
+    renameDialog.querySelector('[type=submit]').click();
+    await settle();
+    require(!renameDialog.open && profileName === 'Новая выборочная', 'Rename saves through profile API');
+    const errors = document.getElementById('routing-errors-blockDomains');
+    const blockDomains = document.querySelector(`[aria-describedby="${errors.id}"]`);
+    const apply = document.querySelector('.routing-save');
+    blockDomains.value = 'example.com\nrutracker.сс\n\nmedow\\.club\nинцест.org';
+    blockDomains.dispatchEvent(new Event('input'));
+    require(apply.disabled && blockDomains.getAttribute('aria-invalid') === 'true', 'Invalid lines block apply');
+    require(errors.children.length === 3 && errors.children[0].textContent.includes('2 · rutracker.сс') &&
+        errors.children[1].textContent.includes('4 · medow\\.club') &&
+        errors.children[2].textContent.includes('5 · инцест.org'), 'Original line numbers and values appear next to field');
+    require([...blockDomains.parentElement.querySelectorAll('.routing-invalid-line')].map(row => row.textContent)
+        .join('|') === 'rutracker.сс|medow\\.club|инцест.org', 'Only invalid lines are highlighted in the editor');
+    blockDomains.value = 'example.com\nrutracker.cc\nmedow.club\nxn--e1afprfv.org';
+    blockDomains.dispatchEvent(new Event('input'));
+    require(!apply.disabled && errors.hidden && !blockDomains.hasAttribute('aria-invalid'), 'Corrections clear errors and allow apply');
+    require(!blockDomains.parentElement.querySelector('.routing-invalid-line'), 'Corrected lines lose their highlight');
+    blockDomains.value = '';
+    blockDomains.dispatchEvent(new Event('input'));
+    tab('sources');
+    await settle();
+    const snapshotRow = [...document.querySelectorAll('#source-rows tr')].find(row => row.textContent.includes(snapshotFile));
+    const snapshotRows = [...document.querySelectorAll('#source-rows tr')].filter(row => row.querySelector('.source-checksum'));
+    require(snapshotRows.length === 2 && snapshotRows.every(row => {
+        const link = row.querySelector('.source-repository');
+        return link?.href === 'https://github.com/runetfreedom/russia-v2ray-rules-dat' && !link.closest('details');
+    }), 'Both local snapshots link to their upstream repository outside checksum details');
+    const checksum = snapshotRow.querySelector('details.source-checksum');
+    require(!checksum.open && checksum.querySelector('code').textContent === upstreamHash &&
+        checksum.parentElement.firstChild.textContent === 'Выборка категорий RuNetFreedom' &&
+        [...snapshotRow.querySelectorAll('.category-item')].map(item => item.textContent).join('|') === 'ru-blocked|telegram',
+        'Snapshot description is short and its registered categories remain visible');
+    checksum.querySelector('summary').click();
+    require(checksum.open && getComputedStyle(checksum.querySelector('code')).wordBreak === 'break-all',
+        'Upstream checksum can be expanded and wraps inside the cell');
+    document.querySelector('#xkm-sources .source-row-actions button').click();
+    await settle();
+    const choiceForm = document.getElementById('category-title').closest('.xkm-category-form');
+    const picker = choiceForm.querySelector('select[size]');
+    const search = choiceForm.querySelector('input[type=search]');
+    require(picker.options.length === 1559, 'Full database index displayed in a single list');
+    const countries = [...choiceForm.querySelectorAll('button')].find(button => button.textContent === 'Скрыть страны');
+    const add = choiceForm.querySelector('#category-save');
+    const closeChoice = choiceForm.querySelector('#category-cancel');
+    require(add.nextElementSibling === countries && countries.nextElementSibling === closeChoice, 'Country filter is between add and cancel');
+    countries.click();
+    require(picker.options.length === 1556 && [...picker.options].some(option => option.value === 'cloudflare') &&
+        ![...picker.options].some(option => ['ru', 'xk'].includes(option.value)), 'Only country codes are hidden');
+    countries.click();
+    require(picker.options.length === 1559 && [...picker.options].some(option => option.value === 'xk'),
+        'Country categories can be shown again');
+    search.value = 'test1555';
+    search.dispatchEvent(new Event('input'));
+    require(picker.options.length === 1 && picker.options[0].value === 'test1555', 'Search reaches the last category');
+    picker.value = 'test1555';
+    picker.dispatchEvent(new Event('change'));
+    add.click();
+    await settle();
+    require(categoryRequests.length === 1 && categoryRequests[0].file === sourceFile &&
+        categoryRequests[0].category === 'test1555' && choiceForm.textContent.includes('Тестовая ошибка проверки') &&
+        picker.value === 'test1555' && !picker.disabled && !add.disabled, 'Request reaches the API and errors allow a retry');
+    add.click();
+    await settle();
+    require(categoryRequests.length === 2 && picker.options.length === 0 && add.disabled && !picker.disabled,
+        'Successful retry removes the added category from the picker');
+    closeChoice.click();
+    const sourceButton = text => [...document.querySelectorAll('#xkm-sources button')]
+        .find(button => button.textContent.trim() === text);
+    sourceButton('+ Добавить источник').click();
+    sourceButton('Из репозитория').click();
+    await settle();
+    const sizes = [...document.querySelectorAll('.source-download-size')];
+    require(sizes.length === 3 && /90[,.]98/.test(sizes[0].textContent) &&
+        sizes[0].textContent.includes('32') && sizes[0].parentElement.parentElement.querySelector('button').disabled &&
+        sizes[1].textContent.includes('17') && !sizes[1].parentElement.parentElement.querySelector('button').disabled &&
+        sizes[2].textContent.includes('неизвестен'), 'Download sizes and limits are visible before installation: ' +
+        sizes.map(size => size.textContent).join(' | '));
+    sourceButton('Закрыть').click();
+    require([...document.querySelectorAll('#xkm-sources th')].some(th => th.textContent === 'Категории источников'), 'Column renamed');
+    require(!document.querySelector('#xkm-sources .xkm-category-status, #xkm-sources .xkm-category-legend'), 'No routing badges or legend');
+    const link = document.querySelector('#xkm-sources .source-repository');
+    require(link && getComputedStyle(link).color === 'rgb(103, 214, 157)', 'Green repository link');
+    require(source(privateRef).textContent.includes('локальные сети') &&
+        source(ruRef).textContent.includes('российские IP'), 'System explanations');
+    require(!source(builtin).querySelector('button') && !source(privateRef).querySelector('button') &&
+        !source(ruRef).querySelector('button'), 'Template and protected categories stay read-only');
+    require(!source(adRef).querySelector('button') && source(adRef).textContent.includes('защищена'),
+        'Inactive default ad category is protected');
+    const button = source(managed).querySelector('button');
+    require(button?.textContent === 'Убрать из списка' &&
+        source(managed).querySelectorAll('button').length === 1, 'Only inline removal remains');
+    button.click();
+    require(!requests.length, 'Cancellation sends no request');
+    confirmRemove = true;
+    button.click();
+    await settle();
+    require(requests[0]?.action === 'remove' && requests[0]?.ref === managed &&
+        source(managed).parentElement.textContent.includes('сохранённых профилях'), 'Dependency error appears near category');
+    allowRemove = true;
+    button.click();
+    await settle();
+    require(!source(managed) && source(builtin) &&
+        document.querySelector('#source-rows').textContent.includes(sourceFile), 'Removal keeps source and other categories');
+    tab('routing');
+    await settle();
+    require(!action(managed) && action(builtin).value === 'vpn', 'Routing refresh preserves other choices');
+    status.textContent = 'PASS routing, custom validation, full category search, protection and removal';
+    document.documentElement.dataset.result = 'passed';
+}
+test().catch(error => {
+    status.textContent = 'FAIL ' + error.message;
+    document.documentElement.dataset.result = 'failed';
+});
+</script>
+</html>

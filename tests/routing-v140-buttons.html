@@ -170,8 +170,8 @@
         .find(select => select.dataset.source === ref);
     const cdn = () => action(cdn77);
     const routingBadge = ref => action(ref).parentElement.querySelector('.xkm-category-status');
-    const sourceBadge = ref => [...document.querySelectorAll('#source-rows .category-item')]
-        .find(item => item.title === ref).querySelector('.xkm-category-status');
+    const sourceCategory = ref => [...document.querySelectorAll('#source-rows .category-item')]
+        .find(item => item.title === ref);
 
     function contrast(element) {
         const {color, backgroundColor} = getComputedStyle(element);
@@ -592,28 +592,21 @@
         await settled();
         for (const [ref, state] of expected) {
             const editor = routingBadge(ref);
-            const source = sourceBadge(ref);
-            assert(editor.dataset.state === state && source.dataset.state === state &&
-                editor.textContent === source.textContent &&
-                getComputedStyle(editor).color === getComputedStyle(source).color,
-                'Editor and sources show the same applied status for ' + ref);
+            assert(editor.dataset.state === state &&
+                sourceCategory(ref).textContent.trim() === ref.split(':').at(-1),
+                'Routing shows the active assignment and Sources shows the category name for ' + ref);
         }
-        assert(sourceBadge(privateRef).dataset.state === 'system' &&
-            sourceBadge(privateRef).textContent.includes('защищена'), 'Private remains marked as protected');
+        assert(sourceCategory(privateRef).querySelector('.category-system-note') &&
+            !sourceCategory(privateRef).querySelector('button'), 'Private remains marked as protected');
 
-        const legends = [...document.querySelectorAll('.xkm-category-legend')];
-        assert(legends.length === 2, 'Both views explain the palette');
-        for (const legend of legends) {
-            const tags = [...legend.children];
-            assert(tags.length === 5 && new Set(tags.map(tag => getComputedStyle(tag).color)).size === 5 &&
-                tags.every(tag => tag.textContent && contrast(tag) >= 7), 'Five distinct text labels meet 7:1 contrast');
-        }
+        assert(!document.querySelector('#xkm-sources .xkm-category-legend, #xkm-sources .xkm-category-status'),
+            'Sources contains no routing legend or assignment badges');
         sourceRoutingUnavailable = true;
         tab('sources');
         await settled();
-        assert(sourceBadge(directCategory).dataset.state === 'unknown' &&
-            sourceBadge(privateRef).dataset.state === 'system', 'Unavailable routing does not invent an assignment');
-        result.append('\nPASS shared status palette, 7:1 contrast, live states and unavailable routing');
+        assert(sourceCategory(directCategory).textContent === directCategory.split(':').at(-1) &&
+            sourceCategory(privateRef).querySelector('.category-system-note'), 'Sources does not need the routing response');
+        result.append('\nPASS routing assignments, concise Sources labels and unavailable routing');
 
         const row = document.querySelector('#source-rows tr');
         const remove = row.querySelector('button.delete');

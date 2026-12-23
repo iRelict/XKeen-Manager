@@ -129,7 +129,7 @@ if [ "$action" = save ]; then
                 name:$name,
                 enabled:$enabled,
                 custom:$custom,
-                options:$options,
+                options: ($options + {asn:$category_state.asn}),
                 assignments:$category_state.assignments
             }]
         end
@@ -165,6 +165,7 @@ else
             --slurpfile catalog "$BACKEND/routing-catalog.json" \
             --slurpfile live "$LIVE" '
             include "routing-assignments";
+            include "routing-asn";
             (($original[0] | vpn_refs) + [$catalog[0][].ref]) as $available |
             (($original[0] | vpn_domain_refs) + [$catalog[0][] | select(.kind == "domain") | .ref]
                 | ad_candidates) as $ad_allowed |
@@ -178,7 +179,8 @@ else
             select(.options.mode == "foreign" or all(.enabled[];
                 . as $source | ($available | index($source)) != null)) |
             . as $request |
-            ($profiles[0].profiles[] | select(.id == $id) | .assignments) as $previous |
+            ($profiles[0].profiles[] | select(.id == $id)) as $old_profile |
+            $old_profile.assignments as $previous |
             ($request.assignments //
                 (if $previous == null then null
                  elif .options.mode == "foreign" then $previous
@@ -188,7 +190,10 @@ else
             {
                 enabled: (if .options.mode == "foreign" then []
                     else ($assignments.vpn // .enabled) end),
-                options: (.options | {mode, asnEnabled})
+                options: (.options | {mode, asnEnabled} +
+                    (if .asn != null then {asn:(.asn | validate_asn)}
+                     elif $old_profile.options.asn != null then {asn:$old_profile.options.asn}
+                     else {} end))
             } +
             (if $assignments == null then {}
              else {assignments: ($assignments | validate_assignments($available; $ad_allowed))}

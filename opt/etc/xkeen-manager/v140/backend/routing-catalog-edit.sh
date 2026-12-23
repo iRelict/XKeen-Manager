@@ -51,6 +51,10 @@ if [ "$action" = edit ]; then
 
 else
 
+    if jq -ne -L "$DIR" --arg ref "$ref" 'include "routing-ad-defaults"; $ref | protected_ad_category'; then
+        fail 2 "Default advertising category is protected"
+    fi
+
     active=$(jq -r --arg ref "$ref" '
         [.routing.rules[] |
             ((.domain // []) + (.ip // []))[] |

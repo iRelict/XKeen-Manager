@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+*.dat
+*.log
+*.tar.gz
+*.zip
+*.sha256

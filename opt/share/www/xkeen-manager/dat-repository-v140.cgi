@@ -23,6 +23,16 @@ error() {
     response "$1" "$(jq -nc --arg message "$2" '{message:$message}')"
 }
 
+repository_size() {
+    headers=$(curl -q -fsSIL --proto '=https' --proto-redir '=https' \
+        --connect-timeout 4 --max-time 8 --max-redirs 5 "$1" 2>/dev/null) || return 1
+    printf '%s\n' "$headers" | awk '
+        /^HTTP\// { bytes=""; status=$2 }
+        tolower($1) == "content-length:" { bytes=$2; sub(/\r$/, "", bytes) }
+        END { if (status == 200 && bytes ~ /^[1-9][0-9]*$/) print bytes; else exit 1 }
+    '
+}
+
 [ "${REMOTE_USER:-}" = admin ] &&
 [ "${HTTP_HOST:-}" = 192.168.1.1:8080 ] ||
     error "403 Forbidden" "Доступ запрещён"
@@ -33,7 +43,21 @@ trap 'exit 1' HUP INT TERM
 
 case "${REQUEST_METHOD:-}" in
     GET)
-        jq -c '.[]' "$CATALOG" > "$work/entries"
+        jq -c '.[]' "$CATALOG" > "$work/entries" ||
+            error "500 Internal Server Error" "Ошибка каталога"
+
+        # Probe only configured URLs. Each request fetches response headers only.
+        while IFS= read -r entry; do
+            id=$(printf '%s' "$entry" | jq -er '.id | strings') ||
+                error "500 Internal Server Error" "Ошибка каталога"
+            case "$id" in
+                ''|*[!a-z0-9-]*) error "500 Internal Server Error" "Ошибка каталога" ;;
+            esac
+            url=$(printf '%s' "$entry" | jq -er '.url | strings | select(startswith("https://"))') ||
+                error "500 Internal Server Error" "Ошибка каталога"
+            (repository_size "$url" > "$work/size-$id" || :) &
+        done < "$work/entries"
+        wait
 
         while IFS= read -r entry; do
             id=$(printf '%s' "$entry" | jq -r '.id')
@@ -48,6 +72,10 @@ case "${REQUEST_METHOD:-}" in
 
             exists=false
             installed=false
+            size=
+            if [ -s "$work/size-$id" ]; then
+                IFS= read -r size < "$work/size-$id" || size=
+            fi
 
             if [ -e "$DAT/$file" ] || [ -L "$DAT/$file" ]; then
                 exists=true
@@ -68,11 +96,12 @@ case "${REQUEST_METHOD:-}" in
                 --arg file "$file" \
                 --argjson exists "$exists" \
                 --argjson installed "$installed" \
-                '. + {file:$file,exists:$exists,installed:$installed}'
+                --argjson size "${size:-null}" \
+                '. + {file:$file,exists:$exists,installed:$installed,downloadSize:$size}'
 
         done < "$work/entries" > "$work/result"
 
-        result=$(jq -sc '{repositories:.}' "$work/result")
+        result=$(jq -sc '{repositories:., maxDownloadSize:33554432}' "$work/result")
 
         response "200 OK" "$result"
         ;;

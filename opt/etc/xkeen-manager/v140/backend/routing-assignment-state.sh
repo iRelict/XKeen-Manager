@@ -18,9 +18,11 @@ read_assignments() (
     printf '%s\n' "$snapshot" | jq -ce -L "$ASSIGNMENT_DIR" "$@" '
         include "routing-assignments";
         # An existing state file must provide exactly one object.
-        ([$stored[] | objects] | select(length == 1) | .[0][$key]) as $saved |
+        ([$stored[] | objects] | select(length == 1) | .[0]) as $store |
+        $store[$key] as $saved |
         {
             assignments: ($saved // active_assignments),
+            asn: ($store["asn:" + $key] // {enabled:false, entries:[]}),
             saved: ($saved != null)
         }
     '
@@ -32,9 +34,10 @@ write_assignments() (
     target=$(mktemp "$ASSIGNMENT_DIR/.routing-assignments.XXXXXX") || exit 1
     trap 'rm -f "$target"' EXIT
 
-    printf '%s\n%s\n' "$3" "$4" |
+    printf '%s\n%s\n%s\n' "$3" "$4" "$5" |
         jq -se --arg old "$old_key" --arg new "$new_key" '
-            (if .[0].saved then {($old): .[0].assignments} else {} end) + {($new): .[1]}
+            (if .[0].saved then {($old): .[0].assignments, ("asn:" + $old): .[0].asn} else {} end) +
+            {($new): .[1], ("asn:" + $new): .[2]}
         ' > "$target" &&
         mv -f "$target" "$ASSIGNMENT_DIR/routing-assignments.json"
 )

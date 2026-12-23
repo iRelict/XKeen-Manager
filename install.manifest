@@ -9,7 +9,9 @@
 755 etc/xkeen-manager/routing-prepare.sh
 755 etc/xkeen-manager/traffic.sh
 644 etc/xkeen-manager/v140/backend/routing-assignment-state.sh
+644 etc/xkeen-manager/v140/backend/routing-ad-defaults.jq
 644 etc/xkeen-manager/v140/backend/routing-assignments.jq
+644 etc/xkeen-manager/v140/backend/routing-asn.jq
 644 etc/xkeen-manager/v140/backend/routing-build.jq
 755 etc/xkeen-manager/v140/backend/routing-catalog-add.sh
 755 etc/xkeen-manager/v140/backend/routing-catalog-edit.sh

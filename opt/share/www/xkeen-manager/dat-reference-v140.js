@@ -47,7 +47,7 @@
         'KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MF MG MH MK ML MM MN MO MP MQ MR MS ' +
         'MT MU MV MW MX MY MZ NA NC NE NF NG NI NL NO NP NR NU NZ OM PA PE PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS ' +
         'RU RW SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW ' +
-        'TZ UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS YE YT ZA ZM ZW'
+        'TZ UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS XK YE YT ZA ZM ZW'
     ).split(' '));
     const regionLocales = xkmLocale() === 'en-US' ? ['en', 'ru'] : ['ru', 'en'];
     const regionNames = typeof Intl.DisplayNames === 'function'
@@ -56,9 +56,13 @@
         : [];
     const countries = new Map();
 
+    function isCountry(code) {
+        return countryCodes.has(code.toUpperCase());
+    }
+
     function country(code) {
         const iso = code.toUpperCase();
-        if (!countryCodes.has(iso)) return [];
+        if (!isCountry(code)) return [];
         if (!countries.has(iso)) {
             countries.set(iso, regionNames.map(names => names.of(iso)).filter(Boolean));
         }
@@ -106,5 +110,5 @@
         return values.filter(Boolean).join(' ').normalize('NFC').toLowerCase().replace(/ё/g, 'е').trim();
     }
 
-    window.xkmDatReference = {database, category, repositoryLink, searchKey};
+    window.xkmDatReference = {database, category, repositoryLink, searchKey, isCountry};
 })();

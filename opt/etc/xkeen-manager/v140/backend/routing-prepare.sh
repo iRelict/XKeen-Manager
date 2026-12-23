@@ -62,6 +62,10 @@ ASN=$(jq -ce '
     end
 ' "$tmp/live.json")
 
+CURRENT_ASN=$(printf '%s\n' "$PREVIOUS_STATE" | jq -ce '.asn')
+REQUESTED_ASN=$(printf '%s\n' "${6:-$CURRENT_ASN}" |
+    jq -ce -L "$DIR" 'include "routing-asn"; validate_asn')
+
 # XKM_ROUTING_OPTIONS
 
 CURRENT_OPTIONS=$(jq -ce \
@@ -113,10 +117,13 @@ generate() {
         > "$tmp/build4.json" || return 1
 
     jq -L "$DIR" --argjson known "$KNOWN" --argjson assignments "$1" --argjson options "$3" \
-        -f "$DIR/routing-category-rules.jq" "$tmp/build4.json"
+        -f "$DIR/routing-category-rules.jq" "$tmp/build4.json" > "$tmp/build5.json" || return 1
+    jq -L "$DIR" --argjson options "$3" --argjson asn "$4" '
+        include "routing-asn"; asn_rules($asn) | legacy_asn_action($asn; $options)
+    ' "$tmp/build5.json"
 }
 
-generate "$CURRENT_ACTIVE" "$CURRENT_CUSTOM" "$CURRENT_OPTIONS" > "$tmp/expected.json"
+generate "$CURRENT_ACTIVE" "$CURRENT_CUSTOM" "$CURRENT_OPTIONS" "$CURRENT_ASN" > "$tmp/expected.json"
 
 jq -Sc . "$tmp/expected.json" > "$tmp/expected.norm"
 
@@ -135,7 +142,7 @@ require_validated_snapshot() {
     }
 }
 
-generate "$ASSIGNMENTS" "$CUSTOM" "$OPTIONS" > "$tmp/configs/05_routing.json"
+generate "$ASSIGNMENTS" "$CUSTOM" "$OPTIONS" "$REQUESTED_ASN" > "$tmp/configs/05_routing.json"
 
 if jq -e 'any(.routing.rules[]; .outboundTag == "xkm-category-block")' \
         "$tmp/configs/05_routing.json" >/dev/null; then
@@ -186,8 +193,8 @@ jq -Sc . "$NEW" > "$tmp/new.norm"
 
 if cmp -s "$tmp/new.norm" "$tmp/live.norm"; then
     require_validated_snapshot
-    if [ "$CURRENT" != "$ASSIGNMENTS" ]; then
-        write_assignments "$(cat "$tmp/live.norm")" "$(cat "$tmp/new.norm")" "$PREVIOUS_STATE" "$ASSIGNMENTS"
+    if [ "$CURRENT" != "$ASSIGNMENTS" ] || [ "$CURRENT_ASN" != "$REQUESTED_ASN" ]; then
+        write_assignments "$(cat "$tmp/live.norm")" "$(cat "$tmp/new.norm")" "$PREVIOUS_STATE" "$ASSIGNMENTS" "$REQUESTED_ASN"
         echo "Category assignments saved"
     else
         echo "No changes required"
@@ -238,7 +245,7 @@ if [ -e "$ASSIGNMENT_DIR/routing-assignments.json" ]; then
     cp -p "$ASSIGNMENT_DIR/routing-assignments.json" "$assignments_backup"
 fi
 
-write_assignments "$(cat "$tmp/live.norm")" "$(cat "$tmp/new.norm")" "$PREVIOUS_STATE" "$ASSIGNMENTS"
+write_assignments "$(cat "$tmp/live.norm")" "$(cat "$tmp/new.norm")" "$PREVIOUS_STATE" "$ASSIGNMENTS" "$REQUESTED_ASN"
 if ! install_routing "$NEW"; then
     echo "ERROR: Routing file publication failed"
     restore_assignments "$assignments_backup" || echo "ERROR: Assignment restore failed"

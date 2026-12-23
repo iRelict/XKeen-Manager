@@ -36,9 +36,9 @@
             background:rgba(0,0,0,.65);
         }
         #routingDialog {
-            background:#181f2a;
-            color:#e5edf5;
-            border:1px solid #354354;
+            background:#141414;
+            color:#ededed;
+            border:1px solid #303030;
             border-radius:12px;
             padding:24px;
             width:670px;
@@ -48,13 +48,13 @@
         }
         .routing-grid {
             display:grid;
-            grid-template-columns:1fr 1fr;
+            grid-template-columns:repeat(auto-fit, minmax(min(100%, 220px), 1fr));
             gap:16px;
             margin:18px 0;
         }
         .routing-group {
-            border:1px solid #354354;
-            background:#141c26;
+            border:1px solid #303030;
+            background:#171717;
             border-radius:8px;
             padding:15px;
         }
@@ -70,7 +70,19 @@
             padding:9px 0;
             justify-content:space-between;
         }
-        .routing-option[hidden] { display:none; }
+        .routing-grid .routing-option {
+            display:grid;
+            grid-template-columns:minmax(0, 1fr) minmax(7.25rem, 44%);
+        }
+        .routing-grid .routing-option[hidden] { display:none; }
+        .routing-category-action {
+            width:100%;
+            min-width:0;
+        }
+        .routing-ad-option {
+            justify-content:flex-start;
+            flex-wrap:wrap;
+        }
         .routing-category-description {
             color:#c6ced8;
             font-size:12px;
@@ -90,9 +102,6 @@
     dialog.innerHTML = `
         <h2 style="margin-top:0">${xkmT("routing")}</h2>
 
-        <div class="routing-info"
-             style="color:#91a9bc;font-size:13px"></div>
-
         <div class="routing-grid">
             <section class="routing-group">
                 <h3>${xkmT("geosite_domains")}</h3>
@@ -106,7 +115,7 @@
         </div>
 
         <div class="routing-fixed"
-             style="color:#91a9bc;font-size:13px;line-height:1.9"></div>
+             style="color:#ababab;font-size:13px;line-height:1.9"></div>
 
         <div class="routing-message"
              style="margin-top:15px;min-height:20px;font-size:13px"></div>
@@ -147,11 +156,11 @@
             width:100%;
             height:130px !important;min-height:110px !important;max-height:260px;
             resize:vertical;
-            background:#101821;
-            border:1px solid #354354;
+            background:#111111;
+            border:1px solid #303030;
             border-radius:6px;
             padding:10px;
-            color:#e5edf5;
+            color:#ededed;
             font-family:monospace;
             font-size:12px;
         }
@@ -185,7 +194,7 @@
 
     const modeSelect = document.createElement('select');
     modeSelect.style.cssText =
-        'width:auto;background:#141c26;color:#e5edf5;border:1px solid #354354;border-radius:6px;padding:7px';
+        'width:auto;background:#171717;color:#ededed;border:1px solid #303030;border-radius:6px;padding:7px';
 
     modeSelect.innerHTML = `
         <option value="selective">${xkmT("selective")}</option>
@@ -214,14 +223,14 @@
 
     // XKM_MODE_HINT
     const modeHint = document.createElement("div");
-    modeHint.style.cssText =
-        "font-size:12px;color:#8da5b8;line-height:1.55;margin-top:8px;margin-bottom:12px";
+    modeHint.className = "routing-mode-summary";
+
     optionsRow.after(modeHint);
 
     function updateModeHint() {
         modeHint.textContent = modeSelect.value === "foreign"
-            ? xkmT("foreign_traffic_goes_through_vpn_direct_and_block_categ")
-            : xkmT("block_and_direct_categories_take_priority_over_vpn_cate");
+            ? xkmT("routing_foreign_summary")
+            : xkmT("routing_selective_summary");
     }
 
     updateModeHint();
@@ -235,7 +244,8 @@
     function readOptions() {
         return {
             mode: modeSelect.value,
-            asnEnabled: asnCheckbox.checked
+            asnEnabled: asnCheckbox.checked,
+            asn: {...structuredClone(asnDraft), enabled: asnDraft.entries.some(entry => entry.enabled)}
         };
     }
 
@@ -243,6 +253,8 @@
     customGrid.className = 'routing-custom-grid';
 
     const fields = {};
+    const fieldErrors = {};
+    const fieldHighlights = {};
 
     function createField(key, title, placeholder, color) {
         const panel = document.createElement('section');
@@ -258,9 +270,36 @@
         area.setAttribute('aria-label', title);
         area.oninput = updateButtons;
 
+        const errors = document.createElement('ul');
+        errors.id = 'routing-errors-' + key;
+        errors.className = 'routing-field-errors';
+        errors.hidden = true;
+        errors.setAttribute('aria-live', 'polite');
+        area.setAttribute('aria-describedby', errors.id);
+        const editor = document.createElement('div');
+        editor.className = 'routing-editor';
+        const highlight = document.createElement('div');
+        highlight.className = 'routing-error-highlight';
+        highlight.setAttribute('aria-hidden', 'true');
+        highlight.hidden = true;
+        editor.append(highlight, area);
+        const syncHighlight = () => {
+            const style = getComputedStyle(area);
+            for (const property of ['font', 'padding', 'letterSpacing', 'lineHeight', 'tabSize']) {
+                highlight.style[property] = style[property];
+            }
+            highlight.style.width = area.clientWidth + 'px';
+            highlight.style.height = area.clientHeight + 'px';
+            highlight.scrollTop = area.scrollTop;
+            highlight.scrollLeft = area.scrollLeft;
+        };
+        new ResizeObserver(syncHighlight).observe(area);
+        area.addEventListener('scroll', syncHighlight);
         fields[key] = area;
+        fieldErrors[key] = errors;
+        fieldHighlights[key] = {highlight, syncHighlight};
 
-        panel.append(heading, area);
+        panel.append(heading, editor, errors);
         customGrid.appendChild(panel);
     }
 
@@ -283,11 +322,11 @@
 
     createField(
         'blockDomains', xkmT("blocked_domains"),
-        'example.com', '#ffb4b1'
+        'example.com', '#ff4545'
     );
     createField(
         'blockIPs', xkmT("blocked_ips"),
-        '192.0.2.0/24\n2001:db8:1::/48', '#ffb4b1'
+        '192.0.2.0/24\n2001:db8:1::/48', '#ff4545'
     );
 
     sourceGrid.after(customGrid);
@@ -319,11 +358,11 @@
         <h3>${xkmT("saved_routing_profiles")}</h3>
 
         <select class="routing-profile-select"
-            style="width:100%;padding:10px;background:#101821;color:#e5edf5;border:1px solid #354354;border-radius:6px;box-sizing:border-box">
+            style="width:100%;padding:10px;background:#111111;color:#ededed;border:1px solid #303030;border-radius:6px;box-sizing:border-box">
         </select>
 
         <div class="routing-profile-description"
-             style="color:#91a9bc;font-size:13px;margin:12px 0;min-height:20px">
+             style="color:#ababab;font-size:13px;margin:12px 0;min-height:20px">
         </div>
 
         <div style="display:flex;gap:8px;flex-wrap:wrap">
@@ -334,7 +373,7 @@
                 style="color:#ef6868">${xkmT("delete")}</button>
         </div>
 
-        <div style="border-top:1px solid #354354;margin-top:18px;padding-top:18px">
+        <div style="border-top:1px solid #303030;margin-top:18px;padding-top:18px">
             <button type="button" class="routing-profile-save"
                 style="color:#70b7ff">${xkmT("save_current_settings")}</button>
         </div>
@@ -350,6 +389,12 @@
     const profileDelete = profilePanel.querySelector('.routing-profile-delete');
     const profileSave = profilePanel.querySelector('.routing-profile-save');
 
+    const profilePreview = document.createElement('p');
+    profilePreview.className = 'routing-profile-preview-note';
+    profilePreview.textContent = xkmT("routing_profile_preview_pending");
+    profilePreview.hidden = true;
+    profileDescription.after(profilePreview);
+
     let routingProfiles = [];
 
     function selectedProfile() {
@@ -359,14 +404,15 @@
     function updateProfileButtons() {
         const profile = selectedProfile();
         const exists = !!profile;
+        const invalid = Object.values(fields).some(area => area.hasAttribute('aria-invalid'));
 
         profileLoad.disabled = busy || !state || !profile ||
             !routingNeedsApply(profile) || !profileAvailable(profile);
-        profileUpdate.disabled = busy || !state || !profile || sameRouting(readDraft(), profile);
+        profileUpdate.disabled = busy || invalid || !state || !profile || sameRouting(readDraft(), profile);
         profileRename.disabled = busy || !exists;
         profileDelete.disabled = busy || !exists;
 
-        profileSave.disabled = busy || !state ||
+        profileSave.disabled = busy || invalid || !state ||
             !save.disabled;
     }
 
@@ -526,18 +572,44 @@
         return profileAction({action:'update', id:profile.id, ...draft});
     };
 
+    const renameDialog = document.createElement('dialog');
+    renameDialog.className = 'routing-rename-dialog';
+    const renameForm = document.createElement('form');
+    renameForm.method = 'dialog';
+    const renameLabel = document.createElement('label');
+    renameLabel.textContent = xkmT("new_profile_name");
+    const renameInput = document.createElement('input');
+    renameInput.required = true;
+    renameInput.maxLength = 60;
+    renameLabel.append(renameInput);
+    const renameActions = document.createElement('div');
+    const renameSubmit = document.createElement('button');
+    renameSubmit.type = 'submit';
+    renameSubmit.className = 'primary';
+    renameSubmit.textContent = xkmT("save");
+    const renameCancel = document.createElement('button');
+    renameCancel.type = 'button';
+    renameCancel.textContent = xkmT("cancel");
+    renameCancel.onclick = () => renameDialog.close();
+    renameActions.append(renameCancel, renameSubmit);
+    renameForm.append(renameLabel, renameActions);
+    renameDialog.append(renameForm);
+    profilePanel.append(renameDialog);
+    let renameId;
     profileRename.onclick = () => {
         const p = selectedProfile();
         if (!p) return;
-
-        const name = prompt(xkmT("new_profile_name"), p.name);
-        if (name?.trim()) {
-            profileAction({
-                action:'rename',
-                id:p.id,
-                name:name.trim()
-            });
-        }
+        renameId = p.id;
+        renameInput.value = p.name;
+        renameDialog.showModal();
+        renameInput.select();
+    };
+    renameForm.onsubmit = event => {
+        event.preventDefault();
+        const name = renameInput.value.trim();
+        if (!name) return;
+        renameDialog.close();
+        profileAction({action:'rename', id:renameId, name});
     };
 
     profileDelete.onclick = () => {
@@ -551,7 +623,7 @@
         const choices = assignmentsOf(p, readCategoryChoices().vpn);
         renderAdCategories(state, choices);
         sourceGrid.querySelectorAll('.routing-category-action').forEach(select => {
-            select.value = categoryAction(choices, select.dataset.source);
+            select.dataset.assignment = categoryAction(choices, select.dataset.source);
         });
 
         for (const key of Object.keys(fields)) {
@@ -561,6 +633,7 @@
         modeSelect.value = p.options.mode;
         updateModeHint();
         asnCheckbox.checked = p.options.asnEnabled;
+        loadAsn(p.options.asn ?? state.options.asn);
     }
 
     function readCustom() {
@@ -577,7 +650,68 @@
         return result;
     }
 
-    const info = dialog.querySelector('.routing-info');
+    function validateCustom(custom) {
+        let valid = true;
+        for (const [key, area] of Object.entries(fields)) {
+            const isIP = key.endsWith('IPs');
+            const lines = area.value.split(/\r?\n/);
+            const errors = [];
+            const marked = new Set();
+            lines.forEach((raw, index) => {
+                const value = raw.trim();
+                const reason = value && customEntryError(value, isIP);
+                if (!reason) return;
+                marked.add(index);
+                errors.push(customLineError(index + 1, value, reason));
+            });
+            const {highlight, syncHighlight} = fieldHighlights[key];
+            highlight.hidden = !marked.size;
+            if (marked.size && highlight.textContent !== area.value) {
+                const fragment = document.createDocumentFragment();
+                lines.forEach((line, index) => {
+                    const row = document.createElement('span');
+                    row.classList.toggle('routing-invalid-line', marked.has(index));
+                    row.textContent = line;
+                    fragment.append(row);
+                    if (index < lines.length - 1) fragment.append('\n');
+                });
+                highlight.replaceChildren(fragment);
+                syncHighlight();
+            } else if (!marked.size) {
+                highlight.replaceChildren();
+            }
+            if (custom[key].length > 200) {
+                errors.push(xkmT("this_field_exceeds_the_200_entry_limit"));
+            }
+            const list = fieldErrors[key];
+            const hasErrors = errors.length > 0;
+            if (hasErrors) area.setAttribute('aria-invalid', 'true');
+            else area.removeAttribute('aria-invalid');
+            list.hidden = !hasErrors;
+            if (list.textContent !== errors.join('')) {
+                list.replaceChildren(...errors.map(text => {
+                    const item = document.createElement('li');
+                    item.textContent = text;
+                    return item;
+                }));
+            }
+            valid = valid && !hasErrors;
+        }
+        return valid;
+    }
+
+    function customEntryError(value, isIP) {
+        if (isIP) return validIP(value) ? '' : 'routing_invalid_ip';
+        if (validDomain(value)) return '';
+        if (value.includes('\\')) return 'routing_domain_backslash';
+        if (/[^\x00-\x7f]/.test(value)) return 'routing_domain_punycode';
+        return 'routing_invalid_domain';
+    }
+
+    function customLineError(line, value, reason) {
+        return xkmT("routing_error_line") + xkmNumber(line) + ' · ' + value + ' — ' + xkmT(reason);
+    }
+
     const fixed = dialog.querySelector('.routing-fixed');
     const message = dialog.querySelector('.routing-message');
     const domains = dialog.querySelector('.routing-domains');
@@ -596,9 +730,8 @@
             : xkmT("selective");
 
         // XKM_ACTIVE_PROFILE
-        label.textContent = xkmT("routing_2")+(data.activeProfile || mode)+
-            ' · ' + xkmNumber(data.enabled.length) + '/' + xkmNumber(data.available.length);
-        label.style.color = '#7eb7e8';
+        label.textContent = xkmT("routing_active_label") + (data.activeProfile || mode);
+        label.style.color = '#b7b7b7';
     }
 
     let lastSelectiveSources = [];
@@ -628,12 +761,17 @@
         return ['vpn', 'direct', 'block'].find(action => choices[action].includes(source)) || '';
     }
 
+    function effectiveAction(action, mode) {
+        return action === 'vpn' && mode === 'foreign' ? '' : action;
+    }
+
     function readCategoryChoices() {
         const choices = {vpn: [], direct: [], block: []};
         sourceGrid.querySelectorAll('.routing-category-action').forEach(select => {
-            if (select.value) choices[select.value].push(select.dataset.source);
+            const action = select.dataset.assignment;
+            if (action) choices[action].push(select.dataset.source);
         });
-        if (adsSelect.value) choices.ads = [adsSelect.value];
+        if (selectedAdRefs.length) choices.ads = [...selectedAdRefs];
         return choices;
     }
 
@@ -645,67 +783,153 @@
     }
 
     function updateButtons() {
-        const changed = draftChanged();
-
+        const draft = readDraft();
+        const changed = !!state && !sameRouting(draft, state);
         const pending = state?.categoryAssignmentsPending;
-        save.disabled = busy || !(changed || pending);
+        const valid = validateCustom(draft.custom);
+        save.disabled = busy || !valid || !(changed || pending);
         close.disabled = busy || (!!state && !changed);
         close.textContent = state ? xkmT("cancel") : xkmT("reload");
         updateProfileButtons();
 
-        if ((changed || pending) && (!message.textContent || message.textContent === successMessage)) {
+        const fixCustom = xkmT("routing_fix_custom_entries");
+        if (!valid) {
+            message.style.color = '#ff7373';
+            message.textContent = fixCustom;
+        } else if ((changed || pending) && (!message.textContent || message.textContent === successMessage ||
+            message.textContent === fixCustom)) {
             message.style.color = '#e5be63';
             message.textContent = pendingChanges;
-        } else if (!changed && !pending && message.textContent === pendingChanges) {
+        } else if (!changed && !pending && [pendingChanges, fixCustom].includes(message.textContent)) {
             message.textContent = '';
         }
 
         const foreign = modeSelect.value === "foreign";
-        const choices = readCategoryChoices();
-        info.textContent = xkmT("draft") +
-            (foreign ? xkmT("vpn_for_selective_mode") : 'VPN: ') + xkmNumber(choices.vpn.length) +
-            xkmT("direct_2") + xkmNumber(choices.direct.length) + xkmT("block") + xkmNumber(choices.block.length);
+        const choices = draft.assignments;
+        const profile = selectedProfile();
+        const preview = !!profile && routingNeedsApply(profile) && sameRouting(draft, profile);
+        dialog.classList.toggle('routing-previewing-profile', preview);
+        profilePreview.hidden = !preview;
+        foreignCategoryHint.hidden = !foreign;
+        highlightDraft(draft, profile, changed || pending);
 
-        adsHint.textContent = adsSelect.value && categoryAction(choices, adsSelect.value)
-            ? xkmT("this_category_has_an_explicit_assignment")
-            : adsSelect.options.length === 1
-                ? xkmT("add_an_advertising_category_on_the_sources_tab")
+        const adRefs = selectedAdRefs.length ? selectedAdRefs : availableAdRefs;
+        const effective = adRefs.filter(ref => availableAdRefs.includes(ref) || (state?.adCategories || []).includes(ref));
+        const affected = effective.filter(ref => !categoryAction(choices, ref));
+        adsSources.replaceChildren(...affected.map(ref => {
+            const row = document.createElement('li');
+            const [, file, code] = ref.split(':');
+            row.textContent = (code || ref) + (file ? ' · ' + file : '');
+            if (file === 'geosite_v2fly.dat') {
+                const upstream = document.createElement('a');
+                upstream.href = 'https://github.com/v2fly/domain-list-community';
+                upstream.textContent = 'V2Fly / domain-list-community';
+                row.append(' · ', upstream);
+            }
+            return row;
+        }));
+        syncChoices(modeChoices, modeSelect, busy || !state);
+        syncChoices(adsChoices, adsSelect, busy || !state || !effective.length,
+            value => value === 'yes' && !availableAdRefs.length);
+        adsHint.textContent = !effective.length
+            ? xkmT("add_an_advertising_category_on_the_sources_tab")
+            : affected.length < effective.length
+                ? xkmT("this_category_has_an_explicit_assignment")
                 : '';
 
         dialog.querySelectorAll('input,textarea,select').forEach(input => {
+            if (input.closest('.xkm-mode-choices, .xkm-ads-choices')) return;
+            if (input.closest('.xkm-asn')) {
+                input.disabled = busy || !state ||
+                    ((input === asnCheckbox || input === legacyAsnAction) &&
+                        !state.rules.some(r => r.tag === 'custom-asn-vpn'));
+                return;
+            }
             if (input === adsSelect) {
-                input.disabled = busy || !state || input.options.length === 1;
+                input.disabled = busy || !state || (!availableAdRefs.length && !selectedAdRefs.length);
+                input.options[1].disabled = !availableAdRefs.length;
                 return;
             }
             if (input.matches('.routing-category-action')) {
-                input.options[1].textContent = foreign ? xkmT("vpn_selective_mode") : xkmT("through_vpn");
+                const vpn = input.querySelector('option[value="vpn"]');
+                vpn.disabled = foreign;
+                input.value = effectiveAction(input.dataset.assignment, draft.options.mode);
+                input.dataset.action = input.value;
                 input.disabled = busy || !state;
                 return;
             }
             input.disabled = busy || (input === asnCheckbox &&
                 (!state || !state.rules.some(r => r.tag === "custom-asn-vpn")));
         });
+        asnAdd.disabled = busy || !state;
+        asnList.querySelectorAll('button').forEach(button => { button.disabled = busy || !state; });
+    }
+
+    function highlightDraft(draft, profile, dirty) {
+        const baselines = state && dirty ? [state, ...(profile ? [profile] : [])] : [];
+        const mark = (control, differs) => control.classList.toggle('routing-draft-change', baselines.some(differs));
+
+        const markPending = (control, differs) => control.classList.toggle(
+            'routing-draft-change', !!state && differs(state));
+        markPending(modeChoices, previous => draft.options.mode !== previous.options.mode);
+        mark(asnCheckbox, previous => draft.options.asnEnabled !== previous.options.asnEnabled);
+        markPending(adsChoices, previous => !sameList(draft.assignments.ads || [], assignmentsOf(previous).ads || []));
+        markPending(asnPanel, previous => !sameAsn(draft.options.asn, previous.options.asn) ||
+            draft.options.asnEnabled !== previous.options.asnEnabled);
+        markPending(legacyAsnRow, previous => draft.options.asnEnabled !== previous.options.asnEnabled ||
+            (draft.options.asn.legacyAction ?? 'vpn') !== (previous.options.asn?.legacyAction ?? 'vpn'));
+        for (const row of asnList.querySelectorAll('[data-asn]')) {
+            const number = Number(row.dataset.asn);
+            const entry = draft.options.asn.entries.find(item => item.number === number);
+            markPending(row, previous => {
+                const earlier = previous.options.asn?.entries.find(item => item.number === number);
+                const wasEnabled = !!previous.options.asn?.enabled && earlier?.enabled;
+                return !earlier || wasEnabled !== entry.enabled || earlier.action !== entry.action ||
+                    !sameList(earlier.prefixes, entry.prefixes);
+            });
+        }
+        for (const [key, area] of Object.entries(fields)) {
+            mark(area, previous => !sameList(draft.custom[key] || [], previous.custom?.[key] || []));
+        }
+
+        for (const select of sourceGrid.querySelectorAll('.routing-category-action')) {
+            const source = select.dataset.source;
+            const badge = select.parentElement.querySelector('.xkm-category-status');
+            const action = select.dataset.assignment;
+            const proposed = effectiveAction(action, draft.options.mode);
+            const modified = baselines.some(previous => {
+                const earlier = categoryAction(assignmentsOf(previous), source);
+                return action !== earlier || proposed !== effectiveAction(earlier, previous.options.mode);
+            }) || (!!state?.categoryAssignmentsPending &&
+                (proposed || 'inactive') !== badge.dataset.liveState);
+            select.classList.toggle('routing-draft-change', modified);
+            badge.classList.toggle('routing-draft-change', modified);
+            badge.dataset.state = modified ? proposed || 'inactive' : badge.dataset.liveState;
+            const proposedOption = [...select.options].find(option => option.value === proposed);
+            badge.textContent = modified ? proposedOption.textContent : badge.dataset.liveLabel;
+            badge.setAttribute('aria-label', xkmT(modified ? "routing_pending_assignment" : "active_assignment") +
+                badge.textContent);
+        }
     }
 
     function option(source, action, liveAction, parent, kind, metadata) {
         const row = document.createElement('div');
         row.className = 'routing-option';
+        row.hidden = availableAdRefs.includes(source);
         row.title = source;
 
-        row.style.flexWrap = 'wrap';
         const title = document.createElement('div');
         title.style.overflowWrap = 'anywhere';
         title.textContent = names[source] || (source === "ext:zkeenip.dat:cdn77" ? "CDN77" : source);
 
         const [, file, code] = source.split(':');
-        const {description, terms} = datReference.category(file, kind, code, metadata?.description);
-        row.dataset.search = datReference.searchKey(source, title.textContent, description, ...terms);
+        const {description} = datReference.category(file, kind, code, metadata?.description);
 
         const select = document.createElement('select');
         select.className = 'routing-category-action';
         select.dataset.source = source;
         select.setAttribute('aria-label', xkmT("category_assignment") + title.textContent);
-        select.style.cssText = 'background:#101821;color:#e5edf5;border:1px solid #354354;';
+        select.style.cssText = 'background:#111111;border:1px solid #303030;';
         for (const [value, text] of [
             ['', xkmT("disabled")], ['vpn', xkmT("through_vpn")],
             ['direct', xkmT("direct")], ['block', xkmT("block_2")]
@@ -715,10 +939,16 @@
             item.textContent = text;
             select.appendChild(item);
         }
-        select.value = action;
-        select.onchange = updateButtons;
+        select.dataset.assignment = action;
+        select.value = effectiveAction(action, modeSelect.value);
+        select.onchange = () => {
+            select.dataset.assignment = select.value;
+            updateButtons();
+        };
 
         const active = categoryStatus.badge(liveAction);
+        active.dataset.liveState = liveAction;
+        active.dataset.liveLabel = active.textContent;
         active.setAttribute('aria-label', xkmT("active_assignment") + active.textContent);
         if (description) {
             const detail = document.createElement('div');
@@ -733,18 +963,20 @@
         parent.appendChild(row);
     }
 
+    let availableAdRefs = [];
+    let selectedAdRefs = [];
+
     function renderAdCategories(data, choices) {
-        const selected = choices.ads?.[0] || '';
         const available = data.adCategories || [];
-        adsSelect.replaceChildren(new Option(xkmT("off_2"), ''));
-        for (const ref of available) {
-            const name = names[ref];
-            adsSelect.add(new Option(name ? name + ' (' + ref + ')' : ref, ref));
-        }
-        if (selected && !available.includes(selected)) {
-            adsSelect.add(new Option(xkmT("unavailable_category") + selected + ')', selected));
-        }
-        adsSelect.value = selected;
+        const codes = ['category-ads', 'category-ads-all', 'category-ads-and-telemetry', 'category-ads-ir'];
+        availableAdRefs = codes.flatMap(code => {
+            const matching = available.filter(ref => ref.split(':').at(-1).toLowerCase() === code);
+            const ref = matching.find(item => item.startsWith('ext:geosite_v2fly.dat:')) || matching[0];
+            return ref ? [ref] : [];
+        });
+        // Preserve the exact list saved by older profiles until the switch is changed.
+        selectedAdRefs = [...(choices.ads || [])];
+        adsSelect.value = selectedAdRefs.length ? 'yes' : '';
     }
 
     async function readRouting() {
@@ -757,7 +989,6 @@
     async function render() {
         const data = await readRouting();
         state = data;
-        renderSystemExceptions(data);
         // A pre-upgrade foreign configuration has no persisted VPN choice.
         // Recover the browser's selection as a draft until the user applies it.
         const choices = {...data.assignments};
@@ -771,6 +1002,7 @@
         modeSelect.value = data.options.mode;
         updateModeHint();
         asnCheckbox.checked = data.options.asnEnabled;
+        loadAsn(data.options.asn);
         for (const key of Object.keys(fields)) {
             fields[key].value = (data.custom?.[key] || []).join("\n");
         }
@@ -785,20 +1017,34 @@
         }
         renderAdCategories(data, choices);
         const liveActions = categoryStatus.active(data);
+        const groups = new Map();
         for (const source of data.available) {
             const metadata = catalog.get(source);
+            const file = source.split(':')[1];
+            const filename = data.sourceAliases?.[file] ?? file;
             const kind = metadata?.kind ||
-                (source.startsWith('ext:geoip') || source.startsWith('ext:zkeenip.dat:') ? 'ip' : 'domain');
+                (filename.startsWith('geoip') || file === 'zkeenip.dat' ? 'ip' : 'domain');
+            const key = kind + ':' + filename;
+            if (!groups.has(key)) {
+                const group = document.createElement('section');
+                group.className = 'routing-source-group';
+                const heading = document.createElement('h4');
+                heading.textContent = filename;
+                group.appendChild(heading);
+                (kind === 'ip' ? ips : domains).appendChild(group);
+                groups.set(key, group);
+            }
             option(source, categoryAction(choices, source), liveActions.get(source) || 'inactive',
-                kind === 'ip' ? ips : domains, kind, metadata);
+                groups.get(key), kind, metadata);
         }
-        filterCategories();
-
-        info.textContent = xkmT("active_sources")+
-            data.enabled.length+xkmT("of")+data.available.length;
+        for (const group of groups.values()) {
+            group.hidden = !group.querySelector('.routing-option:not([hidden])');
+        }
 
         const asn = data.rules.find(r => r.tag === 'custom-asn-vpn');
-        asnTitle.textContent = asn ? "ASN (" + xkmNumber(asn.ipCount) + xkmT("subnets") : xkmT("asn_not_configured");
+        legacyAsnRow.hidden = !asn;
+        if (asn) asnTitle.textContent = xkmT("routing_legacy_asn") +
+            ' (' + xkmNumber(asn.ipCount) + xkmT("subnets");
 
         fixed.textContent = "";
 
@@ -836,7 +1082,8 @@
     });
 
     async function applyRouting(snapshot) {
-        const {custom, options} = snapshot;
+        const {custom} = snapshot;
+        const options = {...snapshot.options, asn: snapshot.options.asn ?? state.options.asn};
         const assignments = assignmentsOf(snapshot, readCategoryChoices().vpn);
         const payload = {
             enabled: options.mode === "foreign" ? [] : assignments.vpn,
@@ -917,34 +1164,96 @@
             border:0;
             background:transparent;
         }
+        .routing-mode-summary {
+            font-size:18px;
+            color:#ffda69;
+            font-weight:700;
+            line-height:1.55;
+            margin:8px 0 12px;
+        }
+        .routing-profile-preview-note {
+            color:#ffda69;
+            font-weight:700;
+            margin:8px 0 12px;
+        }
+        #routingDialog select.routing-draft-change,
+        #routingDialog textarea.routing-draft-change,
+        #routingDialog .xkm-category-status.routing-draft-change {
+            color:#ffda69 !important;
+            border-color:#a98b43 !important;
+        }
+        #routingDialog .xkm-category-status.routing-draft-change {
+            background:#302715;
+        }
+        #routingDialog input[type=checkbox].routing-draft-change {
+            accent-color:#ffda69 !important;
+            outline:1px solid #a98b43;
+        }
         .xkm-routing-columns {
             display:grid;
-            grid-template-columns:1fr 1.2fr;
+            grid-template-columns:minmax(0, 1fr) minmax(0, 1.2fr);
             gap:16px;
+        }
+        @media(max-width:1000px) {
+            .xkm-routing-columns {
+                grid-template-columns:minmax(0, 1fr);
+            }
         }
         #routingDialog .routing-grid,
         #routingDialog .routing-custom-grid {
             margin:12px 0 0;
         }
         .xkm-routing-card {
-            background:#181f2a;
-            border:1px solid #354354;
+            background:#141414;
+            border:1px solid #303030;
             padding:18px;
             border-radius:9px;
         }
         .xkm-routing-card h3 {
             margin-top:0;
         }
-        .routing-system-exceptions {
-            margin:0 0 14px;
-            padding-bottom:8px;
-            border-bottom:1px solid #53677d;
+        #routingDialog .routing-field-errors {
+            color:#ff7373; padding-left:1.4em; margin:8px 0 0;
+            max-height:12em; overflow:auto; overflow-wrap:anywhere; font-size:14px;
         }
-        .routing-system-exceptions dd {
-            margin:4px 0 10px;
-            color:#c6ced8;
-            font-size:12px;
+        #routingDialog .routing-editor { position:relative; }
+        #routingDialog .routing-editor textarea { display:block; }
+        #routingDialog .routing-error-highlight {
+            position:absolute; inset:1px auto auto 1px; box-sizing:border-box;
+            overflow:hidden; pointer-events:none; white-space:pre-wrap; overflow-wrap:break-word;
+            color:transparent; z-index:1;
+        }
+        #routingDialog .routing-invalid-line { background:#ff242450; }
+        #routingDialog textarea[aria-invalid="true"] { border-color:#ff7373; }
+        .routing-rename-dialog {
+            background:#171717;
+            color:#ededed;
+            border:1px solid #444;
+            border-radius:12px;
+            padding:20px;
+            width:min(400px, calc(100vw - 36px));
+        }
+        .routing-rename-dialog::backdrop { background:#0009; }
+        .routing-rename-dialog input { display:block; margin-top:8px; }
+        .routing-rename-dialog input:focus-visible { outline:2px solid #49d68a; outline-offset:2px; }
+        .routing-rename-dialog form > div {
+            display:flex; justify-content:flex-end; gap:8px; margin-top:16px;
+        }
+        .routing-rename-dialog button.primary { background:#17653d; border-color:#49d68a; }
+        .routing-source-group {
+            border:1px solid #434343;
+            border-radius:7px;
+            padding:10px 12px;
+            margin-bottom:10px;
+        }
+        .routing-source-group h4 {
+            margin:0 0 4px;
+            color:#c8c8c8;
+            font-size:13px;
             overflow-wrap:anywhere;
+        }
+        .routing-system-exceptions {
+            margin:8px 0 0;
         }
         .xkm-routing-footer {
             display:flex;
@@ -953,12 +1262,7 @@
             gap:10px;
             padding:16px 0;
             margin-top:12px;
-            border-top:1px solid #354354;
-        }
-        @media(max-width:1000px) {
-            .xkm-routing-columns {
-                grid-template-columns:1fr;
-            }
+            border-top:1px solid #303030;
         }
     `;
 
@@ -983,77 +1287,15 @@
     customGrid.style.display = '';
 
     const sourceCard = document.createElement('section');
-    sourceCard.className = 'xkm-routing-card';
-
+    sourceCard.className = 'xkm-routing-card routing-source-categories';
     const sourceHeading = document.createElement('h3');
     sourceHeading.textContent = xkmT("source_categories");
 
-    const sourceLegend = categoryStatus.legend();
-    sourceLegend.id = 'routing-category-legend';
-    sourceGrid.setAttribute('aria-describedby', sourceLegend.id);
-    const categorySearch = document.createElement('input');
-    categorySearch.type = 'search';
-    categorySearch.placeholder = xkmT("code_or_country_name");
-    categorySearch.setAttribute('aria-label', xkmT("search_registered_categories"));
-    categorySearch.style.cssText = 'background:#101821;color:#e5edf5;border:1px solid #53677d;padding:7px;max-width:100%';
-    categorySearch.oninput = filterCategories;
-    const searchCount = document.createElement('div');
-    searchCount.className = 'routing-category-description';
-    searchCount.setAttribute('role', 'status');
-    const systemExceptions = document.createElement('section');
-    systemExceptions.className = 'routing-system-exceptions';
-    systemExceptions.setAttribute('aria-labelledby', 'routing-system-exceptions-title');
-    const exceptionsTitle = document.createElement('h4');
-    exceptionsTitle.id = 'routing-system-exceptions-title';
-    exceptionsTitle.textContent = xkmT("system_exceptions");
-    const exceptionsMode = document.createElement('p');
-    exceptionsMode.className = 'routing-category-description';
-    const exceptionsList = document.createElement('dl');
-    const exceptionsHint = document.createElement('p');
-    exceptionsHint.className = 'routing-category-description';
-    exceptionsHint.textContent = xkmT("xray_uses_the_first_matching_rule_the_priority_of_priva") +
-        xkmT("depends_on_rule_order_and_the_inbound_a_custom_rule_or");
-    systemExceptions.append(exceptionsTitle, exceptionsMode, exceptionsList, exceptionsHint);
-    systemExceptions.hidden = true;
-    sourceCard.append(sourceHeading, systemExceptions, info, sourceLegend, categorySearch, searchCount, sourceGrid);
-
-    function renderSystemExceptions(data) {
-        const mode = data.options.mode === 'foreign' ? xkmT("all_foreign_traffic") : xkmT("selective");
-        exceptionsMode.textContent = xkmT("active_mode") + mode;
-        exceptionsList.replaceChildren();
-        for (const [id, label] of [['private', xkmT("private_and_local_networks")], ['ru', xkmT("russian_ips")]]) {
-            const title = document.createElement('dt');
-            title.textContent = id + ' · ' + label;
-            const detail = document.createElement('dd');
-            const rules = data.systemExceptions?.[id];
-            if (rules?.length) {
-                title.append(' ', categoryStatus.badge('system'));
-                for (const {position, inbounds} of rules) {
-                    const line = document.createElement('div');
-                    const scope = inbounds.length ? inbounds.join(', ') : xkmT("all_inbounds");
-                    line.textContent = xkmT("rule") + position + xkmT("direct_when_matched") + scope;
-                    detail.appendChild(line);
-                }
-            } else {
-                detail.textContent = rules ? xkmT("the_standard_rule_was_not_found") : xkmT("details_are_unavailable");
-            }
-            exceptionsList.append(title, detail);
-        }
-        systemExceptions.hidden = false;
-    }
-
-    function filterCategories() {
-        const query = datReference.searchKey(categorySearch.value);
-        const rows = sourceGrid.querySelectorAll('[data-search]');
-        let visible = 0;
-        for (const row of rows) {
-            row.hidden = !row.dataset.search.includes(query);
-            if (!row.hidden) visible++;
-        }
-        searchCount.textContent = query
-            ? xkmT("found") + xkmNumber(visible) + xkmT("of") + xkmNumber(rows.length)
-            : xkmT("categories") + xkmNumber(rows.length);
-    }
+    const foreignCategoryHint = document.createElement('p');
+    foreignCategoryHint.className = 'routing-category-description';
+    foreignCategoryHint.textContent = xkmT("routing_foreign_category_hint");
+    foreignCategoryHint.hidden = true;
+    sourceCard.append(sourceHeading, foreignCategoryHint, sourceGrid);
 
     const customCard = document.createElement('section');
     customCard.className = 'xkm-routing-card';
@@ -1061,11 +1303,7 @@
     const customHeading = document.createElement('h3');
     customHeading.textContent = xkmT("custom_rules");
 
-    const blockHint = document.createElement('p');
-    blockHint.className = 'routing-category-description';
-    blockHint.textContent = xkmT("on_standard_inbounds_after_system_rules_protecting_priv") +
-        xkmT("custom_direct_rules_take_priority_followed_by_manual_bl");
-    customCard.append(customHeading, blockHint, customGrid);
+    customCard.append(customHeading, customGrid);
 
     const columns = document.createElement('div');
     columns.className = 'xkm-routing-columns';
@@ -1079,18 +1317,233 @@
     modeHeading.textContent = xkmT("routing_mode");
 
     const adsLabel = document.createElement('label');
-    adsLabel.className = 'routing-option';
+    adsLabel.className = 'routing-option routing-ad-option';
     const adsTitle = document.createElement('span');
     adsTitle.textContent = xkmT("ad_and_tracker_blocking");
     const adsSelect = document.createElement('select');
     adsSelect.name = 'ad-blocking';
-    adsSelect.style.cssText = 'background:#101821;color:#e5edf5;border:1px solid #354354;min-width:0;';
-    adsSelect.onchange = updateButtons;
+    adsSelect.style.cssText = 'background:#111111;color:#ededed;border:1px solid #303030;min-width:0;';
+    adsSelect.add(new Option(xkmT("routing_ads_no"), ''));
+    adsSelect.add(new Option(xkmT("routing_ads_yes"), 'yes'));
+    adsSelect.onchange = () => {
+        selectedAdRefs = adsSelect.value ? [...availableAdRefs] : [];
+        updateButtons();
+    };
     adsLabel.append(adsTitle, adsSelect);
 
     const adsHint = document.createElement('div');
-    adsHint.style.cssText = modeHint.style.cssText;
-    modeCard.append(modeHeading, optionsRow, modeHint, adsLabel, adsHint);
+    adsHint.style.cssText = "font-size:12px;color:#ababab;line-height:1.55;margin-top:8px;margin-bottom:12px";
+    const adsSources = document.createElement('ul');
+    adsSources.className = 'xkm-ad-sources';
+
+    function choicesFor(select, className, name, entries) {
+        const group = document.createElement('fieldset');
+        group.className = className;
+        group.setAttribute('aria-label', name);
+        for (const [value, caption, description] of entries) {
+            const row = document.createElement('label');
+            const input = document.createElement('input');
+            input.type = 'radio';
+            input.name = className;
+            input.value = value;
+            input.addEventListener('change', () => {
+                select.value = value;
+                select.dispatchEvent(new Event('change'));
+            });
+            const text = document.createElement('span');
+            const title = document.createElement('strong');
+            title.textContent = caption;
+            text.append(title);
+            if (description) {
+                const note = document.createElement('small');
+                note.textContent = description;
+                text.append(note);
+            }
+            row.append(input, text);
+            group.append(row);
+        }
+        return group;
+    }
+
+    function syncChoices(group, select, disabled, unavailable = () => false) {
+        for (const input of group.querySelectorAll('input')) {
+            input.checked = input.value === select.value;
+            input.disabled = disabled || unavailable(input.value);
+        }
+    }
+
+    const modeChoices = choicesFor(modeSelect, 'xkm-mode-choices', xkmT('routing_mode'), [
+        ['selective', xkmT('selective'), xkmT('routing_selective_summary')],
+        ['foreign', xkmT('all_foreign_traffic'), xkmT('routing_foreign_summary')]
+    ]);
+    const adsChoices = choicesFor(adsSelect, 'xkm-ads-choices', xkmT('ad_and_tracker_blocking'), [
+        ['yes', xkmT('routing_ads_enabled')],
+        ['', xkmT('routing_ads_disabled')]
+    ]);
+    optionsRow.remove();
+    modeLabel.hidden = true;
+    modeHint.hidden = true;
+    adsLabel.hidden = true;
+    const adsCard = document.createElement('section');
+    adsCard.className = 'xkm-routing-card';
+    const adsHeading = document.createElement('h3');
+    adsHeading.textContent = xkmT('ad_and_tracker_blocking');
+    adsCard.append(adsHeading, adsChoices, adsLabel, adsSources, adsHint);
+    const modeColumns = document.createElement('div');
+    modeColumns.className = 'xkm-routing-columns xkm-mode-columns';
+    const selectors = document.createElement('section');
+    selectors.className = 'xkm-routing-card';
+    selectors.append(modeHeading, modeLabel, modeChoices);
+    modeColumns.append(selectors, adsCard);
+
+    const asnPanel = document.createElement('section');
+    asnPanel.className = 'xkm-routing-card xkm-asn';
+    const asnRow = document.createElement('div');
+    asnRow.className = 'xkm-asn-row';
+    const asnAdd = document.createElement('button');
+    asnAdd.type = 'button';
+    asnAdd.textContent = xkmT('routing_asn_add');
+    const asnField = document.createElement('input');
+    asnField.placeholder = 'AS13335';
+    asnField.setAttribute('aria-label', xkmT('routing_asn_number'));
+    asnField.maxLength = 12;
+    const asnForm = document.createElement('div');
+    asnForm.className = 'xkm-asn-row';
+    asnForm.hidden = true;
+    const asnLookup = document.createElement('button');
+    asnLookup.type = 'button';
+    asnLookup.textContent = xkmT('routing_asn_lookup');
+    const asnCancel = document.createElement('button');
+    asnCancel.type = 'button';
+    asnCancel.textContent = xkmT('cancel');
+    const asnStatus = document.createElement('p');
+    asnStatus.setAttribute('aria-live', 'polite');
+    const asnList = document.createElement('ul');
+    const asnHint = document.createElement('p');
+    const legacyAsnRow = document.createElement('li');
+    const legacyAsnAction = asnActionSelect(xkmT('routing_legacy_asn'));
+    legacyAsnAction.onchange = () => {
+        legacyAsnAction.dataset.action = legacyAsnAction.value;
+        if (legacyAsnAction.value === 'vpn') delete asnDraft.legacyAction;
+        else asnDraft.legacyAction = legacyAsnAction.value;
+        updateButtons();
+    };
+    legacyAsnRow.hidden = true;
+    legacyAsnRow.append(asnLabel, legacyAsnAction);
+    asnRow.append(asnAdd);
+    asnForm.append(asnField, asnLookup, asnCancel);
+    asnPanel.append(asnRow, asnForm, asnStatus, asnHint, asnList);
+    modeCard.className = 'xkm-routing-settings';
+    modeCard.append(modeColumns, asnPanel, modeHint);
+
+    let asnDraft = {enabled:false, entries:[]};
+    function loadAsn(settings) {
+        asnDraft = structuredClone(settings ?? {enabled:false, entries:[]});
+        if (!asnDraft.enabled) asnDraft.entries.forEach(entry => { entry.enabled = false; });
+        asnStatus.textContent = '';
+        asnForm.hidden = true;
+        asnField.value = '';
+        renderAsn();
+    }
+
+    function asnActionSelect(name) {
+        const action = document.createElement('select');
+        action.setAttribute('aria-label', xkmT('routing_asn_action') + ' ' + name);
+        for (const [value, key] of [['vpn','routing_asn_vpn'], ['direct','routing_asn_direct'], ['block','routing_asn_block']]) {
+            action.add(new Option(xkmT(key), value));
+        }
+        return action;
+    }
+
+    function renderAsn() {
+        legacyAsnAction.value = asnDraft.legacyAction ?? 'vpn';
+        legacyAsnAction.dataset.action = legacyAsnAction.value;
+        asnHint.hidden = asnDraft.entries.length > 0;
+        asnHint.textContent = xkmT('routing_asn_empty');
+        asnList.replaceChildren(...asnDraft.entries.map(entry => {
+            const row = document.createElement('li');
+            row.dataset.asn = entry.number;
+            const checkbox = document.createElement('input');
+            checkbox.type = 'checkbox';
+            checkbox.checked = entry.enabled;
+            const label = document.createElement('label');
+            label.append(checkbox, 'AS' + entry.number + ' · ' + xkmNumber(entry.prefixes.length) +
+                xkmT('subnets').replace(/\)$/, ''));
+            const action = asnActionSelect('AS' + entry.number);
+            action.value = entry.action;
+            action.dataset.action = action.value;
+            const remove = document.createElement('button');
+            remove.type = 'button';
+            remove.textContent = xkmT('delete');
+            remove.setAttribute('aria-label', xkmT('delete') + ' AS' + entry.number);
+            checkbox.onchange = () => { entry.enabled = checkbox.checked; updateButtons(); };
+            action.onchange = () => {
+                entry.action = action.value;
+                action.dataset.action = action.value;
+                updateButtons();
+            };
+            remove.onclick = () => {
+                asnDraft.entries = asnDraft.entries.filter(value => value.number !== entry.number);
+                renderAsn();
+                updateButtons();
+                asnAdd.focus();
+            };
+            row.append(label, action, remove);
+            return row;
+        }), legacyAsnRow);
+    }
+
+    asnAdd.onclick = () => {
+        asnForm.hidden = false;
+        asnField.focus();
+    };
+    asnCancel.onclick = () => {
+        asnField.value = '';
+        asnForm.hidden = true;
+        asnStatus.textContent = '';
+        asnAdd.focus();
+    };
+    asnField.onkeydown = event => {
+        if (event.key === 'Enter') { event.preventDefault(); asnLookup.click(); }
+    };
+    asnLookup.onclick = async () => {
+        if (busy) return;
+        const match = /^(?:AS)?([0-9]{1,10})$/i.exec(asnField.value.trim());
+        const number = match ? Number(match[1]) : 0;
+        if (number < 1 || number > 4294967294 || asnDraft.entries.some(entry => entry.number === number)) {
+            asnStatus.textContent = xkmT('routing_asn_invalid');
+            return;
+        }
+        busy = asnLookup.disabled = asnCancel.disabled = true;
+        asnStatus.textContent = xkmT('routing_asn_loading');
+        updateButtons();
+        try {
+            const response = await fetch('routing-v140.cgi', {
+                method:'POST',
+                headers:{'Content-Type':'application/json','X-XKeen-Manager':'1'},
+                body:JSON.stringify({action:'lookup_asn', number})
+            });
+            if (!response.ok) throw new Error();
+            const entry = await response.json();
+            const prefixCount = asnDraft.entries.reduce((total, item) => total + item.prefixes.length, entry.prefixes.length);
+            if (asnDraft.entries.length >= 16 || prefixCount > 3000 ||
+                JSON.stringify({enabled:true, entries:[...asnDraft.entries, entry]}).length > 90000) {
+                asnStatus.textContent = xkmT('routing_asn_limit');
+                return;
+            }
+            asnDraft.entries.push(entry);
+            asnDraft.entries.sort((a,b) => a.number - b.number);
+            asnField.value = '';
+            asnForm.hidden = true;
+            asnStatus.textContent = '';
+            renderAsn();
+        } catch {
+            asnStatus.textContent = xkmT('routing_asn_failed');
+        } finally {
+            busy = asnLookup.disabled = asnCancel.disabled = false;
+            updateButtons();
+        }
+    };
 
     const oldSaveRow = profileSave.parentElement;
 
@@ -1169,11 +1622,22 @@
             JSON.stringify([...b].sort());
     }
 
+    function sameAsn(left, right) {
+        const empty = {enabled:false, entries:[]};
+        const normalize = value => {
+            const {enabled, entries, legacyAction = 'vpn'} = value ?? state?.options.asn ?? empty;
+            return [legacyAction, entries.map(entry =>
+                [entry.number, enabled && entry.enabled, entry.action, [...entry.prefixes].sort()])];
+        };
+        return JSON.stringify(normalize(left)) === JSON.stringify(normalize(right));
+    }
+
     function sameRouting(a, b) {
         const left = assignmentsOf(a);
         const right = assignmentsOf(b);
         return a.options.mode === b.options.mode &&
             a.options.asnEnabled === b.options.asnEnabled &&
+            sameAsn(a.options.asn, b.options.asn) &&
             ['vpn', 'direct', 'block', 'ads'].every(key => sameList(left[key] || [], right[key] || [])) &&
             Object.keys(fields).every(key =>
                 sameList(a.custom?.[key] || [], b.custom?.[key] || [])
@@ -1340,7 +1804,7 @@
     for (const [key, area] of Object.entries(fields)) {
         const isIP = key.endsWith('IPs');
 
-        const heading = area.parentElement.querySelector('h3');
+        const heading = area.closest('.routing-group').querySelector('h3');
         const row = document.createElement('div');
 
         row.style.cssText =
@@ -1489,7 +1953,7 @@
     for (const [key, area] of Object.entries(fields)) {
         const isIP = key.endsWith('IPs');
 
-        const heading = area.parentElement.querySelector('h3');
+        const heading = area.closest('.routing-group').querySelector('h3');
         const row = heading.parentElement;
 
         row.style.flexWrap = 'wrap';
@@ -1523,7 +1987,7 @@
         cancel.style.marginLeft = '8px';
 
         panel.append(select, action, cancel);
-        area.before(panel);
+        area.parentElement.before(panel);
 
         let available = [];
 
@@ -1670,7 +2134,7 @@
     profileDelete.after(profileNotice);
 
     function syncProfileNotice() {
-        profileNotice.style.color = message.style.color || "#91a9bc";
+        profileNotice.style.color = message.style.color || "#ababab";
         profileNotice.textContent = message.textContent;
     }
 

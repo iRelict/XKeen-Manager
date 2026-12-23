@@ -1,4 +1,4 @@
-# XKeen Manager v1.5.0
+# XKeen Manager v1.5.1-rc.1
 
 [Русский README](README.md) · [Detailed guide in Russian](INSTALL.md) · [Changelog](CHANGELOG.md) · [Screenshots](#screenshots) · [MIT license](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md)
 
@@ -34,11 +34,11 @@ Removal keeps the live Xray configuration and DAT files in place. It keeps `99_x
 
 ## Verification
 
-Routing, migration, installation, update, rollback, removal, and reinstallation were tested locally with anonymized [KN-1011 and NC-1012 fixtures](tests/fixtures/routing-v140/README.md), using Xray 25.8.3 for configuration checks. Physical-device testing is a separate release step. The [installation guide](INSTALL.md) includes commands for the local tests.
+This candidate is based on r14, which was tested on NC‑1012 hardware. Earlier builds in the series were tested on KN‑1011 hardware. The [local tests](tests/fixtures/routing-v140/README.md) use synthetic fixtures for both models. See the [installation guide](INSTALL.md) and [release candidate notes](RELEASE_NOTES.md).
 
 ## Screenshots
 
-The screenshots show a local copy of the interface running with demo data.
+The screenshots show an earlier version of the interface with demo data.
 
 ### VPN profiles
 
