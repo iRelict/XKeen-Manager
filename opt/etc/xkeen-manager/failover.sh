@@ -52,7 +52,7 @@ probe() {
     case "$response" in 'Status: 200 OK'*) ;; *) return 1 ;; esac
     printf '%s\n' "$response" | sed '1,4d' | jq -ce '
         select((.available | type) == "boolean" and (.fingerprint | type) == "string" and
-               (.fingerprint | test("^[a-f0-9]{32}$")))'
+               (.fingerprint | length == 32 and all(explode[]; (. >= 48 and . <= 57) or (. >= 97 and . <= 102))))'
 }
 
 primary_file=$BASE/04_outbounds_${primary}.bak

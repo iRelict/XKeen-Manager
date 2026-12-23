@@ -31,7 +31,8 @@ case "$REQUEST_METHOD" in
         body=$(dd bs=1 count="$CONTENT_LENGTH" 2>/dev/null)
         config=$(printf '%s' "$body" | jq -ces '
             def valid_name: type == "string" and length > 0 and length <= 128 and
-                (test("[^a-zA-Z0-9_-]") | not) and (startswith("before_") | not);
+                all(explode[]; . == 45 or . == 95 or (. >= 48 and . <= 57) or
+                    (. >= 65 and . <= 90) or (. >= 97 and . <= 122)) and (startswith("before_") | not);
             select(length == 1) | .[0] |
             select((.enabled | type) == "boolean") |
             if (.primary | valid_name) and (.reserve | valid_name) and .primary != .reserve then .
