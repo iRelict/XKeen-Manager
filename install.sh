@@ -222,4 +222,4 @@ while read -r mode path; do
         fail "Failed to publish: $path"
 done < "$work/files"
 committed=yes
-printf 'XKeen Manager v1.5.1-rc.1 %s completed. XKeen was not restarted.\n' "$action"
+printf 'XKeen Manager v1.5.1-rc.2 %s completed. XKeen was not restarted.\n' "$action"

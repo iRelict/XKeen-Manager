@@ -1,4 +1,4 @@
-# XKeen Manager v1.5.1-rc.1
+# XKeen Manager v1.5.1-rc.2
 
 [English README](README.en.md) · [Установка и обслуживание](INSTALL.md) · [История изменений](CHANGELOG.md) · [Скриншоты](#скриншоты) · [Лицензия MIT](LICENSE) · [Сторонние компоненты](THIRD_PARTY_NOTICES.md)
 

@@ -1,4 +1,4 @@
-# XKeen Manager v1.5.1-rc.1
+# XKeen Manager v1.5.1-rc.2
 
 [Русский README](README.md) · [Detailed guide in Russian](INSTALL.md) · [Changelog](CHANGELOG.md) · [Screenshots](#screenshots) · [MIT license](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md)
 
