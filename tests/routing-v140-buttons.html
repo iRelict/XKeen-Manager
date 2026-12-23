@@ -37,7 +37,6 @@
     let datRemoved = false;
     let referenceFixtures = false;
     let cdn77Available = true;
-    let systemExceptions;
     let userLists = [];
     const datRemoveRequests = [];
     let adCategories = [adSource];
@@ -58,7 +57,8 @@
         return {ok: status >= 200 && status < 300, status, json: async () => structuredClone(data)};
     }
 
-    const privateRef = 'ext:geoip_fixture.dat:private';
+    const privateRef = 'ext:geoip_v2fly.dat:private';
+    const ruRef = 'ext:geoip_v2fly.dat:ru';
     const germany = 'ext:geoip_fixture.dat:DE';
     const unknownGeo = 'ext:geoip_fixture.dat:ZZ';
     const domainDE = 'ext:geosite_fixture.dat:DE';
@@ -68,7 +68,7 @@
         {ref: unknownGeo, kind: 'ip', name: 'Код ZZ'},
         {ref: domainDE, kind: 'domain', name: 'Домены DE'}
     ];
-    const sourceRefs = [cdn77, directCategory, blockedCategory, adSource, privateRef];
+    const sourceRefs = [cdn77, directCategory, blockedCategory, adSource, privateRef, ruRef];
     window.fetch = async (url, options = {}) => {
         if (url === 'user-lists-v140.cgi') return reply({lists: userLists});
         if (url === 'dat-remove-v140.cgi') {
@@ -95,7 +95,7 @@
             return reply({installed: datRemoved ? [] : [{
                 file: 'geosite_fixture.dat', aliases: [], kind: 'domain',
                 categories: sourceRefs.map(ref => ({
-                    ref, category: ref.split(':').at(-1), active: true, system: ref === privateRef
+                    ref, category: ref.split(':').at(-1), active: true, system: [privateRef, ruRef].includes(ref)
                 }))
             }]});
         }
@@ -139,7 +139,6 @@
             available: [media, ...(cdn77Available ? [cdn77] : []), directCategory, blockedCategory, adSource,
                 ...(referenceFixtures ? [...referenceCatalog.map(item => item.ref), documentedCN] : [])],
             catalog: referenceFixtures ? referenceCatalog : [],
-            systemExceptions,
             adCategories,
             assignmentsSaved: !!live.assignments,
             rules,
@@ -171,7 +170,7 @@
     const cdn = () => action(cdn77);
     const routingBadge = ref => action(ref).parentElement.querySelector('.xkm-category-status');
     const sourceCategory = ref => [...document.querySelectorAll('#source-rows .category-item')]
-        .find(item => item.title === ref);
+        .find(item => item.title.split(' · ')[0] === ref);
 
     function contrast(element) {
         const {color, backgroundColor} = getComputedStyle(element);
@@ -186,6 +185,30 @@
 
     function assert(condition, title) {
         if (!condition) throw new Error(title);
+    }
+
+    function fieldButton(area, title) {
+        return [...area.closest('.routing-group').querySelectorAll('button')]
+            .find(button => button.textContent.trim() === title);
+    }
+
+    async function importFile(area, text, name) {
+        const group = area.closest('.routing-group');
+        const chooser = group.querySelector('input[type="file"]');
+        const button = fieldButton(area, 'Импорт');
+        assert(chooser && button && !button.disabled, 'The field has an enabled import button and file input');
+        let opened = false;
+        chooser.click = () => { opened = true; };
+        try {
+            button.click();
+        } finally {
+            delete chooser.click;
+        }
+        assert(opened, 'The import button opens the chooser for its field');
+        const files = new DataTransfer();
+        files.items.add(new File([text], name));
+        chooser.files = files.files;
+        await chooser.onchange();
     }
 
     function buttons(settingsEnabled, profileEnabled, title) {
@@ -210,6 +233,40 @@
 
     // Wait for the mocked CGI promises, render and MutationObserver to settle.
     const settled = () => new Promise(resolve => setTimeout(resolve, 0));
+
+    const sampleDomains = '# imported domains\r\nImported.Example\r\nimported.example\r\ninvalid domain\r\n';
+
+    async function runTxtImport() {
+        tab('routing');
+        await settled();
+        const blockedDomains = document.querySelector('textarea[aria-label="Блокируемые домены"]');
+        const blockedIPs = document.querySelector('textarea[aria-label="Блокируемые IP"]');
+        assert(direct && blockedDomains && blockedIPs && settings.disabled, 'The fixture starts with a clean draft');
+        const postsBeforeImport = posts.length;
+
+        await importFile(direct, sampleDomains, 'domains.txt');
+        assert(!direct.value && settings.disabled && posts.length === postsBeforeImport,
+            'Declining an import leaves the draft unchanged');
+
+        accept = true;
+        try {
+            await importFile(direct, sampleDomains, 'domains.txt');
+            await importFile(blockedDomains, 'Blocked.Example\n', 'blocked.txt');
+            await importFile(blockedIPs, '203.0.113.0/24\n::1\n', 'blocked-ips.txt');
+        } finally {
+            accept = false;
+        }
+        assert(direct.value === 'imported.example' && blockedDomains.value === 'blocked.example' &&
+            blockedIPs.value === '203.0.113.0/24\n::1' && !settings.disabled,
+            'TXT import normalizes and deduplicates entries and populates the selected draft field');
+        assert(posts.length === postsBeforeImport, 'Import sends no routing POST');
+
+        cancel.click();
+        await settled();
+        assert(!direct.value && !blockedDomains.value && !blockedIPs.value && settings.disabled &&
+            posts.length === postsBeforeImport, 'Cancelling the draft discards the imports without applying them');
+        result.append('\nPASS TXT import for direct domains, blocked domains and blocked IPs, with no routing POST');
+    }
 
     async function run() {
         tab('routing');
@@ -302,14 +359,12 @@
         buttons(false, true, 'Profile and manual buttons are recomputed after a no-op reply');
         result.append('\nPASS mode switch and no-op response');
 
-        const input = direct.parentElement.querySelector('input[type=file]');
-        const files = new DataTransfer();
-        files.items.add(new File(['imported.example\n'], 'domains.txt'));
-        input.files = files.files;
+        const postsBeforeImport = posts.length;
         accept = true;
-        await input.onchange();
+        await importFile(direct, sampleDomains, 'domains.txt');
         accept = false;
-        assert(direct.value === 'imported.example', 'TXT import adds to the manual draft');
+        assert(direct.value === 'imported.example' && posts.length === postsBeforeImport,
+            'TXT import normalizes and deduplicates valid domains in the draft and sends no routing POST');
         buttons(true, true, 'Import leaves an independently applicable profile');
         postReply = () => reply({message: 'Другая операция уже выполняется'}, 409);
         settings.click();
@@ -495,12 +550,15 @@
         change(mode, 'selective');
         cancel.click();
         await settled();
-        assert(action(cdn77).value === 'vpn' && !settings.disabled,
-            'Legacy browser VPN preferences are recovered as unapplied choices');
+        assert(cdn().dataset.assignment === 'vpn' && cdn().value === '' && !settings.disabled,
+            'Legacy browser VPN preferences are recovered as unapplied choices and stay inactive in foreign mode');
+        change(mode, 'selective');
+        assert(cdn().value === 'vpn', 'The recovered VPN choice is visible in selective mode');
+        change(mode, 'foreign');
         postReply = () => reply({message: 'Ошибка запуска. Предыдущая конфигурация восстановлена'}, 500);
         settings.click();
         await settled();
-        assert(!live.assignments && action(cdn77).value === 'vpn' && !settings.disabled &&
+        assert(!live.assignments && cdn().dataset.assignment === 'vpn' && cdn().value === '' && !settings.disabled &&
             JSON.parse(localStorage.getItem('xkm-selective-sources')).includes(cdn77),
             'A failed first apply leaves the recovered draft available for retry');
         postReply = undefined;
@@ -523,8 +581,11 @@
             action(directCategory).value === 'direct' && action(blockedCategory).value === 'block',
             'Saved selective assignments await explicit application with the VPN selection intact');
         assert(posts.at(-1).options.mode === 'foreign', 'Reading a migrated configuration sends no POST');
-        assert(routingBadge(directCategory).dataset.state === 'inactive' &&
-            routingBadge(blockedCategory).dataset.state === 'inactive', 'Unapplied migration preferences use live status');
+        for (const [ref, proposedAction] of [[directCategory, 'direct'], [blockedCategory, 'block']]) {
+            const badge = routingBadge(ref);
+            assert(badge.dataset.liveState === 'inactive' && badge.dataset.state === proposedAction &&
+                badge.classList.contains('routing-draft-change'), 'Migration badges distinguish proposed actions from live status');
+        }
         settings.click();
         await settled();
         assert(settings.disabled && posts.at(-1).options.mode === 'selective' &&
@@ -544,13 +605,13 @@
         result.append('\nPASS selective editor applies direct and block with VPN');
 
         const beforeAds = posts.length;
-        change(ads, adSource);
+        change(ads, 'yes');
         assert(!settings.disabled && posts.length === beforeAds && cdn().value === 'vpn',
             'Ad blocking changes the draft and keeps the CDN77 assignment');
         settings.click();
         await settled();
         assert(posts.at(-1).assignments.ads.join() === adSource && posts.at(-1).enabled.includes(cdn77) &&
-            ads.value === adSource && settings.disabled, 'Ads are applied and restored from CGI state');
+            ads.value === 'yes' && settings.disabled, 'Ads are applied and restored from CGI state');
 
         change(profileSelect, 'cdn77');
         assert(ads.value === '' && !applyProfile.disabled, 'A legacy profile drafts the off setting');
@@ -559,7 +620,7 @@
         assert(!('ads' in posts.at(-1).assignments) && ads.value === '' && settings.disabled,
             'Applying the legacy profile switches ad blocking off');
 
-        change(ads, adSource);
+        change(ads, 'yes');
         const beforeProfileAds = posts.length;
         accept = true;
         updateProfile.click();
@@ -583,11 +644,15 @@
         change(mode, 'foreign');
         cancel.click();
         await settled();
-        assert(cdn().value === 'vpn' && routingBadge(cdn77).dataset.state === 'inactive',
+        assert(cdn().dataset.assignment === 'vpn' && cdn().value === '' && routingBadge(cdn77).dataset.state === 'inactive',
             'Saved selective VPN does not look active in foreign');
         change(action(directCategory), 'block');
-        assert(routingBadge(directCategory).dataset.state === 'direct',
-            'An edit does not change the live badge before applying');
+        assert(routingBadge(directCategory).dataset.liveState === 'direct' &&
+            routingBadge(directCategory).dataset.state === 'block' &&
+            routingBadge(directCategory).classList.contains('routing-draft-change'),
+            'An edit shows the proposed action and retains the live status');
+        cancel.click();
+        await settled();
         tab('sources');
         await settled();
         for (const [ref, state] of expected) {
@@ -596,8 +661,12 @@
                 sourceCategory(ref).textContent.trim() === ref.split(':').at(-1),
                 'Routing shows the active assignment and Sources shows the category name for ' + ref);
         }
-        assert(sourceCategory(privateRef).querySelector('.category-system-note') &&
-            !sourceCategory(privateRef).querySelector('button'), 'Private remains marked as protected');
+        for (const [ref, explanation] of [[privateRef, 'локальные сети'], [ruRef, 'российские IP']]) {
+            const category = sourceCategory(ref);
+            assert(category.querySelector('.category-system-note')?.textContent.includes(explanation) &&
+                !category.querySelector('button') && !action(ref),
+                'System categories are explained in Sources and have no editing controls');
+        }
 
         assert(!document.querySelector('#xkm-sources .xkm-category-legend, #xkm-sources .xkm-category-status'),
             'Sources contains no routing legend or assignment badges');
@@ -634,7 +703,6 @@
         change(mode, 'selective');
         cancel.click();
         await settled();
-        const search = document.querySelector('[aria-label="Поиск зарегистрированных категорий"]');
         const query = (input, value) => {
             input.value = value;
             input.dispatchEvent(new Event('input', {bubbles: true}));
@@ -643,24 +711,18 @@
         assert(routeRow(germany).textContent.includes('Пользовательское описание') &&
             !routeRow(unknownGeo).querySelector('.routing-category-description'),
             'User description is shown and an unknown code has no inferred description');
-        for (const country of ['ГЕРМАНИЯ', 'Germany']) {
-            query(search, country);
-            assert(!routeRow(germany).hidden && routeRow(domainDE).hidden && routeRow(unknownGeo).hidden &&
-                getComputedStyle(routeRow(cdn77)).display === 'none',
-                'Both languages locate the IP country without matching a domain with the same code');
-        }
-        query(search, 'Китай');
-        assert(!routeRow(documentedCN).hidden && routeRow(domainDE).hidden &&
-            routeRow(documentedCN).textContent.includes('материкового Китая'),
-            'Documented geographic GeoSite entries also match the country name');
-        query(search, 'geoip_fixture.dat:de');
-        assert(!routeRow(germany).hidden && routeRow(unknownGeo).hidden, 'The technical code is searchable');
+        const sourceGroup = ref => routeRow(ref).closest('.routing-source-group');
+        assert(sourceGroup(germany) === sourceGroup(unknownGeo) && sourceGroup(germany) !== sourceGroup(domainDE) &&
+            sourceGroup(germany).querySelector('h4').textContent === 'geoip_fixture.dat',
+            'Routing groups categories by source and keeps matching GeoIP and GeoSite codes separate');
+        assert(routeRow(documentedCN).textContent.includes('материкового Китая'),
+            'Documented geographic GeoSite categories have a description');
         change(action(germany), 'direct');
         settings.click();
         await settled();
         assert(posts.at(-1).assignments.vpn.includes(cdn77) && posts.at(-1).assignments.direct.includes(germany),
-            'Hidden rows keep their assignments in the routing request');
-        result.append('\nPASS registered descriptions and country search preserve routing assignments');
+            'Changing a category preserves the assignment in another group');
+        result.append('\nPASS registered descriptions, source grouping and independent assignments');
 
         tab('sources');
         await settled();
@@ -672,20 +734,16 @@
             repoFor('geoip_v2fly.dat').href === 'https://github.com/Loyalsoldier/v2ray-rules-dat' &&
             repoFor('geosite_xkm_runetfreedom-geosite.dat').href === 'https://github.com/runetfreedom/russia-v2ray-rules-dat' &&
             !repoFor('unknown.dat'), 'Known sources link to upstream and an arbitrary URL is not promoted');
-        assert(sourceRow('geoip_fixture.dat').textContent.includes('Зарегистрировано: 1'),
-            'The installed sources table reports registered count');
+        assert(sourceRow('geoip_fixture.dat').querySelector('.category-item') === sourceCategory(germany) &&
+            sourceCategory(germany).textContent.trim() === 'DE', 'The installed sources table lists the registered category');
         sourceRow('geoip_fixture.dat').querySelector('td:last-child button').click();
         await settled();
         const picker = [...document.querySelectorAll('.xkm-category-form')].find(form =>
             form.querySelector('#category-code'));
         const list = picker.querySelector('select');
         const pickerInput = picker.querySelector('input[type="search"]');
-        const more = [...picker.querySelectorAll('button')].find(button => button.textContent === 'Показать ещё');
-        assert(list.options.length === 100 && !more.hidden, 'The first page of a big DAT is bounded');
-        change(list, 'fixture-0');
-        more.click();
-        assert(list.options.length === 108 && list.value === 'fixture-0' && more.hidden,
-            'Loading more codes retains the selected raw value');
+        assert(list.options.length === 108 && [...list.options].some(option => option.value === 'fixture-104'),
+            'The picker shows the full DAT index except categories already registered');
         for (const country of ['Франция', 'France', 'fr']) {
             query(pickerInput, country);
             const match = [...list.options].find(option => option.value === 'FR');
@@ -707,41 +765,17 @@
         assert([...sourcesPage.querySelectorAll('a')].some(link =>
             link.href === 'https://github.com/v2fly/geoip' && link.rel.includes('noopener')),
             'Repository browser links to the official project');
-        result.append('\nPASS official repositories, bilingual category picker, counts and pagination');
+        result.append('\nPASS official repositories and bilingual search over the full DAT index');
 
-        systemExceptions = {
-            private: [{position: 3, inbounds: ['redirect', 'tproxy']}, {position: 5, inbounds: []}],
-            ru: [{position: 6, inbounds: ['redirect', 'tproxy']}]
-        };
         change(mode, 'selective');
-        cancel.click();
-        await settled();
-        const exceptions = document.querySelector('.routing-system-exceptions');
-        assert(!exceptions.hidden && exceptions.textContent.includes('Весь зарубежный трафик') &&
-            exceptions.textContent.includes('Правило 3') && exceptions.textContent.includes('Правило 5') &&
-            exceptions.textContent.includes('все входы') && exceptions.textContent.includes('Правило 6') &&
-            exceptions.querySelectorAll('[data-state=system]').length === 2 &&
-            !exceptions.querySelector('input,select,button'),
-            'The read-only section shows positions, scopes and both system categories');
-        change(mode, 'selective');
-        assert(exceptions.textContent.includes('Весь зарубежный трафик'),
-            'Changing the draft mode does not change the displayed active mode');
-        systemExceptions = {private: [{position: 2, inbounds: ['redirect', 'tproxy']}], ru: []};
         settings.click();
         await settled();
-        assert(exceptions.textContent.includes('Выборочная') && exceptions.textContent.includes('Правило 2') &&
-            exceptions.textContent.includes('Штатное правило не найдено') &&
-            !exceptions.textContent.includes('Правило 6'),
-            'An applied mode refreshes positions and reports an absent standard rule');
-        result.append('\nPASS read-only system exceptions reflect live mode and rule positions');
 
         const fields = [...document.querySelectorAll('.routing-custom-grid textarea')];
         const [blockedDomains, blockedIPs] = fields.slice(-2);
         assert(fields.length === 6 && blockedDomains.getAttribute('aria-label') === 'Блокируемые домены' &&
             blockedIPs.getAttribute('aria-label') === 'Блокируемые IP' && !blockedDomains.value && !blockedIPs.value,
             'Both block fields follow the original four and legacy settings leave them empty');
-        const fieldButton = (area, title) => [...area.parentElement.querySelectorAll('button')]
-            .find(button => button.textContent === title);
         assert(fields.every(area => fieldButton(area, 'Импорт') && fieldButton(area, 'Из списка')),
             'All six fields have both controls');
         userLists = [
@@ -751,24 +785,17 @@
         async function addFromList(area, expectedId) {
             fieldButton(area, 'Из списка').click();
             await settled();
-            const picker = area.parentElement.querySelector('select');
+            const picker = area.closest('.routing-group').querySelector('select');
             assert(picker.options.length === 1 && picker.value === expectedId,
                 'Named list picker limits results to the field type');
             fieldButton(area, 'Добавить').click();
         }
-        async function importBlockFile(area, text, file) {
-            const chooser = area.parentElement.querySelector('input[type=file]');
-            const data = new DataTransfer();
-            data.items.add(new File([text], file));
-            chooser.files = data.files;
-            await chooser.onchange();
-        }
         change(profileSelect, 'cdn77');
         const routesBeforeBlock = posts.length;
         accept = true;
-        await importBlockFile(blockedDomains, 'Imported.Example\n', 'blocked.txt');
-        await importBlockFile(blockedIPs, '::1\n', 'blocked.txt');
-        await importBlockFile(blockedIPs, 'route add 203.0.113.42 mask 255.255.255.0 192.0.2.1\n', 'blocked.bat');
+        await importFile(blockedDomains, 'Imported.Example\n', 'blocked.txt');
+        await importFile(blockedIPs, '::1\n', 'blocked.txt');
+        await importFile(blockedIPs, 'route add 203.0.113.42 mask 255.255.255.0 192.0.2.1\n', 'blocked.bat');
         await addFromList(blockedDomains, 'domain-block-list');
         await addFromList(blockedIPs, 'ip-block-list');
         assert(posts.length === routesBeforeBlock && !settings.disabled &&
@@ -796,9 +823,10 @@
         result.append('\nPASS block fields import TXT and BAT, use named lists and round-trip through profiles');
     }
 
-    run().then(() => {
+    const importOnly = new URLSearchParams(location.search).has('txt-import');
+    (importOnly ? runTxtImport() : run()).then(() => {
         document.documentElement.dataset.result = 'passed';
-        result.append('\nPASS all routing button regressions');
+        if (!importOnly) result.append('\nPASS all routing button regressions');
     }).catch(error => {
         document.documentElement.dataset.result = 'failed';
         result.append('\nFAIL ' + error.message);
