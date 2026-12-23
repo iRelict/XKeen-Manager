@@ -18,7 +18,7 @@ reply() {
 [ "$REMOTE_USER" = admin ] ||
     reply "403 Forbidden" "Нет авторизации"
 
-[ "$HTTP_HOST" = "192.168.1.1:8080" ] ||
+[ -n "${XKM_ALLOWED_HOST:-}" ] && [ "${HTTP_HOST:-}" = "$XKM_ALLOWED_HOST" ] ||
     reply "403 Forbidden" "Недопустимый адрес"
 
 [ -f "$ROUTING" ] ||

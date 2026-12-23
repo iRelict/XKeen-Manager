@@ -109,7 +109,7 @@ class Stand:
     def cgi(self, command, **fields):
         data = json.dumps({"name": "fixture", **fields}).encode("utf-8")
         env = dict(self.env, REMOTE_USER="admin", REQUEST_METHOD="POST",
-                   HTTP_X_XKEEN_MANAGER="1", HTTP_HOST="192.168.1.1:8080",
+                   HTTP_X_XKEEN_MANAGER="1", HTTP_HOST="xkeen-test.lan:8091", XKM_ALLOWED_HOST="xkeen-test.lan:8091",
                    CONTENT_LENGTH=str(len(data)))
         return subprocess.run([str(self.shell), str(WEB / command)], cwd=self.work,
                               env=env, input=data, capture_output=True, timeout=8, check=True)

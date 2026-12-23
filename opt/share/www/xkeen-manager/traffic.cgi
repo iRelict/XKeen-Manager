@@ -10,7 +10,7 @@ header() {
 
 if [ "$REMOTE_USER" != admin ] ||
    [ "$HTTP_X_XKEEN_MANAGER" != 1 ] ||
-   [ "$HTTP_HOST" != "192.168.1.1:8080" ]; then
+   [ -z "${XKM_ALLOWED_HOST:-}" ] || [ "${HTTP_HOST:-}" != "$XKM_ALLOWED_HOST" ]; then
     header "403 Forbidden"
     echo '{"error":"Forbidden"}'
     exit

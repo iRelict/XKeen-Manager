@@ -26,8 +26,8 @@ class Stand:
             (work / directory).mkdir(parents=True, exist_ok=True)
         path = [str(args.shell.parent), *map(str, args.tools), os.environ["PATH"]]
         self.env = dict(os.environ, XKM_OPT_DIR=self.opt.as_posix(), PATH=os.pathsep.join(path),
-                        REMOTE_USER="admin", HTTP_HOST="192.168.1.1:8080", REQUEST_METHOD="GET",
-                        HTTP_X_XKEEN_MANAGER="1")
+                        REMOTE_USER="admin", REQUEST_METHOD="GET", HTTP_X_XKEEN_MANAGER="1",
+                        HTTP_HOST="xkeen-test.lan:8091", XKM_ALLOWED_HOST="xkeen-test.lan:8091")
         jq = "jq-native.exe" if os.name == "nt" else "jq-native"
         binary_flag = " -b" if os.name == "nt" else ""
         shutil.copyfile(args.jq, self.opt / "bin" / jq)
@@ -58,17 +58,17 @@ class Stand:
         assert snapshot(self.xkeen) == self.xkeen
         assert not list((self.opt / "tmp").iterdir())
 
-    def cgi(self, name):
+    def cgi(self, name, status="200 OK", **environment):
         source = (self.work / WEB / name).read_text(encoding="utf-8").replace("/opt/", "./opt/")
         lines = source.splitlines()
         for i, line in enumerate(lines):
             if line.startswith(("PATH=", "export PATH=")):
                 lines[i] = 'export PATH="$PWD/opt/bin:$PATH"'
         proc = subprocess.run([self.shell], input="\n".join(lines),
-                              cwd=self.work, env=self.env, capture_output=True, encoding="utf-8", timeout=30)
+                              cwd=self.work, env=self.env | environment, capture_output=True, encoding="utf-8", timeout=30)
         assert proc.returncode == 0 and not proc.stderr, (proc.stdout, proc.stderr)
         headers, body = proc.stdout.split("\n\n", 1)
-        assert "Status: 200 OK" in headers or name == "profiles.cgi", (headers, body)
+        assert f"Status: {status}" in headers or (name == "profiles.cgi" and status == "200 OK"), (headers, body)
         return json.loads(body)
 
     def assert_package(self):
@@ -81,15 +81,30 @@ class Stand:
 
 
 def clean_install(stand):
+    live = stand.work / LIVE
+    managed = read(stand.template)
+    managed["routing"]["rules"][0]["ruleTag"] = "xkm-vpn-domains"
+    write(live, managed)
+    stand.xkeen[live] = live.read_bytes()
+    stand.run("install", error="Cannot use current routing as a clean template")
+    assert not (stand.work / WEB / "index.html").exists()
+
+    shutil.copyfile(stand.template, live)
+    stand.xkeen[live] = live.read_bytes()
     invalid = stand.work / CONF / "20_invalid.toml"
     invalid.write_text("[[outbounds]]\nprotocol = 'invalid-local-test'\n", encoding="utf-8")
     stand.run("install", stand.template, error="Xray validation failed")
     assert not (stand.work / WEB / "index.html").exists()
     assert not (stand.work / TAIL).exists()
     invalid.unlink()
-    stand.run("install", stand.template)
+    stand.run("install")
     stand.assert_package()
+    assert read(stand.work / BACKEND / "routing-original.json") == read(live)
     assert stand.cgi("routing-v140.cgi")["available"]
+    for name in ("routing-v140.cgi", "category-list-v140.cgi", "traffic.cgi"):
+        stand.cgi(name, "403 Forbidden", HTTP_HOST="unconfigured.example")
+        stand.cgi(name, "403 Forbidden", HTTP_HOST="", XKM_ALLOWED_HOST="")
+        stand.cgi(name, "403 Forbidden", REMOTE_USER="")
     assert stand.cgi("routing-profiles-v140.cgi") == {"profiles": []}
     assert stand.cgi("profiles.cgi")[0]["name"] == "local"
     assert stand.cgi("autocheck.cgi") == {"enabled": False}

@@ -21,7 +21,7 @@ error() {
 }
 
 [ "${REMOTE_USER:-}" = admin ] &&
-[ "${HTTP_HOST:-}" = 192.168.1.1:8080 ] &&
+[ -n "${XKM_ALLOWED_HOST:-}" ] && [ "${HTTP_HOST:-}" = "$XKM_ALLOWED_HOST" ] &&
 [ "${HTTP_X_XKEEN_MANAGER:-}" = 1 ] ||
     error "403 Forbidden" "Доступ запрещён"
 

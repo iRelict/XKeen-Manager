@@ -16,7 +16,7 @@ XKeen Manager is a local web interface for an existing XKeen and Xray setup on K
 - A working Entware installation, existing `/opt/sbin/xkeen` and `/opt/sbin/xray`, a supported `/opt/etc/xray/configs/05_routing.json`, and the DAT files referenced by the routing rules and template in `/opt/etc/xray/dat`.
 - Administrator access to Entware and enough space under `/opt` for the installed files, temporary files, and backup copies. Install and update require `sh`, `jq`, `flock`, and standard filesystem utilities. Removal uses `sh`, `flock`, and filesystem utilities.
 - The running manager also uses `awk`, `timeout`, `sha256sum`, `md5sum`, `base64`, `readlink -f`, and `date -r`. VPN checks require `curl` with SOCKS5 support, `netstat`, and an available loopback port `18081`. Remote DAT downloads use HTTPS and require `curl` with working certificate validation. Downloads by URL also use `nslookup`.
-- An authenticated lighttpd/CGI route for `/opt/share/www/xkeen-manager/`. CGI expects the authenticated user `admin` and checks for the exact HTTP `Host` header `192.168.1.1:8080`. The CGI process needs access to manager state and XKeen configuration. Traffic statistics use the local Xray API at `127.0.0.1:10085`. Set up the web server and scheduled jobs separately.
+- An authenticated lighttpd/CGI route for `/opt/share/www/xkeen-manager/`. CGI expects the authenticated user `admin` and compares the HTTP `Host` header with `XKM_ALLOWED_HOST` set by lighttpd for that route. Include a non-default port in the configured address. The CGI process needs access to manager state and XKeen configuration. Traffic statistics use the local Xray API at `127.0.0.1:10085`. Set up the web server and scheduled jobs separately.
 
 ## Install, update, and remove
 
@@ -24,7 +24,7 @@ Extract the package to a separate directory and keep `install.sh`, `uninstall.sh
 
 | Operation | Command | Prerequisite or result |
 | --- | --- | --- |
-| Install on an existing XKeen setup | `sh install.sh install /path/to/routing-original.json` | Provide the device's complete routing template. The live routing file may already have categories filtered out. |
+| Install on XKeen with Xray | `sh install.sh install` | Saves the supported live `05_routing.json` as the manager's template. If the file has already been filtered, pass a complete backup from the same device as an explicit path after `install`. |
 | Update from v1.4.0 or reinstall after removal | `sh install.sh update` | Uses the existing template and category catalog and keeps user state. |
 | Remove the manager | `sh uninstall.sh` | Run from the package for the installed version. Program files are archived under `/opt/var/backups/` and the script prints the location. |
 

@@ -13,7 +13,7 @@ reply() {
 
 [ "$REMOTE_USER" = admin ] &&
 [ "$HTTP_X_XKEEN_MANAGER" = 1 ] &&
-[ "$HTTP_HOST" = "192.168.1.1:8080" ] ||
+[ -n "${XKM_ALLOWED_HOST:-}" ] && [ "${HTTP_HOST:-}" = "$XKM_ALLOWED_HOST" ] ||
     reply "403 Forbidden" false
 
 case "$REQUEST_METHOD" in

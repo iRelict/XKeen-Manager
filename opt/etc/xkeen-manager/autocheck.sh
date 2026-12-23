@@ -22,7 +22,7 @@ for name in $names; do
         REMOTE_USER=admin \
         REQUEST_METHOD=POST \
         HTTP_X_XKEEN_MANAGER=1 \
-        HTTP_HOST=192.168.1.1:8080 \
+        XKM_ALLOWED_HOST=localhost HTTP_HOST=localhost \
         CONTENT_LENGTH="${#body}" \
         "$WEB/check.cgi" 8>&-)
 

@@ -16,7 +16,7 @@ reply() {
 [ "$REMOTE_USER" = admin ] &&
 [ "$REQUEST_METHOD" = POST ] &&
 [ "$HTTP_X_XKEEN_MANAGER" = 1 ] &&
-[ "$HTTP_HOST" = "192.168.1.1:8080" ] ||
+[ -n "${XKM_ALLOWED_HOST:-}" ] && [ "${HTTP_HOST:-}" = "$XKM_ALLOWED_HOST" ] ||
     reply "403 Forbidden" "Недопустимый запрос"
 
 case "$CONTENT_LENGTH" in

@@ -11,7 +11,7 @@ respond() {
 }
 
 if [ "${REMOTE_USER:-}" != "admin" ] ||
-   [ "${HTTP_HOST:-}" != "192.168.1.1:8080" ]; then
+   [ -z "${XKM_ALLOWED_HOST:-}" ] || [ "${HTTP_HOST:-}" != "$XKM_ALLOWED_HOST" ]; then
     respond "403 Forbidden" '{"message":"Доступ запрещён"}'
 fi
 

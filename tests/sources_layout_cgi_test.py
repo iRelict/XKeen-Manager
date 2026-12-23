@@ -14,7 +14,7 @@ def verify(stand):
                             'export PATH="$PWD/bin:$PATH"').replace('/opt/', './opt/')
     (stand.work / WEB / 'sources-v140.cgi').write_text(source, encoding='utf-8', newline='\n')
     environment = dict(stand.env, REQUEST_METHOD='GET', REMOTE_USER='admin',
-                       HTTP_HOST='192.168.1.1:8080', HTTP_X_XKEEN_MANAGER='1')
+                       HTTP_HOST="xkeen-test.lan:8091", XKM_ALLOWED_HOST="xkeen-test.lan:8091", HTTP_X_XKEEN_MANAGER='1')
     result = subprocess.run([str(stand.shell), str(WEB / 'sources-v140.cgi')],
                             cwd=stand.work, env=environment, capture_output=True, check=True, timeout=30)
     headers, _, body = result.stdout.replace(b'\r\n', b'\n').partition(b'\n\n')

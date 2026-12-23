@@ -86,7 +86,7 @@ def verify_profile_cgi(shell, jq, work):
         else:
             method, data = "POST", json.dumps(payload, ensure_ascii=False).encode("utf-8")
         cgi_env = dict(env, REQUEST_METHOD=method, CONTENT_LENGTH=str(len(data)),
-                       REMOTE_USER="admin", HTTP_HOST="192.168.1.1:8080",
+                       REMOTE_USER="admin", HTTP_HOST="xkeen-test.lan:8091", XKM_ALLOWED_HOST="xkeen-test.lan:8091",
                        HTTP_X_XKEEN_MANAGER="1")
         cgi_env.update(extra_env)
         result = subprocess.run([str(shell), str(script)], env=cgi_env, input=data,

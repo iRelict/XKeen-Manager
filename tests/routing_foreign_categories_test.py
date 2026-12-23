@@ -155,7 +155,7 @@ class Fixture:
         method = "GET" if payload is None else "POST"
         data = b"" if payload is None else json.dumps(payload).encode()
         env = dict(self.env, REQUEST_METHOD=method, CONTENT_LENGTH=str(len(data)),
-                   REMOTE_USER="admin", HTTP_HOST="192.168.1.1:8080", HTTP_X_XKEEN_MANAGER="1")
+                   REMOTE_USER="admin", HTTP_HOST="xkeen-test.lan:8091", XKM_ALLOWED_HOST="xkeen-test.lan:8091", HTTP_X_XKEEN_MANAGER="1")
         proc = subprocess.run([str(self.shell), str(WEB / cgi)], env=env, input=data,
                               cwd=self.work, capture_output=True, timeout=30)
         assert proc.returncode == 0, (proc.stdout, proc.stderr)

@@ -34,7 +34,7 @@ repository_size() {
 }
 
 [ "${REMOTE_USER:-}" = admin ] &&
-[ "${HTTP_HOST:-}" = 192.168.1.1:8080 ] ||
+[ -n "${XKM_ALLOWED_HOST:-}" ] && [ "${HTTP_HOST:-}" = "$XKM_ALLOWED_HOST" ] ||
     error "403 Forbidden" "Доступ запрещён"
 
 work=$(mktemp -d "$DIR/repository-api.XXXXXX")

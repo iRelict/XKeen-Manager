@@ -8,12 +8,12 @@ fail() {
 }
 
 usage() {
-    fail 'Usage: sh install.sh install ROUTING_ORIGINAL.json | sh install.sh update'
+    fail 'Usage: sh install.sh install [ROUTING_ORIGINAL.json] | sh install.sh update'
 }
 
 action=${1:-}
 case "$action" in
-    install) [ "$#" -eq 2 ] || usage ;;
+    install) [ "$#" -le 2 ] || usage ;;
     update) [ "$#" -eq 1 ] || usage ;;
     *) usage ;;
 esac
@@ -94,8 +94,8 @@ if [ "$action" = install ]; then
         [ ! -e "$prefix/$path" ] && [ ! -L "$prefix/$path" ] ||
             fail 'Existing manager detected. Use update.'
     done
-    [ -f "$2" ] || fail 'A compatible routing template is required'
-    template=$2
+    template=${2-$live}
+    [ -f "$template" ] || fail 'A compatible routing template is required'
     printf '[]\n' > "$work/catalog.json"
     printf '600 %s\n' "$original" "$legacy_original" "$catalog" >> "$work/files"
 else
@@ -128,6 +128,11 @@ for state in meta.json results.json routing-profiles.json v140/user-lists.json; 
 done
 
 jq -ce . "$template" > "$work/original.json" || fail 'Invalid routing template JSON'
+if [ "$action" = install ] && [ "$#" -eq 1 ]; then
+    jq -e 'all(.routing.rules[]; ((.ruleTag // "") | startswith("xkm-") | not))' \
+        "$work/original.json" >/dev/null ||
+        fail 'Cannot use current routing as a clean template. Supply the original routing JSON explicitly.'
+fi
 for path in "$live" "$work/original.json"; do
     jq -e -f "$package/opt/$backend/routing-options-read.jq" "$path" >/dev/null ||
         fail "Unsupported routing structure: $path"

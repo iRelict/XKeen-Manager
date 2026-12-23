@@ -24,7 +24,7 @@ error() {
 [ "$REMOTE_USER" = admin ] ||
     error '403 Forbidden' 'Authentication required'
 
-[ "$HTTP_HOST" = '192.168.1.1:8080' ] ||
+[ -n "${XKM_ALLOWED_HOST:-}" ] && [ "${HTTP_HOST:-}" = "$XKM_ALLOWED_HOST" ] ||
     error '403 Forbidden' 'Invalid host'
 
 CATDIR=/opt/etc/xkeen-manager/v140/backend
