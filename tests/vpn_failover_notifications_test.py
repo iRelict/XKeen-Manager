@@ -34,7 +34,7 @@ def main():
         # Windows does not expose POSIX permission bits through the file API.
         if os.name == "nt":
             shell_script(root / "bin/id", 'printf "0\n"')
-            shell_script(root / "bin/stat", 'printf "0:600\n"')
+            shell_script(root / "bin/ls", 'printf "%s\\n" "-rw------- 1 0 0 1 Jan 1 00:00 $*"')
             shell_script(root / "bin/base64", 'exec ' + shlex.quote(Path(sys.executable).as_posix()) +
                          ' -c \'import base64,sys; base64.encode(sys.stdin.buffer,sys.stdout.buffer)\'')
         shell_script(root / "bin/curl", r'''

@@ -10,7 +10,9 @@ LIMIT=3
 
 [ -f "$CONFIG" ] || exit 0
 if [ "${1:-}" = drain ] && [ ! -f "$PENDING" ]; then exit 0; fi
-[ ! -L "$CONFIG" ] && [ "$(stat -c '%u:%a' "$CONFIG" 2>/dev/null)" = "$(id -u):600" ] || {
+uid=$(id -u) || exit 1
+[ -n "$uid" ] && [ ! -L "$CONFIG" ] &&
+    [ "$(LC_ALL=C ls -ldn "$CONFIG" 2>/dev/null | awk '$1 == "-rw-------" {print $3}')" = "$uid" ] || {
     printf '%s\n' 'VPN notification settings must be owned by the job user with mode 600.' >&2
     exit 1
 }
@@ -97,11 +99,12 @@ send_smtp() {
     ' > "$work/curl.conf" 2>/dev/null || return 1
     from=$(printf '%s' "$config" | jq -r '.smtp.from')
     to=$(printf '%s' "$config" | jq -r '.smtp.to')
+    base64 < "$work/message" > "$work/message.b64" || return 1
     {
         printf 'From: <%s>\r\nTo: <%s>\r\nSubject: XKeen Manager VPN failover\r\n' "$from" "$to"
-        printf 'Date: %s\r\n' "$(LC_ALL=C date -R)"
+        printf 'Date: %s\r\n' "$(LC_ALL=C date -u '+%a, %d %b %Y %H:%M:%S +0000')"
         printf 'MIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n'
-        base64 < "$work/message" | sed 's/$/\r/'
+        awk '{for (i=1; i<=length($0); i+=76) printf "%s\r\n", substr($0,i,76)}' "$work/message.b64"
     } > "$work/email.eml" || return 1
     curl -q --config "$work/curl.conf" --proto '=smtp,smtps' --ssl-reqd --silent \
         --connect-timeout 4 --max-time 10 --upload-file "$work/email.eml" >/dev/null 2>&1
