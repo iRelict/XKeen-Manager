@@ -94,7 +94,7 @@
 
         <div class="source-routing-hint">
             <strong>${xkmT("source_routing_hint")}</strong>
-            <button type="button" class="source-routing-link" aria-controls="xkm-routing">
+            <button type="button" class="source-routing-link" aria-controls="routing-source-categories">
                 ${xkmT("routing")} →
             </button>
         </div>
@@ -129,7 +129,12 @@
     for (const state of ['vpn', 'direct', 'block']) {
         routingLink.before(window.xkmCategoryStatus.badge(state));
     }
-    routingLink.onclick = () => window.xkmNavigate('routing');
+    routingLink.onclick = () => {
+        window.xkmNavigate('routing');
+        const categories = document.getElementById(routingLink.getAttribute('aria-controls'));
+        categories.querySelector('h3').focus({preventScroll:true});
+        categories.scrollIntoView({block:'start'});
+    };
 
     let loading = false;
 

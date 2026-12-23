@@ -96,6 +96,25 @@
             'DAT file date is formatted using the selected locale');
         assert(rows[0].cells[4].textContent === (language === 'ru' ? '1,5 КБ' : '1.5 KB'),
             'DAT size follows the selected decimal and unit formats');
+        await verifyCategoryShortcut(doc);
+        assert(textarea.value === 'blocked.example', 'Sources shortcut preserves the routing draft');
+    }
+
+    async function verifyCategoryShortcut(doc) {
+        doc.querySelector('.source-routing-link').click();
+        await until(() => doc.querySelector('.routing-category-action'), 'The shortcut loads routing categories');
+        const categories = doc.getElementById('routing-source-categories');
+        const asn = doc.querySelector('#xkm-routing .xkm-asn');
+        const view = frame.contentWindow;
+        const {top} = categories.getBoundingClientRect();
+        assert(!doc.querySelector('#xkm-routing').hidden && doc.querySelector('#xkm-sources').hidden &&
+            doc.activeElement === categories.querySelector('h3') &&
+            view.scrollY > 0 && top >= -1 && top < view.innerHeight / 2,
+            'Sources shortcut opens Routing and brings the category heading into view');
+        assert(asn.parentElement === doc.getElementById('routingDialog') &&
+            asn.getBoundingClientRect().top >= categories.getBoundingClientRect().bottom &&
+            asn.nextElementSibling.nextElementSibling.classList.contains('xkm-routing-footer'),
+            'ASN controls appear below the routing rules and before the Apply footer');
     }
 
     async function run() {
@@ -103,6 +122,8 @@
         frame.src = manager + 'index.html';
         await ready('ru');
         verifyVPN('ru');
+        frame.contentWindow.xkmNavigate('sources');
+        await verifyCategoryShortcut(frame.contentDocument);
         await verifyTabs('ru');
         await choose('en', false);
         assert(frame.contentDocument.documentElement.lang === 'ru' &&

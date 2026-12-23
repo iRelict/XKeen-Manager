@@ -1289,8 +1289,10 @@
 
     const sourceCard = document.createElement('section');
     sourceCard.className = 'xkm-routing-card routing-source-categories';
+    sourceCard.id = 'routing-source-categories';
     const sourceHeading = document.createElement('h3');
     sourceHeading.textContent = xkmT("source_categories");
+    sourceHeading.tabIndex = -1;
 
     const foreignCategoryHint = document.createElement('p');
     foreignCategoryHint.className = 'routing-category-description';
@@ -1399,6 +1401,7 @@
 
     const asnPanel = document.createElement('section');
     asnPanel.className = 'xkm-routing-card xkm-asn';
+    asnPanel.style.marginTop = '14px';
     const asnRow = document.createElement('div');
     asnRow.className = 'xkm-asn-row';
     const asnAdd = document.createElement('button');
@@ -1435,7 +1438,7 @@
     asnForm.append(asnField, asnLookup, asnCancel);
     asnPanel.append(asnRow, asnForm, asnStatus, asnHint, asnList);
     modeCard.className = 'xkm-routing-settings';
-    modeCard.append(modeColumns, asnPanel, modeHint);
+    modeCard.append(modeColumns, modeHint);
 
     let asnDraft = {enabled:false, entries:[]};
     function loadAsn(settings) {
@@ -1564,6 +1567,7 @@
         modeCard,
         columns,
         fixed,
+        asnPanel,
         message,
         footer
     );
