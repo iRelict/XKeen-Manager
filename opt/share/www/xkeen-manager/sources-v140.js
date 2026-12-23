@@ -651,8 +651,9 @@
 
     async function removeCategory(category, button, cell) {
         if (loading || categoryBusy || categoryRemoveBusy || uploadBusy || sourceRemoveBusy) return;
-        if (!confirm(xkmT("remove_category") + category.category +
+        if (!await xkmDialog.confirm(xkmT("remove_category") + category.category +
                      xkmT("from_the_routing_catalog_the_dat_file_will_be_kept"))) return;
+        if (!button.isConnected || loading || categoryBusy || categoryRemoveBusy || uploadBusy || sourceRemoveBusy) return;
 
         categoryRemoveBusy = true;
         button.disabled = true;
@@ -937,10 +938,11 @@
         if (sourceRemoveBusy || uploadBusy ||
             categoryBusy || categoryRemoveBusy) return;
 
-        if (!confirm(
+        if (!await xkmDialog.confirm(
             xkmT("delete_dat_database") + db.file +
             xkmT("from_the_router_this_will_remove_the_source_file")
         )) return;
+        if (!button.isConnected || sourceRemoveBusy || uploadBusy || categoryBusy || categoryRemoveBusy) return;
 
         sourceRemoveBusy = true;
         button.disabled = true;
@@ -1574,10 +1576,11 @@
                 restore.textContent = xkmT("restore");
                 restore.disabled = !data.canUpdate;
 
-                restore.onclick = () => {
+                restore.onclick = async () => {
                     if (uploadBusy) return;
 
-                    if (confirm(xkmT("restore_version_from") + date + '?'))
+                    if (await xkmDialog.confirm(xkmT("restore_version_from") + date + '?') &&
+                        !uploadBusy && restore.isConnected)
                         performSourceUpdate('restore', backup.version);
                 };
             }
@@ -2000,9 +2003,10 @@
                     remove.style.color = '#ef6868';
 
                     remove.onclick = async () => {
-                        if (busy || !confirm(xkmT("delete_list") +
+                        if (busy || !await xkmDialog.confirm(xkmT("delete_list") +
                             item.name + xkmT("saved_profiles_will_remain_unchanged")))
                             return;
+                        if (busy || !remove.isConnected) return;
 
                         busy = true;
 

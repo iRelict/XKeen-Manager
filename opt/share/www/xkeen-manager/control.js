@@ -41,7 +41,7 @@ async function switchProfile(name, action = 'connect') {
 
     } catch (e) {
         await loadProfiles();
-        alert(xkmT("xkeen_control_error") + e.message);
+        await xkmDialog.alert(xkmT("xkeen_control_error") + e.message);
     } finally {
         switching = false;
     }

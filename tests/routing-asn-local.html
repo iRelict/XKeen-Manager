@@ -106,11 +106,10 @@ input{width:100%;min-width:110px;background:#151515;color:#e5e9f0;border:1px sol
     let postReply;
     const confirmations = [];
     let accept = false;
-    window.confirm = text => {
+    window.xkmDialog = {confirm(text) {
         confirmations.push(text);
         return accept;
-    };
-    window.alert = () => {};
+    }, alert() {}};
     window.addEventListener('error', event => {
         document.querySelector('#result').append('\nERROR ' + event.message);
     });

@@ -24,7 +24,7 @@ const adRef = 'ext:geosite_v2fly.dat:category-ads';
 const upstreamHash = 'a'.repeat(64);
 const snapshotFile = 'geosite_xkm_runetfreedom-base.dat';
 const extraAdRefs = ['category-ads-and-telemetry', 'category-ads-ir'].map(code => 'ext:geosite_v2fly.dat:' + code);
-window.confirm = () => confirmRemove;
+window.xkmDialog = {confirm: () => confirmRemove};
 const respond = (value, status = 200) =>
     ({ok: status >= 200 && status < 300, json: async () => structuredClone(value)});
 const routing = () => ({

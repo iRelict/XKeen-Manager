@@ -2,6 +2,7 @@ let editingProfile = null;
 let configBusy = false;
 
 const dialog = document.createElement('dialog');
+dialog.className = 'xkm-modal';
 
 dialog.innerHTML = `
     <h2 id="editor-title"></h2>
@@ -199,7 +200,7 @@ editorSave.onclick = async () => {
                     value:title
                 });
             } catch (e) {
-                alert(xkmT("the_profile_was_created_but_its_name_could_not_be_saved"));
+                await xkmDialog.alert(xkmT("the_profile_was_created_but_its_name_could_not_be_saved"));
             }
         }
 
@@ -219,7 +220,7 @@ document.getElementById('editor-cancel').onclick = () => {
 };
 
 async function deleteProfile(profile) {
-    if (!confirm(xkmT("delete_profile") + profile.title + '»?')) return;
+    if (!await xkmDialog.confirm(xkmT("delete_profile") + profile.title + '»?')) return;
 
     try {
         await configRequest({
@@ -230,7 +231,7 @@ async function deleteProfile(profile) {
         await loadProfiles();
 
     } catch (e) {
-        alert(xkmT("delete_error") + e.message);
+        await xkmDialog.alert(xkmT("delete_error") + e.message);
     }
 }
 

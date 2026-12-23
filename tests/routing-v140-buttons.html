@@ -7,6 +7,7 @@
 <main id="xkm-routing"></main>
 <main id="xkm-sources"></main>
 <pre id="result">RUNNING</pre>
+<script src="../opt/share/www/xkeen-manager/dialogs.js"></script>
 <script>
     const cdn77 = 'ext:zkeenip.dat:cdn77';
     const media = 'ext:geosite_fixture.dat:media';
@@ -44,11 +45,14 @@
     let postReply;
     const confirmations = [];
     let accept = false;
-    window.confirm = text => {
-        confirmations.push(text);
-        return accept;
+    const appDialogs = window.xkmDialog;
+    window.xkmDialog = {
+        confirm(text) {
+            confirmations.push(text);
+            return accept;
+        },
+        alert() {}
     };
-    window.alert = () => {};
     window.addEventListener('error', event => {
         document.querySelector('#result').append('\nERROR ' + event.message);
     });
@@ -438,6 +442,7 @@
             };
         });
         updateProfile.click();
+        await Promise.resolve();
         assert(updateProfile.disabled && status.textContent.includes('Обновление'),
             'Pending profile update is shown and gated against duplicate clicks');
         updateProfile.click();
@@ -477,7 +482,7 @@
         await settled();
         assert(!createProfile.disabled && updateProfile.disabled,
             'Create remains available with a clean live snapshot and no selected profile');
-        window.prompt = () => 'Новый профиль';
+        window.xkmDialog.prompt = () => 'Новый профиль';
         profilePostReply = payload => {
             assert(payload.action === 'save' && payload.name === 'Новый профиль',
                 'Create uses its existing action and name');
@@ -821,6 +826,31 @@
             blockedIPs.value.includes('::1') && settings.disabled,
             'The profile applies and both fields survive the readback');
         result.append('\nPASS block fields import TXT and BAT, use named lists and round-trip through profiles');
+
+        window.xkmDialog = appDialogs;
+        const removeProfile = document.querySelector('.routing-profile-delete');
+        const removedId = profileSelect.value;
+        const profileWritesBefore = profilePosts.length;
+        assert(removedId && !removeProfile.disabled, 'A saved profile is selected');
+        removeProfile.click();
+        await settled();
+        document.querySelector('.xkm-message-dialog button[type=button]').click();
+        await settled();
+        assert(profilePosts.length === profileWritesBefore && profiles.some(p => p.id === removedId),
+            'Cancelling the in-page delete confirmation sends no request');
+
+        profilePostReply = payload => {
+            assert(payload.action === 'delete' && payload.id === removedId, 'Deletion targets the selected profile');
+            profiles.splice(profiles.findIndex(profile => profile.id === removedId), 1);
+            return reply({message: 'Профиль удалён'});
+        };
+        removeProfile.click();
+        await settled();
+        document.querySelector('.xkm-message-dialog button.primary').click();
+        await settled();
+        assert(profilePosts.length === profileWritesBefore + 1 && !profiles.some(p => p.id === removedId),
+            'Accepting the in-page confirmation deletes only the selected profile');
+        result.append('\nPASS real in-page routing profile delete confirmation and cancel');
     }
 
     const importOnly = new URLSearchParams(location.search).has('txt-import');

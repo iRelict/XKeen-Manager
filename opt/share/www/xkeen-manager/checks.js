@@ -171,7 +171,7 @@ async function checkProfiles(names) {
     }
 
     if (errors.length) {
-        alert(xkmT("diagnostic_errors") + errors.join('\n'));
+        await xkmDialog.alert(xkmT("diagnostic_errors") + errors.join('\n'));
     }
 }
 

@@ -24,22 +24,25 @@
 
     async function ready(language) {
         await until(() => frame.contentDocument?.documentElement.lang === language &&
-            frame.contentDocument.querySelector('#profiles .name')?.value === 'Сохранить',
+            new URL(frame.contentDocument.URL).pathname === new URL(frame.src).pathname &&
+            frame.contentDocument.querySelector('#profiles .name')?.value === 'Сохранить' &&
+            frame.contentDocument.querySelector('#xkm-routing .routing-custom-grid textarea'),
             'The manager did not load in ' + language);
     }
 
     async function choose(language, confirmed) {
         const view = frame.contentWindow;
-        let asked = '';
-        view.confirm = text => {
-            asked = text;
-            return confirmed;
-        };
         const picker = frame.contentDocument.querySelector('#xkm-language');
         picker.value = language;
         picker.dispatchEvent(new view.Event('change'));
-        assert(asked.length > 0, 'Switching language requests reload confirmation');
+        let dialog;
+        await until(() => (dialog = frame.contentDocument.querySelector('.xkm-message-dialog[open]')),
+            'Switching language requests reload confirmation');
+        assert(dialog.querySelector('#xkm-dialog-message').textContent.length > 0, 'Reload confirmation has a message');
+        dialog.querySelector(confirmed ? 'button.primary' : 'button[type=button]').click();
         if (confirmed) await ready(language);
+        else await until(() => picker.value === frame.contentDocument.documentElement.lang,
+            'Cancelling restores the language picker');
     }
 
     function verifyVPN(language) {

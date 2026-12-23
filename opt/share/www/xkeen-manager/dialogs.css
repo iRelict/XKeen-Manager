@@ -1,0 +1,68 @@
+dialog.xkm-modal {
+    box-sizing: border-box;
+    color: #e7f2eb;
+    background: #16221b;
+    border: 1px solid #3c7254;
+    color-scheme: dark;
+}
+
+dialog.xkm-modal::backdrop {
+    background: rgb(5 13 9 / 72%);
+}
+
+dialog.xkm-message-dialog {
+    width: min(440px, calc(100vw - 32px));
+    max-height: calc(100dvh - 32px);
+    padding: 20px;
+    border-radius: 12px;
+}
+
+.xkm-message-dialog p {
+    margin: 0 0 16px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.xkm-message-dialog input {
+    box-sizing: border-box;
+    display: block;
+    width: 100%;
+    margin: 0 0 16px;
+    color: inherit;
+    background: #101914;
+    border: 1px solid #3c7254;
+    border-radius: 6px;
+    padding: 9px;
+}
+
+.xkm-dialog-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 8px;
+}
+
+dialog.xkm-modal button {
+    min-height: 36px;
+    padding: 7px 14px;
+    border-radius: 6px;
+    border: 1px solid #54866a;
+    background: #202f26;
+    color: #e7f2eb;
+    cursor: pointer;
+}
+
+dialog.xkm-modal button.primary {
+    background: #20734a;
+    border-color: #51bd82;
+    color: #fff;
+}
+
+dialog.xkm-modal button:hover:not(:disabled) {
+    filter: brightness(1.17);
+}
+
+dialog.xkm-modal :focus-visible {
+    outline: 2px solid #80e7ac;
+    outline-offset: 3px;
+}

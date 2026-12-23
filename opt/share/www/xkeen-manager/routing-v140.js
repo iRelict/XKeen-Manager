@@ -555,25 +555,26 @@
         }
     }
 
-    profileSave.onclick = () => {
-        const name = prompt(xkmT("routing_profile_name"));
+    profileSave.onclick = async () => {
+        const name = await xkmDialog.prompt(xkmT("routing_profile_name"));
         if (name?.trim()) {
             profileAction({action:'save', name:name.trim()});
         }
     };
 
-    profileUpdate.onclick = () => {
+    profileUpdate.onclick = async () => {
         if (profileUpdate.disabled) return;
 
         const profile = selectedProfile();
         const draft = readDraft();
-        if (!confirm(xkmT("overwrite_profile") + profile.name + xkmT("with_the_settings_from_the_editor"))) return;
+        if (!await xkmDialog.confirm(xkmT("overwrite_profile") + profile.name + xkmT("with_the_settings_from_the_editor"))) return;
+        if (profileUpdate.disabled || selectedProfile()?.id !== profile.id || !sameRouting(readDraft(), draft)) return;
 
         return profileAction({action:'update', id:profile.id, ...draft});
     };
 
     const renameDialog = document.createElement('dialog');
-    renameDialog.className = 'routing-rename-dialog';
+    renameDialog.className = 'routing-rename-dialog xkm-modal';
     const renameForm = document.createElement('form');
     renameForm.method = 'dialog';
     const renameLabel = document.createElement('label');
@@ -612,9 +613,9 @@
         profileAction({action:'rename', id:renameId, name});
     };
 
-    profileDelete.onclick = () => {
+    profileDelete.onclick = async () => {
         const p = selectedProfile();
-        if (p && confirm(xkmT("delete_profile")+p.name+'»?')) {
+        if (p && await xkmDialog.confirm(xkmT("delete_profile")+p.name+'»?')) {
             profileAction({action:'delete', id:p.id});
         }
     };
@@ -1658,7 +1659,7 @@
         updateButtons();
     };
 
-    profileSelect.onchange = () => {
+    profileSelect.onchange = async () => {
         if (busy || !state) return;
 
         const profile = selectedProfile();
@@ -1675,7 +1676,7 @@
             if (!sameRouting(draft, state) &&
                 !sameRouting(draft, profile) &&
                 !(previous && sameRouting(draft, previous)) &&
-                !confirm(xkmT("replace_unapplied_settings_with_this_profile"))) {
+                !await xkmDialog.confirm(xkmT("replace_unapplied_settings_with_this_profile"))) {
                 profileSelect.value = previousSelection;
                 return;
             }
@@ -1687,13 +1688,13 @@
         describeProfile();
     };
 
-    profileLoad.onclick = () => {
+    profileLoad.onclick = async () => {
         if (profileLoad.disabled) return;
 
         const profile = selectedProfile();
         const draft = readDraft();
         if (!sameRouting(draft, state) && !sameRouting(draft, profile) &&
-            !confirm(xkmT("replace_unapplied_settings_with_this_profile"))) return;
+            !await xkmDialog.confirm(xkmT("replace_unapplied_settings_with_this_profile"))) return;
 
         return applyRouting(profile);
     };
@@ -1885,8 +1886,10 @@
 
                 if (busy || !state) return;
 
+                const originalText = area.value;
+                const originalState = state;
                 const current = new Set(
-                    area.value.split(/\r?\n/)
+                    originalText.split(/\r?\n/)
                         .map(s => s.trim().toLowerCase())
                         .filter(Boolean)
                 );
@@ -1904,7 +1907,7 @@
                     message.style.color = '#7eb7e8';
                     message.textContent =
                         xkmT("no_new_entries_to_import");
-                    alert(summary);
+                    await xkmDialog.alert(summary);
                     return;
                 }
 
@@ -1915,9 +1918,10 @@
                     );
                 }
 
-                if (!confirm(summary + xkmT("add_to_this_field"))) {
+                if (!await xkmDialog.confirm(summary + xkmT("add_to_this_field"))) {
                     return;
                 }
+                if (busy || state !== originalState || area.value !== originalText) return;
 
                 area.value = [...current, ...added].join('\n');
 
@@ -1931,7 +1935,7 @@
             } catch(e) {
                 message.style.color = '#ef6868';
                 message.textContent = xkmT("import_error") + e.message;
-                alert(message.textContent);
+                await xkmDialog.alert(message.textContent);
             }
         };
     }
@@ -2114,12 +2118,12 @@
         catalogNeedsRefresh = true;
     });
 
-    document.addEventListener('xkm:tab', e => {
+    document.addEventListener('xkm:tab', async e => {
         if (e.detail !== 'routing' ||
             !catalogNeedsRefresh || busy) return;
 
         if (draftChanged() &&
-            !confirm(xkmT("reload_the_category_list_and_discard_unapplied_settings"))) {
+            !await xkmDialog.confirm(xkmT("reload_the_category_list_and_discard_unapplied_settings"))) {
             return;
         }
 

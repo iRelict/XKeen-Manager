@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<title>Manager dialog tests</title>
+<link rel="stylesheet" href="../opt/share/www/xkeen-manager/dialogs.css">
+<button id="open">Открыть</button>
+<pre id="result">RUNNING</pre>
+<script src="../opt/share/www/xkeen-manager/locale-ru.js"></script>
+<script src="../opt/share/www/xkeen-manager/locale-en.js"></script>
+<script src="../opt/share/www/xkeen-manager/locale-v140.js"></script>
+<script src="../opt/share/www/xkeen-manager/dialogs.js"></script>
+<script>
+    const output = document.getElementById('result');
+    const nextTask = () => new Promise(resolve => setTimeout(resolve, 0));
+    const open = () => document.querySelector('.xkm-message-dialog[open]');
+    function check(condition, message) {
+        if (!condition) throw new Error(message);
+    }
+
+    async function run() {
+        const opener = document.getElementById('open');
+        opener.focus();
+        const message = 'Удалить профиль «Комбинированная»?';
+        let answer = xkmDialog.confirm(message);
+        await nextTask();
+        let modal = open();
+        check(modal?.querySelector('#xkm-dialog-message').textContent === message, 'Confirm displays the exact message');
+        const button = modal.querySelector('.primary');
+        const [red, green, blue] = getComputedStyle(button).backgroundColor.match(/\d+/g).map(Number);
+        check(green > red && green > blue, 'Confirm button has a green background');
+        check(document.activeElement === modal.querySelector('button[type=button]'), 'Cancel receives initial focus');
+        modal.querySelector('button[type=button]').click();
+        check(await answer === false && !open(), 'Cancel does not confirm the action');
+        check(document.activeElement === opener, 'Focus returns to the opener');
+
+        answer = xkmDialog.confirm(message);
+        await nextTask();
+        open().querySelector('.primary').click();
+        check(await answer === true, 'Confirm accepts the action');
+
+        answer = xkmDialog.prompt('Название профиля', 'Старый');
+        await nextTask();
+        modal = open();
+        const input = modal.querySelector('input');
+        check(input.value === 'Старый' && input.selectionEnd > input.selectionStart, 'Prompt selects the initial name');
+        input.value = 'Новый';
+        modal.querySelector('form').requestSubmit();
+        check(await answer === 'Новый', 'Submitting the prompt returns the entered name');
+
+        answer = xkmDialog.prompt('Название профиля');
+        const queued = xkmDialog.alert('Операция завершена');
+        await nextTask();
+        open().dispatchEvent(new Event('cancel', {cancelable: true}));
+        check(await answer === null, 'Escape cancels the prompt');
+        await nextTask();
+        check(open().querySelector('#xkm-dialog-message').textContent === 'Операция завершена', 'The notice follows the prompt');
+        open().querySelector('.primary').click();
+        await queued;
+        check(!open(), 'No dialogs remain');
+        output.textContent = 'PASS green dialogs, confirmation, cancel, input and focus restoration';
+        document.documentElement.dataset.result = 'passed';
+    }
+
+    run().catch(error => {
+        output.textContent = 'FAIL ' + error.message;
+        document.documentElement.dataset.result = 'failed';
+    });
+</script>
+</html>

@@ -54,7 +54,7 @@ function enableMetadata(row, profile, index, profiles) {
                         xkmT("active_profile") + input.value;
                 }
             } catch (e) {
-                alert(xkmT("save_error") + e.message);
+                await xkmDialog.alert(xkmT("save_error") + e.message);
                 await loadProfiles();
             }
         });
@@ -84,7 +84,7 @@ async function moveProfile(profiles, index, direction) {
         await metadataRequest({action: 'order', order});
         await loadProfiles();
     } catch (e) {
-        alert(xkmT("reordering_error") + e.message);
+        await xkmDialog.alert(xkmT("reordering_error") + e.message);
     } finally {
         moving = false;
     }

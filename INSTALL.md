@@ -1,4 +1,4 @@
-# Установка и обслуживание XKeen Manager v1.6.1
+# Установка и обслуживание XKeen Manager v1.6.2
 
 [README](README.md) · [English instructions](README.en.md)
 

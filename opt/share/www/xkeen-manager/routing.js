@@ -84,6 +84,7 @@
     document.head.appendChild(style);
 
     const dialog = document.createElement('dialog');
+    dialog.className = 'xkm-modal';
     dialog.id = 'routingDialog';
 
     dialog.innerHTML = `
@@ -494,18 +495,18 @@
         }
     }
 
-    profileSave.onclick = () => {
-        const name = prompt('Название профиля маршрутизации');
+    profileSave.onclick = async () => {
+        const name = await xkmDialog.prompt('Название профиля маршрутизации');
         if (name?.trim()) {
             profileAction({action:'save', name:name.trim()});
         }
     };
 
-    profileRename.onclick = () => {
+    profileRename.onclick = async () => {
         const p = selectedProfile();
         if (!p) return;
 
-        const name = prompt('Новое название профиля', p.name);
+        const name = await xkmDialog.prompt('Новое название профиля', p.name);
         if (name?.trim()) {
             profileAction({
                 action:'rename',
@@ -515,9 +516,9 @@
         }
     };
 
-    profileDelete.onclick = () => {
+    profileDelete.onclick = async () => {
         const p = selectedProfile();
-        if (p && confirm('Удалить профиль «'+p.name+'»?')) {
+        if (p && await xkmDialog.confirm('Удалить профиль «'+p.name+'»?')) {
             profileAction({action:'delete', id:p.id});
         }
     };

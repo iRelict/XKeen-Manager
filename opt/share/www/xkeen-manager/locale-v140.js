@@ -26,10 +26,10 @@ const {xkmT, xkmLocale, xkmNumber, xkmApiMessage} = (() => {
     const picker = document.getElementById(key);
     if (picker) {
         picker.value = language;
-        picker.onchange = () => {
+        picker.onchange = async () => {
             const next = picker.value;
             if (!valid(next) || next === language) return;
-            if (!confirm(translate('language_reload'))) {
+            if (!await xkmDialog.confirm(translate('language_reload'))) {
                 picker.value = language;
                 return;
             }

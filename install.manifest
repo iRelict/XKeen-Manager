@@ -64,6 +64,8 @@
 755 share/www/xkeen-manager/dat-update-v140.cgi
 755 share/www/xkeen-manager/dat-upload-v140.cgi
 755 share/www/xkeen-manager/dat-url-v140.cgi
+644 share/www/xkeen-manager/dialogs.css
+644 share/www/xkeen-manager/dialogs.js
 755 share/www/xkeen-manager/failover.cgi
 644 share/www/xkeen-manager/failover.js
 644 share/www/xkeen-manager/highlight.js
