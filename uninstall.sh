@@ -26,7 +26,8 @@ mkdir -p "$prefix/var/run" "$prefix/var/backups"
 exec 9>>"$prefix/var/run/xkeen-manager.flock"
 exec 8>>"$prefix/var/run/xkeen-manager-probe.flock"
 exec 7>>"$prefix/var/run/xkeen-manager-autocheck.flock"
-flock -n 9 && flock -n 8 && flock -n 7 || fail 'Another manager operation is running'
+exec 3>>"$prefix/var/run/xkeen-manager-failover.flock"
+flock -n 9 && flock -n 8 && flock -n 7 && flock -n 3 || fail 'Another manager operation is running'
 if [ -d "$prefix/$manager/v140" ]; then
     exec 6>>"$prefix/$manager/v140/dat-import.lock"
     exec 5>>"$prefix/$manager/v140/repository-download.lock"

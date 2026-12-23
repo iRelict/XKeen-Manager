@@ -1,0 +1,75 @@
+#!/bin/sh
+
+export PATH=/opt/sbin:/opt/bin:/opt/usr/sbin:/opt/usr/bin:/usr/sbin:/usr/bin:/sbin:/bin
+umask 077
+
+DIR=/opt/etc/xkeen-manager
+CONFIG=$DIR/failover.json
+STATE=$DIR/failover-state.json
+
+headers() {
+    printf 'Status: %s\r\nContent-Type: application/json\r\nCache-Control: no-store\r\n\r\n' "$1"
+}
+
+reply() {
+    headers "$1"
+    jq -n --arg message "$2" '{message:$message}'
+    exit
+}
+
+[ "${REMOTE_USER:-}" = admin ] && [ "${HTTP_X_XKEEN_MANAGER:-}" = 1 ] &&
+    [ -n "${XKM_ALLOWED_HOST:-}" ] && [ "${HTTP_HOST:-}" = "$XKM_ALLOWED_HOST" ] ||
+    reply '403 Forbidden' 'Недопустимый запрос'
+
+case "$REQUEST_METHOD" in
+    GET) ;;
+    POST)
+        case "$CONTENT_LENGTH" in
+            ''|*[!0-9]*) reply '400 Bad Request' 'Некорректный запрос' ;;
+        esac
+        [ "$CONTENT_LENGTH" -le 1024 ] || reply '413 Payload Too Large' 'Запрос слишком большой'
+        body=$(dd bs=1 count="$CONTENT_LENGTH" 2>/dev/null)
+        config=$(printf '%s' "$body" | jq -ces '
+            def valid_name: type == "string" and length > 0 and length <= 128 and
+                (test("[^a-zA-Z0-9_-]") | not) and (startswith("before_") | not);
+            select(length == 1) | .[0] |
+            select((.enabled | type) == "boolean") |
+            if (.primary | valid_name) and (.reserve | valid_name) and .primary != .reserve then .
+            else select(.enabled == false) | .primary = "" | .reserve = "" end |
+            {enabled,primary,reserve}
+        ') || reply '400 Bad Request' 'Выберите два разных VPN-профиля'
+
+        exec 9>>/opt/var/run/xkeen-manager.flock || reply '500 Internal Server Error' 'Ошибка блокировки'
+        flock -n 9 || reply '409 Conflict' 'Другая операция уже выполняется'
+        if [ "$(printf '%s' "$config" | jq -r '.enabled')" = true ]; then
+            for name in $(printf '%s' "$config" | jq -r '.primary,.reserve'); do
+                profile=/opt/etc/xray/04_outbounds_${name}.bak
+                [ -f "$profile" ] && [ ! -L "$profile" ] || reply '404 Not Found' 'Профиль не найден'
+            done
+            primary=$(printf '%s' "$config" | jq -r '.primary')
+            reserve=$(printf '%s' "$config" | jq -r '.reserve')
+            if cmp -s "/opt/etc/xray/04_outbounds_${primary}.bak" "/opt/etc/xray/04_outbounds_${reserve}.bak"; then
+                reply '400 Bad Request' 'Выберите два разных VPN-профиля'
+            fi
+        fi
+        tmp=$(mktemp "$DIR/.failover.XXXXXX") || reply '500 Internal Server Error' 'Ошибка сохранения файла'
+        trap 'rm -f "$tmp"' EXIT
+        trap 'exit 1' HUP INT TERM
+        printf '%s' "$config" | jq --arg revision "${tmp##*.}" '. + {revision:$revision}' > "$tmp" &&
+            mv -f "$tmp" "$CONFIG" || reply '500 Internal Server Error' 'Ошибка сохранения файла'
+        ;;
+    *) reply '405 Method Not Allowed' 'Недопустимый запрос' ;;
+esac
+
+config='{"enabled":false,"primary":"","reserve":""}'
+if [ -f "$CONFIG" ]; then
+    config=$(jq -ce 'select(type == "object")' "$CONFIG") ||
+        reply '500 Internal Server Error' 'Ошибка чтения файла'
+fi
+state=null
+if [ -f "$STATE" ]; then
+    state=$(jq -c --argjson config "$config" 'select(.revision == $config.revision)' "$STATE" 2>/dev/null) || state=null
+    state=${state:-null}
+fi
+headers '200 OK'
+jq -n --argjson config "$config" --argjson status "$state" '{config:$config,status:$status}'

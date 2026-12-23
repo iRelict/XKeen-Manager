@@ -56,6 +56,29 @@ exec 9>"$LOCK" || reply "500 Internal Server Error" "Ошибка блокиро
 flock -n 9 || timeout 2 flock 9 ||
     reply "409 Conflict" "Другая операция XKeen ещё выполняется. Повторите переключение"
 
+# Failover uses the same transaction as manual switching. Its expectations are
+# passed by the local job, never read from HTTP request headers or JSON.
+failover_snapshot_matches() {
+    primary="$BASE/04_outbounds_${XKM_FAILOVER_PRIMARY}.bak"
+    [ "$action" = connect ] && [ -f "$primary" ] && [ ! -L "$primary" ] &&
+        [ -f "$file" ] && [ ! -L "$file" ] && cmp -s "$primary" "$ACTIVE" &&
+        [ "$(pidof xray 2>/dev/null)" = "$XKM_FAILOVER_PID" ] &&
+        jq -e --arg revision "$XKM_FAILOVER_REVISION" --arg primary "$XKM_FAILOVER_PRIMARY" --arg reserve "$name" \
+            '.enabled == true and .revision == $revision and .primary == $primary and .reserve == $reserve' \
+            /opt/etc/xkeen-manager/failover.json >/dev/null 2>&1 || return 1
+    primary_hash=$(md5sum "$primary") && reserve_hash=$(md5sum "$file") &&
+        [ "${primary_hash%% *}" = "$XKM_FAILOVER_PRIMARY_HASH" ] &&
+        [ "${reserve_hash%% *}" = "$XKM_FAILOVER_RESERVE_HASH" ] &&
+        [ "$XKM_FAILOVER_PRIMARY_HASH" != "$XKM_FAILOVER_RESERVE_HASH" ]
+}
+
+if [ -n "${XKM_FAILOVER_REVISION:-}" ]; then
+    case "${XKM_FAILOVER_PRIMARY:-}" in
+        ''|before_*|*[!a-zA-Z0-9_-]*) reply "409 Conflict" "Настройки резервирования изменились" ;;
+    esac
+    failover_snapshot_matches || reply "409 Conflict" "Настройки резервирования изменились"
+fi
+
 dir=""
 candidate=""
 rollback=""
@@ -121,6 +144,10 @@ cp "$dir/04_outbounds.json" "$candidate" &&
 old_pid=$(pidof xray 2>/dev/null || :)
 xray_config_snapshot_matches "$BASE/configs" "$dir" 04_outbounds.json "$original" ||
     reply "409 Conflict" "Конфигурация изменена вручную"
+if [ -n "${XKM_FAILOVER_REVISION:-}" ]; then
+    failover_snapshot_matches && cmp -s "$file" "$candidate" ||
+        reply "409 Conflict" "Настройки резервирования изменились"
+fi
 
 # Retain the previous file if rollback cannot complete.
 keep_rollback=yes

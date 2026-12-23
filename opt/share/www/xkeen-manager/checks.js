@@ -236,6 +236,12 @@ async function refreshCheckStatuses() {
         if (checking || switching) return;
 
         const byName = new Map(profiles.map(p => [p.name, p]));
+        const activeNames = new Set(profiles.filter(p => p.active).map(p => p.name));
+        const displayedActive = [...document.querySelectorAll('#profiles tr.active')];
+        if (activeNames.size !== displayedActive.length || displayedActive.some(row => !activeNames.has(row.dataset.profile))) {
+            if (!document.activeElement?.matches('#profiles input')) await loadProfiles();
+            return;
+        }
 
         for (const row of document.querySelectorAll('#profiles tr')) {
             const profile = byName.get(row.dataset.profile);

@@ -1,4 +1,5 @@
 755 etc/xkeen-manager/autocheck.sh
+755 etc/xkeen-manager/failover.sh
 755 etc/xkeen-manager/prune.sh
 644 etc/xkeen-manager/routing-build.jq
 644 etc/xkeen-manager/routing-custom-read.jq
@@ -62,6 +63,8 @@
 755 share/www/xkeen-manager/dat-update-v140.cgi
 755 share/www/xkeen-manager/dat-upload-v140.cgi
 755 share/www/xkeen-manager/dat-url-v140.cgi
+755 share/www/xkeen-manager/failover.cgi
+644 share/www/xkeen-manager/failover.js
 644 share/www/xkeen-manager/highlight.js
 644 share/www/xkeen-manager/icon.png
 644 share/www/xkeen-manager/import.js

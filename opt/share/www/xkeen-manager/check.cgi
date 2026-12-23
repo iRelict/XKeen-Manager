@@ -179,4 +179,6 @@ jq --arg name "$name" \
 mv -f "$tmp" "$RESULTS" ||
     reply "500 Internal Server Error" "Ошибка сохранения результата"
 
-reply "200 OK" "Проверка завершена"
+printf 'Status: 200 OK\r\nContent-Type: application/json\r\nCache-Control: no-store\r\n\r\n'
+jq -n --argjson available "$available" --arg fingerprint "$fingerprint" \
+   '{message:"Проверка завершена",available:$available,fingerprint:$fingerprint}'

@@ -37,7 +37,8 @@ done
 
 mkdir -p "$prefix/tmp" "$prefix/var/run" "$prefix/var/log"
 exec 9>>"$prefix/var/run/xkeen-manager.flock"
-flock -n 9 || fail 'Another manager operation is running'
+exec 7>>"$prefix/var/run/xkeen-manager-failover.flock"
+flock -n 9 && flock -n 7 || fail 'Another manager operation is running'
 
 work=$(mktemp -d "$prefix/tmp/xkm-install.XXXXXX")
 pending=''
@@ -227,4 +228,4 @@ while read -r mode path; do
         fail "Failed to publish: $path"
 done < "$work/files"
 committed=yes
-printf 'XKeen Manager v1.5.1-rc.2 %s completed. XKeen was not restarted.\n' "$action"
+printf 'XKeen Manager v1.6.0-dev %s completed. XKeen was not restarted.\n' "$action"

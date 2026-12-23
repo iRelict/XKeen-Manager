@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<title>VPN failover browser test</title>
+<section id="xkm-vpn"><div class="table-wrap"></div></section>
+<pre id="result">RUNNING</pre>
+<script src="../opt/share/www/xkeen-manager/locale-ru.js"></script>
+<script src="../opt/share/www/xkeen-manager/locale-en.js"></script>
+<script src="../opt/share/www/xkeen-manager/locale-v140.js"></script>
+<script>
+    let submitted;
+    const config = {enabled: false, primary: '', reserve: ''};
+    window.fetch = async (url, options) => {
+        if (url === 'profiles.cgi') return {ok: true, json: async () => [
+            {name: 'office', title: 'Офис'}, {name: 'backup', title: 'Резерв'}
+        ]};
+        if (url !== 'failover.cgi') throw new Error(url);
+        if (options.method === 'POST') {
+            submitted = JSON.parse(options.body);
+            Object.assign(config, submitted);
+        }
+        return {ok: true, json: async () => ({config, status: config.enabled ? {
+            code: 'reserve_active', lastSwitch: {primary: 'office', reserve: 'backup', at: 1800000000}
+        } : null})};
+    };
+</script>
+<script src="../opt/share/www/xkeen-manager/failover.js"></script>
+<script>
+    const output = document.querySelector('#result');
+    const set = () => new Promise(resolve => setTimeout(resolve, 50));
+    function check(condition, message) {
+        if (!condition) throw new Error(message);
+    }
+    async function run() {
+        const panel = document.querySelector('details');
+        panel.querySelector('summary').click();
+        await set();
+        const form = panel.querySelector('form');
+        const fields = form.elements;
+        check(!form.querySelector('fieldset').disabled && !fields.namedItem('enabled').checked,
+            'The disabled policy loads on opening the panel');
+        fields.namedItem('enabled').checked = true;
+        fields.namedItem('primary').value = 'office';
+        fields.namedItem('reserve').value = 'backup';
+        form.requestSubmit();
+        await set();
+        check(submitted?.enabled && submitted.primary === 'office' && submitted.reserve === 'backup',
+            'The primary and backup profile IDs reach the settings endpoint');
+        check(panel.querySelector('.failover-state').textContent.includes('Офис → Резерв') &&
+            panel.querySelector('.failover-state').textContent.includes('Возврат вручную'),
+            'The panel shows the last switch and manual return');
+        output.textContent = 'PASS failover configuration and last switch';
+        document.documentElement.dataset.result = 'passed';
+    }
+    run().catch(error => {
+        output.textContent = 'FAIL ' + error.message;
+        document.documentElement.dataset.result = 'failed';
+    });
+</script>
+</html>
