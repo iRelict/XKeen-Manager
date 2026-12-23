@@ -56,6 +56,14 @@ esac
 ''')
     (root / "primary.http").write_text("000")
     (root / "backup.http").write_text("200")
+    (root / HELPERS / "failover-notifications.json").write_text('{}\n')
+    shell_script(root / HELPERS / "failover-notify.sh", r'''
+case "$1" in
+    enqueue) printf '%s\n' "$2" >> queued-events.jsonl ;;
+    drain) exit 0 ;;
+    *) exit 1 ;;
+esac
+''')
     assert_status(stand.cgi("failover.cgi", enabled=True, primary="fixture", reserve="fixture"), 400)
     assert_status(stand.cgi("failover.cgi", enabled=True, primary="fixture", reserve="missing"), 404)
     assert_status(stand.cgi("failover.cgi", enabled=True, primary="fixture", reserve="backup"), 200)
@@ -94,6 +102,7 @@ def main():
         tick(stand, "reserve_unavailable", 3)
         assert (root / ACTIVE).read_bytes() == (root / BACKUP).read_bytes()
         assert not (root / "manual.log").exists()
+        assert not (root / "queued-events.jsonl").exists()
         print("PASS three consecutive failures required, health resets the streak, unavailable backup leaves primary", flush=True)
 
         (root / "backup.http").write_text("200")
@@ -108,6 +117,7 @@ def main():
         assert outcome["lastSwitch"]["reserve"] == "backup"
         assert (root / ACTIVE).read_bytes() == (root / RESERVE).read_bytes()
         assert (root / "manual.log").read_text().splitlines() == ["-restart"]
+        assert json.loads((root / "queued-events.jsonl").read_text()) == outcome["lastSwitch"]
         print("PASS stale primary is rejected under the switch lock, healthy backup switches via control.cgi", flush=True)
 
         (root / "primary.http").write_text("200")
@@ -120,6 +130,7 @@ def main():
         assert_status(stand.cgi("control.cgi", action="disconnect"), 200)
         tick(stand, "waiting_primary", 0)
         assert (root / "manual.log").read_text().splitlines() == ["-restart", "-restart", "-stop"]
+        assert (root / "queued-events.jsonl").read_text().count('\n') == 1
         assert_status(stand.cgi("failover.cgi", enabled=False, primary="fixture", reserve="backup"), 200)
         before = (root / STATE).read_bytes()
         result = stand.sh('sh opt/etc/xkeen-manager/failover.sh')

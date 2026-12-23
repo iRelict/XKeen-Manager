@@ -1,7 +1,11 @@
 window.xkmLocales = window.xkmLocales || {};
 window.xkmLocales.ru = Object.freeze({
     "failover_title": "Резервирование VPN",
-    "failover_enable": "Включить",
+    "failover_turn_on": "Выключено · Включить",
+    "failover_turn_off": "Включено · Выключить",
+    "failover_role_primary": "Основной VPN",
+    "failover_role_reserve": "Резервный VPN",
+    "failover_choose_pair": "Выберите два разных VPN-профиля.",
     "failover_primary": "Основной VPN",
     "failover_reserve": "Резервный VPN",
     "failover_help": "После 3 подряд неудачных проверок основного VPN Manager проверит резервный и переключится, если он доступен. Возврат вручную.",

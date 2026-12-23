@@ -2,7 +2,10 @@
 <html lang="ru">
 <meta charset="utf-8">
 <title>VPN failover browser test</title>
-<section id="xkm-vpn"><div class="table-wrap"></div></section>
+<section id="xkm-vpn"><div class="table-wrap"><table><tbody id="profiles">
+    <tr data-profile="office"><td><input class="name" value="Офис"></td></tr>
+    <tr data-profile="backup"><td><input class="name" value="Резерв"></td></tr>
+</tbody></table></div></section>
 <pre id="result">RUNNING</pre>
 <script src="../opt/share/www/xkeen-manager/locale-ru.js"></script>
 <script src="../opt/share/www/xkeen-manager/locale-en.js"></script>
@@ -37,19 +40,36 @@
         await set();
         const form = panel.querySelector('form');
         const fields = form.elements;
-        check(!form.querySelector('fieldset').disabled && !fields.namedItem('enabled').checked,
-            'The disabled policy loads on opening the panel');
-        fields.namedItem('enabled').checked = true;
+        const toggle = panel.querySelector('.xkm-failover-toggle');
+        check(!form.querySelector('fieldset').disabled && toggle.getAttribute('aria-pressed') === 'false' &&
+            !panel.querySelector('input[type="checkbox"]'), 'The toggle replaces the checkbox');
+        const primaryBottom = fields.namedItem('primary').getBoundingClientRect().bottom;
+        check(Math.abs(primaryBottom - toggle.getBoundingClientRect().bottom) < 1 &&
+            Math.abs(primaryBottom - fields.namedItem('reserve').getBoundingClientRect().bottom) < 1,
+            'The desktop controls share a baseline');
+        const offColor = getComputedStyle(toggle).backgroundColor;
+        toggle.click();
+        check(!submitted && panel.querySelector('[role="status"]').textContent.includes('два разных'),
+            'Enabling requires two profiles');
         fields.namedItem('primary').value = 'office';
         fields.namedItem('reserve').value = 'backup';
-        form.requestSubmit();
+        toggle.click();
         await set();
         check(submitted?.enabled && submitted.primary === 'office' && submitted.reserve === 'backup',
             'The primary and backup profile IDs reach the settings endpoint');
+        check(toggle.getAttribute('aria-pressed') === 'true' && offColor !== getComputedStyle(toggle).backgroundColor &&
+            document.querySelector('[data-profile="office"]').dataset.failoverRole === 'primary' &&
+            document.querySelector('[data-profile="backup"]').dataset.failoverRole === 'reserve' &&
+            document.querySelectorAll('.xkm-failover-role').length === 2, 'The saved pair is marked in the VPN table');
         check(panel.querySelector('.failover-state').textContent.includes('Офис → Резерв') &&
             panel.querySelector('.failover-state').textContent.includes('Возврат вручную'),
             'The panel shows the last switch and manual return');
-        output.textContent = 'PASS failover configuration and last switch';
+        toggle.click();
+        await set();
+        check(!submitted.enabled && submitted.primary === 'office' && submitted.reserve === 'backup' &&
+            !document.querySelector('[data-failover-role]') && toggle.getAttribute('aria-pressed') === 'false',
+            'Turning failover off keeps the saved pair and removes both highlights');
+        output.textContent = 'PASS failover toggle, profile role labels and last switch';
         document.documentElement.dataset.result = 'passed';
     }
     run().catch(error => {

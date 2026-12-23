@@ -2,33 +2,73 @@
     const table = document.querySelector('#xkm-vpn .table-wrap');
     if (!table) return;
 
+    const style = document.createElement('style');
+    style.textContent = `
+        .xkm-failover { background:#171717; border:1px solid #333; border-radius:8px; padding:14px 16px; margin-bottom:16px; }
+        .xkm-failover summary { cursor:pointer; font-weight:600; }
+        .xkm-failover-fields { display:flex; flex-wrap:wrap; align-items:end; gap:12px; border:0; margin:14px 0 0; padding:0; min-width:0; }
+        .xkm-failover-fields label { display:grid; gap:5px; min-width:0; max-width:100%; }
+        .xkm-failover-fields select, .xkm-failover-fields button { box-sizing:border-box; min-height:40px; margin:0; }
+        .xkm-failover-fields select { width:min(14rem, 100%); color:#f0f3f6; background:#202020; border:1px solid #4d555e; border-radius:6px; padding:6px 10px; color-scheme:dark; }
+        .xkm-failover-toggle { background:#2b3035; color:#e4e9ef; border-color:#505a63; }
+        .xkm-failover-toggle[aria-pressed="true"] { background:#155336; border-color:#42b87d; color:#e0ffec; }
+        .xkm-failover-toggle:focus-visible { outline:2px solid #8ccaff; outline-offset:2px; }
+        .xkm-failover p { margin:10px 0 0; color:#a7bacd; }
+        .xkm-failover p:empty { display:none; }
+        .xkm-failover-role { display:table; margin:4px 0 0; padding:2px 6px; border:1px solid #388e64; border-radius:4px; background:#163225; color:#80e7ac; font-size:12px; }
+        #profiles tr[data-failover-role] .name { color:#80e7ac; border-color:#388e64; }
+    `;
+    document.head.append(style);
+
     const panel = document.createElement('details');
-    panel.style.cssText = 'background:#171717;border:1px solid #333;border-radius:8px;padding:12px 16px;margin-bottom:16px';
+    panel.className = 'xkm-failover';
     panel.innerHTML = `
-        <summary style="cursor:pointer">${xkmT('failover_title')}</summary>
-        <form style="margin-top:12px">
-            <fieldset disabled style="display:flex;flex-wrap:wrap;align-items:center;gap:12px;border:0;padding:0">
-                <label><input type="checkbox" name="enabled"> ${xkmT('failover_enable')}</label>
+        <summary>${xkmT('failover_title')}</summary>
+        <form>
+            <fieldset class="xkm-failover-fields" disabled>
                 <label>${xkmT('failover_primary')} <select name="primary"></select></label>
                 <label>${xkmT('failover_reserve')} <select name="reserve"></select></label>
+                <button type="button" class="xkm-failover-toggle" aria-pressed="false">${xkmT('failover_turn_on')}</button>
                 <button type="submit" class="primary">${xkmT('save')}</button>
             </fieldset>
         </form>
-        <p style="color:#a7bacd">${xkmT('failover_help')}</p>
-        <p role="status" style="min-height:1em"></p>
-        <p class="failover-state" style="color:#a7bacd;margin-bottom:0"></p>
+        <p>${xkmT('failover_help')}</p>
+        <p role="status"></p>
+        <p class="failover-state"></p>
     `;
     table.before(panel);
 
     const form = panel.querySelector('form');
     const fields = form.querySelector('fieldset');
-    const enabled = form.elements.namedItem('enabled');
+    const toggle = form.querySelector('.xkm-failover-toggle');
     const primary = form.elements.namedItem('primary');
     const reserve = form.elements.namedItem('reserve');
     const feedback = panel.querySelector('[role="status"]');
     const state = panel.querySelector('.failover-state');
     let names = new Map();
     let busy = false;
+    let saved = {enabled: false, primary: '', reserve: ''};
+
+    window.xkmPaintFailoverRoles = () => {
+        for (const row of table.querySelectorAll('#profiles tr')) {
+            const role = saved.enabled && ['primary', 'reserve'].find(key => saved[key] === row.dataset.profile);
+            if (role) row.dataset.failoverRole = role;
+            else delete row.dataset.failoverRole;
+            let badge = row.querySelector('.xkm-failover-role');
+            if (!role) {
+                badge?.remove();
+                continue;
+            }
+            const label = row.querySelector('.name');
+            if (!label) continue;
+            if (!badge) {
+                badge = document.createElement('span');
+                badge.className = 'xkm-failover-role';
+                label.after(badge);
+            }
+            badge.textContent = xkmT('failover_role_' + role);
+        }
+    };
 
     async function request(config) {
         const response = await fetch('failover.cgi', {
@@ -42,6 +82,10 @@
     }
 
     function showStatus({config, status}) {
+        saved = config;
+        toggle.setAttribute('aria-pressed', String(config.enabled));
+        toggle.textContent = xkmT(config.enabled ? 'failover_turn_off' : 'failover_turn_on');
+        window.xkmPaintFailoverRoles();
         if (!config.enabled) state.textContent = xkmT('failover_disabled');
         else if (!status) state.textContent = xkmT('failover_waiting_job');
         else {
@@ -75,7 +119,6 @@
             if (!response.ok) throw new Error(response.status);
             const profiles = await response.json();
             names = new Map(profiles.map(profile => [profile.name, profile.title || profile.name]));
-            enabled.checked = data.config.enabled;
             setProfiles(primary, data.config.primary);
             setProfiles(reserve, data.config.reserve);
             showStatus(data);
@@ -87,14 +130,20 @@
         }
     }
 
-    form.onsubmit = async event => {
-        event.preventDefault();
+    async function save(config) {
         if (busy) return;
+        if (config.enabled && (!config.primary || !config.reserve || config.primary === config.reserve)) {
+            feedback.textContent = xkmT('failover_choose_pair');
+            return;
+        }
         busy = true;
         fields.disabled = true;
         feedback.textContent = '';
         try {
-            showStatus(await request({enabled: enabled.checked, primary: primary.value, reserve: reserve.value}));
+            const data = await request(config);
+            setProfiles(primary, data.config.primary);
+            setProfiles(reserve, data.config.reserve);
+            showStatus(data);
             feedback.textContent = xkmT('failover_saved');
         } catch (error) {
             feedback.textContent = xkmT('failover_error') + ' ' + error.message;
@@ -102,11 +151,20 @@
             fields.disabled = false;
             busy = false;
         }
+    }
+
+    toggle.onclick = () => saved.enabled ? save({...saved, enabled: false}) :
+        save({enabled: true, primary: primary.value, reserve: reserve.value});
+
+    form.onsubmit = event => {
+        event.preventDefault();
+        save({enabled: saved.enabled, primary: primary.value, reserve: reserve.value});
     };
 
     panel.addEventListener('toggle', () => { if (panel.open) load(); });
+    load();
     setInterval(async () => {
-        if (busy || fields.disabled || !panel.open || document.hidden) return;
+        if (busy || fields.disabled || document.hidden) return;
         busy = true;
         try {
             showStatus(await request());

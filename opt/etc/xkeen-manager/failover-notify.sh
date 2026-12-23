@@ -1,0 +1,126 @@
+#!/bin/sh
+
+export PATH=/opt/sbin:/opt/bin:/opt/usr/sbin:/opt/usr/bin:/usr/sbin:/usr/bin:/sbin:/bin
+umask 077
+
+DIR=/opt/etc/xkeen-manager
+CONFIG=$DIR/failover-notifications.json
+PENDING=$DIR/failover-delivery.json
+LIMIT=3
+
+[ -f "$CONFIG" ] || exit 0
+if [ "${1:-}" = drain ] && [ ! -f "$PENDING" ]; then exit 0; fi
+[ ! -L "$CONFIG" ] && [ "$(stat -c '%u:%a' "$CONFIG" 2>/dev/null)" = "$(id -u):600" ] || {
+    printf '%s\n' 'VPN notification settings must be owned by the job user with mode 600.' >&2
+    exit 1
+}
+config=$(jq -ce 'select(type == "object")' "$CONFIG" 2>/dev/null) || {
+    printf '%s\n' 'Invalid VPN notification settings.' >&2
+    exit 1
+}
+
+write_pending() {
+    tmp=$(mktemp "$DIR/.failover-delivery.XXXXXX") || return 1
+    printf '%s\n' "$1" > "$tmp" && mv -f "$tmp" "$PENDING" || { rm -f "$tmp"; return 1; }
+}
+
+enabled_channels() {
+    printf '%s' "$config" | jq -c '["telegram", "smtp"] as $keys | . as $settings |
+        [$keys[] | select(($settings[.] | type) == "object")]'
+}
+
+case "${1:-}" in
+    enqueue)
+        channels=$(enabled_channels) || exit 1
+        [ "$channels" != '[]' ] || exit 0
+        pending=$(jq -cn --argjson event "$2" --argjson channels "$channels" \
+            '{event:$event,channels:($channels | map({key:.,value:{attempts:0,status:"pending"}}) | from_entries)}') || exit 1
+        write_pending "$pending"
+        exit $?
+        ;;
+    drain) ;;
+    *) exit 1 ;;
+esac
+
+pending=$(jq -ce 'select(type == "object")' "$PENDING") || exit 1
+queued=$(printf '%s' "$pending" | jq -r '.channels | to_entries[] | select(.value.status == "pending") | .key') || exit 1
+[ -n "$queued" ] || exit 0
+work=$(mktemp -d /opt/tmp/xkm-notify.XXXXXX) || exit 1
+trap 'rm -rf "$work"' EXIT
+trap 'exit 1' HUP INT TERM
+
+event=$(printf '%s' "$pending" | jq -c '.event') || exit 1
+primary=$(printf '%s' "$event" | jq -r '.primary')
+reserve=$(printf '%s' "$event" | jq -r '.reserve')
+timestamp=$(printf '%s' "$event" | jq -r '.at')
+title() {
+    jq -r --arg id "$1" '(.profiles[$id].title // $id) | tostring | .[:128]' "$DIR/meta.json" 2>/dev/null ||
+        printf '%s\n' "$1"
+}
+time=$(date -u -d "@$timestamp" '+%Y-%m-%d %H:%M:%S UTC' 2>/dev/null) || time=$timestamp
+printf 'XKeen Manager · Переключение VPN\nУстройство: %s\nОсновной: %s\nРезервный: %s\nВремя: %s\n' \
+    "$(hostname)" "$(title "$primary")" "$(title "$reserve")" "$time" > "$work/message"
+
+send_telegram() {
+    # Keep the bot token out of curl's process arguments and suppress raw provider errors.
+    printf '%s' "$config" | jq -er '
+        def chars: all(explode[]; . == 45 or . == 95 or . == 58 or (. >= 48 and . <= 57) or
+            (. >= 65 and . <= 90) or (. >= 97 and . <= 122));
+        .telegram | .token | select(type == "string" and length > 0 and length <= 128 and chars) |
+        "url = " + (("https://api.telegram.org/bot" + . + "/sendMessage") | @json)
+    ' > "$work/curl.conf" 2>/dev/null || return 1
+    printf '%s' "$config" | jq -ce --rawfile text "$work/message" '
+        .telegram.chat_id | select(type == "string" and length > 0 and length <= 128) | {chat_id:., text:$text}
+    ' > "$work/telegram.json" 2>/dev/null || return 1
+    curl -q --config "$work/curl.conf" --proto '=https' --fail --silent --connect-timeout 4 --max-time 10 \
+        --header 'Content-Type: application/json' --data-binary "@$work/telegram.json" \
+        --output "$work/telegram-response.json" 2>/dev/null &&
+        jq -e '.ok == true' "$work/telegram-response.json" >/dev/null 2>&1
+}
+
+send_smtp() {
+    # Only the envelope addresses are used for headers. Credentials go through a private config file.
+    printf '%s' "$config" | jq -er '
+        def plain: type == "string" and length > 0 and length <= 256 and all(explode[]; . >= 32 and . != 127);
+        def host: type == "string" and length > 0 and length <= 253 and all(explode[];
+            . == 45 or . == 46 or (. >= 48 and . <= 57) or (. >= 65 and . <= 90) or (. >= 97 and . <= 122));
+        def address: plain and (split("@") | length == 2 and all(.[]; length > 0)) and
+            all(explode[]; . == 43 or . == 45 or . == 46 or . == 64 or . == 95 or
+                (. >= 48 and . <= 57) or (. >= 65 and . <= 90) or (. >= 97 and . <= 122));
+        .smtp | select((.host | host) and (.port | type == "number" and . == floor and . > 0 and . < 65536) and
+            (.tls == "starttls" or .tls == "implicit") and (.username | plain and (contains(":") | not)) and
+            (.password | plain) and (.from | address) and (.to | address)) |
+        (if .tls == "implicit" then "smtps://" else "smtp://" end) as $scheme |
+        "url = " + (($scheme + .host + ":" + (.port | tostring)) | @json),
+        "user = " + ((.username + ":" + .password) | @json),
+        "mail-from = " + (.from | @json), "mail-rcpt = " + (.to | @json)
+    ' > "$work/curl.conf" 2>/dev/null || return 1
+    from=$(printf '%s' "$config" | jq -r '.smtp.from')
+    to=$(printf '%s' "$config" | jq -r '.smtp.to')
+    {
+        printf 'From: <%s>\r\nTo: <%s>\r\nSubject: XKeen Manager VPN failover\r\n' "$from" "$to"
+        printf 'Date: %s\r\n' "$(LC_ALL=C date -R)"
+        printf 'MIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n'
+        base64 < "$work/message" | sed 's/$/\r/'
+    } > "$work/email.eml" || return 1
+    curl -q --config "$work/curl.conf" --proto '=smtp,smtps' --ssl-reqd --silent \
+        --connect-timeout 4 --max-time 10 --upload-file "$work/email.eml" >/dev/null 2>&1
+}
+
+for channel in $queued; do
+    case "$channel" in telegram|smtp) ;; *) continue ;; esac
+    if ! printf '%s' "$config" | jq -e --arg channel "$channel" '.[$channel] | type == "object"' >/dev/null; then
+        status=cancelled
+    elif "send_$channel"; then
+        status=sent
+    else
+        status=pending
+    fi
+    pending=$(printf '%s' "$pending" | jq -ce --arg channel "$channel" --arg status "$status" --argjson limit "$LIMIT" '
+        .channels[$channel] |= (
+            .attempts += 1 | .status = (if $status == "pending" and .attempts >= $limit then "failed" else $status end)
+        )') || exit 1
+    write_pending "$pending" || exit 1
+    printf 'VPN notification %s: %s\n' "$channel" \
+        "$(printf '%s' "$pending" | jq -r --arg channel "$channel" '.channels[$channel].status')"
+done

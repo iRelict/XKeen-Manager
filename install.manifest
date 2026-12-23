@@ -1,4 +1,5 @@
 755 etc/xkeen-manager/autocheck.sh
+755 etc/xkeen-manager/failover-notify.sh
 755 etc/xkeen-manager/failover.sh
 755 etc/xkeen-manager/prune.sh
 644 etc/xkeen-manager/routing-build.jq

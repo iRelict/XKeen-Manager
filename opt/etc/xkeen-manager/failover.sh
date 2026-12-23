@@ -15,6 +15,11 @@ exec 7>>/opt/var/run/xkeen-manager-failover.flock || exit 1
 flock -n 7 || exit 0
 
 config=$(jq -ce 'select(.enabled == true)' "$DIR/failover.json") || exit 0
+notify=$DIR/failover-notify.sh
+if [ -x "$notify" ] && [ -f "$DIR/failover-notifications.json" ]; then
+    # Delivery runs after the check/switch, so network delays cannot slow the switch itself.
+    trap 'code=$?; "$notify" drain 7>&- || :; exit "$code"' EXIT
+fi
 revision=$(printf '%s' "$config" | jq -er '.revision | select(type == "string" and length > 0)') || exit 1
 primary=$(printf '%s' "$config" | jq -r '.primary')
 reserve=$(printf '%s' "$config" | jq -r '.reserve')
@@ -109,7 +114,8 @@ case "$response" in
     'Status: 200 OK'*)
         last_switch=$(jq -cn --arg primary "$primary" --arg reserve "$reserve" --argjson at "$(date +%s)" \
             '{primary:$primary,reserve:$reserve,at:$at}') || exit 1
-        publish switched
+        publish switched || exit 1
+        if [ -x "$notify" ]; then "$notify" enqueue "$last_switch" 7>&- || :; fi
         ;;
     'Status: 409 Conflict'*) publish switch_skipped ;;
     *) publish switch_failed ;;

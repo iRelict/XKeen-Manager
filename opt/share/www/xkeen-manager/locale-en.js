@@ -1,7 +1,11 @@
 window.xkmLocales = window.xkmLocales || {};
 window.xkmLocales.en = Object.freeze({
     "failover_title": "VPN failover",
-    "failover_enable": "Enable",
+    "failover_turn_on": "Off · Enable",
+    "failover_turn_off": "On · Disable",
+    "failover_role_primary": "Primary VPN",
+    "failover_role_reserve": "Backup VPN",
+    "failover_choose_pair": "Select two different VPN profiles.",
     "failover_primary": "Primary VPN",
     "failover_reserve": "Backup VPN",
     "failover_help": "After 3 consecutive failed primary checks, Manager tests the backup and switches if it is reachable. Return to the primary manually.",
