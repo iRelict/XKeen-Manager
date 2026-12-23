@@ -265,6 +265,7 @@ window.xkmLocales.en = Object.freeze({
     "installed": "Installed",
     "installed_databases": "Installed databases: ",
     "installed_databases_and_lists": "Installed databases and lists",
+    "source_routing_hint": "Set actions for source categories on the Routing tab.",
     "invalid_action": "Invalid action",
     "invalid_address": "Invalid address",
     "invalid_api_response": "Invalid API response",

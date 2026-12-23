@@ -17,6 +17,22 @@
         #xkm-sources .source-header h2 {
             margin:0 0 8px;
         }
+        #xkm-sources .source-routing-hint {
+            display:flex;
+            align-items:center;
+            flex-wrap:wrap;
+            gap:8px;
+            margin:0 0 16px;
+            padding:10px 12px;
+            background:#141c25;
+            border:1px solid #344658;
+            border-radius:6px;
+        }
+        #xkm-sources .source-routing-link {
+            padding:3px 8px;
+            color:#85caff;
+            font-weight:bold;
+        }
         #xkm-sources .source-muted {
             color:#91a9bc;
             font-size:12px;
@@ -76,6 +92,13 @@
 
         <h3>${xkmT("installed_databases_and_lists")}</h3>
 
+        <div class="source-routing-hint">
+            <strong>${xkmT("source_routing_hint")}</strong>
+            <button type="button" class="source-routing-link" aria-controls="xkm-routing">
+                ${xkmT("routing")} →
+            </button>
+        </div>
+
         <div class="table-wrap">
             <table>
                 <thead>
@@ -101,6 +124,12 @@
     const rows = page.querySelector('#source-rows');
     const summary = page.querySelector('#source-summary');
     const refresh = page.querySelector('#source-refresh');
+    const routingHint = page.querySelector('.source-routing-hint');
+    const routingLink = routingHint.querySelector('button');
+    for (const state of ['vpn', 'direct', 'block']) {
+        routingLink.before(window.xkmCategoryStatus.badge(state));
+    }
+    routingLink.onclick = () => window.xkmNavigate('routing');
 
     let loading = false;
 

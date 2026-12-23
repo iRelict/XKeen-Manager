@@ -265,6 +265,7 @@ window.xkmLocales.ru = Object.freeze({
     "installed": "Установлено",
     "installed_databases": "Установлено баз: ",
     "installed_databases_and_lists": "Установленные базы и списки",
+    "source_routing_hint": "Действия для категорий источников задаются на вкладке «Маршрутизация».",
     "invalid_action": "Некорректное действие",
     "invalid_address": "Недопустимый адрес",
     "invalid_api_response": "Некорректный ответ API",

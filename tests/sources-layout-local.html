@@ -220,7 +220,17 @@ async function test() {
         sizes.map(size => size.textContent).join(' | '));
     sourceButton('Закрыть').click();
     require([...document.querySelectorAll('#xkm-sources th')].some(th => th.textContent === 'Категории источников'), 'Column renamed');
-    require(!document.querySelector('#xkm-sources .xkm-category-status, #xkm-sources .xkm-category-legend'), 'No routing badges or legend');
+    require(!document.querySelector('#source-rows .xkm-category-status'), 'No assignment badges in source rows');
+    const hint = document.querySelector('.source-routing-hint');
+    require(hint.textContent.includes('на вкладке «Маршрутизация»'), 'Hint explains where to set category actions');
+    const hintBadges = [...hint.querySelectorAll('.xkm-category-status')];
+    require(hintBadges.map(badge => badge.dataset.state).join(',') === 'vpn,direct,block' &&
+        hintBadges.map(badge => getComputedStyle(badge).color).join('|') ===
+        'rgb(73, 214, 138)|rgb(126, 183, 232)|rgb(255, 69, 69)', 'Hint uses the routing palette');
+    let destination;
+    window.xkmNavigate = name => { destination = name; };
+    hint.querySelector('button').click();
+    require(destination === 'routing' && !requests.length, 'Hint opens routing without writing any settings');
     const link = document.querySelector('#xkm-sources .source-repository');
     require(link && getComputedStyle(link).color === 'rgb(103, 214, 157)', 'Green repository link');
     require(source(privateRef).textContent.includes('локальные сети') &&

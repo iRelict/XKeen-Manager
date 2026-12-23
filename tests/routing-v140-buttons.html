@@ -673,8 +673,8 @@
                 'System categories are explained in Sources and have no editing controls');
         }
 
-        assert(!document.querySelector('#xkm-sources .xkm-category-legend, #xkm-sources .xkm-category-status'),
-            'Sources contains no routing legend or assignment badges');
+        assert(!document.querySelector('#source-rows .xkm-category-status'),
+            'Source rows contain no assignment badges');
         sourceRoutingUnavailable = true;
         tab('sources');
         await settled();
