@@ -4,6 +4,7 @@ import argparse
 import gzip
 import hashlib
 import io
+import re
 from pathlib import Path, PurePosixPath
 import subprocess
 import tarfile
@@ -28,6 +29,15 @@ def build(tag, output):
                 raise ValueError(f'Unsupported entry: {member.name}')
             if member.isfile():
                 buffers[member.name] = tree.extractfile(member).read()
+
+    # Older release tags predate the optional HTTPS wizard.
+    if b'tools/https.sh' in buffers['install.sh']:
+        for path in ('tools/https.sh', 'Trust-XKeen.ps1', 'HTTPS.md'):
+            if path not in buffers:
+                raise ValueError(f'Missing HTTPS setup file: {path}')
+        for link in re.findall(r'!\[[^\]]*\]\((docs/https/[^)]+)\)', buffers['HTTPS.md'].decode('utf-8')):
+            if link not in buffers:
+                raise ValueError(f'Missing HTTPS screenshot: {link}')
 
     modes = {}
     for row in buffers['install.manifest'].decode('ascii').splitlines():

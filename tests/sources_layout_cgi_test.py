@@ -42,7 +42,7 @@ def verify(stand):
     assert all(not categories[ref]['removable'] for ref in base_refs)
     assert all(categories[ref]['removable'] for ref in editable_refs)
     for ref in ads:
-        assert categories[ref]["adDefault"] and not categories[ref]["removable"], ref
+        assert categories[ref]["system"] and categories[ref]["adDefault"] and not categories[ref]["removable"], ref
     for ref in other:
         assert not categories[ref]["adDefault"] and categories[ref]["removable"], ref
     for ref in ('ext:geoip_v2fly.dat:private', 'ext:geoip_v2fly.dat:ru'):

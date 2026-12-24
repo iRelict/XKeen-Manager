@@ -8,13 +8,17 @@ fail() {
 }
 
 usage() {
-    fail 'Usage: sh install.sh install [ROUTING_ORIGINAL.json] | sh install.sh update'
+    fail 'Usage: sh install.sh install [ROUTING_ORIGINAL.json] | sh install.sh update | sh install.sh https [check|renew|close-http|rollback]'
 }
 
 action=${1:-}
 case "$action" in
     install) [ "$#" -le 2 ] || usage ;;
     update) [ "$#" -eq 1 ] || usage ;;
+    https)
+        shift
+        exec sh "$(dirname "$0")/tools/https.sh" "$@"
+        ;;
     *) usage ;;
 esac
 
@@ -175,37 +179,62 @@ validate_xray() {
     XRAY_LOCATION_ASSET="$assets" "$prefix/sbin/xray" run -test -confdir "$work/configs" ||
         fail 'Xray validation failed'
 }
+
+# Probe the DAT independently: a saved catalog entry does not prove that the
+# corresponding list still exists. Keep these probes out of the live rules.
+ad_dir=$package/opt/$manager/v140
+ad_path=etc/xray/dat/geosite_v2fly.dat
+mkdir "$work/probe"
+has_ad_lists() {
+    jq -ne -L "$package/opt/$backend" --arg file "$1" '
+        include "routing-ad-defaults";
+        {outbounds:[{protocol:"freedom",tag:"direct"}],
+         routing:{rules:[ad_category_codes[] |
+            {type:"field",outboundTag:"direct",domain:[("ext:" + $file + ":" + .)]}]}}
+    ' > "$work/probe/test.json" || fail 'Cannot prepare V2Fly probe'
+    XRAY_LOCATION_ASSET="$assets" "$prefix/sbin/xray" run -test -confdir "$work/probe" > "$work/ad-test.log" 2>&1
+}
+
+ad_file=''
+for candidate in geosite_v2fly.dat geosite_xkm_v2fly-geosite.dat; do
+    if [ -f "$assets/$candidate" ] && has_ad_lists "$candidate"; then
+        ad_file=$candidate
+        break
+    fi
+done
+if [ -z "$ad_file" ]; then
+    ad_file=geosite_v2fly.dat
+    [ ! -L "$assets/$ad_file" ] || fail 'Cannot replace a linked V2Fly database'
+    mkdir "$work/assets"
+    sh "$ad_dir/dat-repository-install.sh" fetch v2fly-geosite "$work/assets/$ad_file" > "$work/download.json" ||
+        fail 'Cannot install V2Fly GeoSite. Check HTTPS access or provide a complete geosite_v2fly.dat.'
+    # Test the candidate alongside the other assets, before publishing any file.
+    for asset in "$assets"/*.dat; do
+        [ -f "$asset" ] || continue
+        [ "${asset##*/}" != "$ad_file" ] || continue
+        ln -s "$asset" "$work/assets/${asset##*/}" || cp "$asset" "$work/assets/${asset##*/}"
+    done
+    assets=$work/assets
+    has_ad_lists "$ad_file" || fail 'V2Fly GeoSite must contain all four ad categories'
+    printf '644 %s\n' "$ad_path" >> "$work/files"
+fi
+
 validate_xray
 mv "$work/configs/05_routing.json" "$work/previous-routing"
 
-# Installations with an existing V2Fly database get a ready-to-select ad list.
-# Keep the live routing and the current ad-blocking preference intact.
-for ad_file in geosite_v2fly.dat geosite_xkm_v2fly-geosite.dat; do
-    [ -f "$assets/$ad_file" ] || continue
-    # Xray validates the entire proposed catalog. Older DATs may contain only the core pair.
-    for scope in all core; do
-        jq -ce -L "$package/opt/$backend" --arg file "$ad_file" --arg scope "$scope" --slurpfile base "$work/original.json" '
-            include "routing-ad-defaults";
-            add_ad_defaults($file; $base[0]; if $scope == "all" then ad_category_codes else ad_core_codes end)
-        ' "$work/catalog.json" > "$work/ad-catalog.json" || fail 'Cannot prepare default ad categories'
-        if [ "$(jq -Sc . "$work/catalog.json")" = "$(jq -Sc . "$work/ad-catalog.json")" ]; then
-            break 2
-        fi
-        if jq --argjson catalog "$(cat "$work/ad-catalog.json")" -e \
-                -f "$package/opt/$backend/routing-catalog.jq" "$work/original.json" > "$work/configs/05_routing.json" &&
-            XRAY_LOCATION_ASSET="$assets" "$prefix/sbin/xray" run -test -confdir "$work/configs" > "$work/ad-test.log" 2>&1
-        then
-            mv "$work/ad-catalog.json" "$work/catalog.json"
-            cp "$work/configs/05_routing.json" "$work/effective.json"
-            if [ "$action" = update ]; then
-                printf '600 %s\n' "$catalog" >> "$work/files"
-            fi
-            echo 'Default ad categories registered. Active routing unchanged.'
-            break 2
-        fi
-    done
-    printf 'Default ad categories unavailable in %s\n' "$ad_file" >&2
-done
+jq -ce -L "$package/opt/$backend" --arg file "$ad_file" --slurpfile base "$work/original.json" '
+    include "routing-ad-defaults";
+    add_ad_defaults($file; $base[0]; ad_category_codes)
+' "$work/catalog.json" > "$work/ad-catalog.json" || fail 'Cannot register V2Fly categories'
+if [ "$(jq -Sc . "$work/catalog.json")" != "$(jq -Sc . "$work/ad-catalog.json")" ]; then
+    mv "$work/ad-catalog.json" "$work/catalog.json"
+    if [ "$action" = update ]; then
+        printf '600 %s\n' "$catalog" >> "$work/files"
+    fi
+    jq --argjson catalog "$(cat "$work/catalog.json")" -e \
+        -f "$package/opt/$backend/routing-catalog.jq" "$work/original.json" > "$work/effective.json" ||
+        fail 'Cannot validate the V2Fly catalog'
+fi
 
 cp "$work/effective.json" "$work/configs/05_routing.json"
 validate_xray
@@ -215,12 +244,13 @@ mv -f "$work/previous-routing" "$work/configs/05_routing.json"
 while read -r mode path; do
     case "$path" in
         *../*|*//*|*' '*|*\\*) fail "Invalid package path: $path" ;;
-        "$manager/"*|"$web/"*|etc/xray/configs/"$tail") ;;
+        "$manager/"*|"$web/"*|etc/xray/configs/"$tail"|"$ad_path") ;;
         *) fail "Unexpected package path: $path" ;;
     esac
     destination=$prefix/$path
     source=$package/opt/$path
     case "$mode:$path" in
+        644:"$ad_path") source=$work/assets/geosite_v2fly.dat ;;
         600:"$original"|600:"$legacy_original") source=$work/original.json ;;
         600:"$catalog") source=$work/catalog.json ;;
         600:"$notifications") source=$work/notifications.json ;;
@@ -250,4 +280,17 @@ while read -r mode path; do
         fail "Failed to publish: $path"
 done < "$work/files"
 committed=yes
-printf 'XKeen Manager v1.6.16 %s completed. XKeen was not restarted.\n' "$action"
+printf 'XKeen Manager v1.6.17 %s completed. XKeen was not restarted.\n' "$action"
+
+# Run the optional wizard only after the Manager transaction is committed.
+# Scheduled and piped installs must never wait for a prompt or restart lighttpd.
+if [ -t 0 ] && [ -t 1 ]; then
+    printf 'Проверить и настроить HTTPS для уведомлений? [y/N] '
+    IFS= read -r choice || choice=''
+    case "$choice" in
+        y|Y|да|Да)
+            sh "$package/tools/https.sh" 9>&- 7>&- ||
+                fail 'Manager установлен. Повторите настройку отдельно: sh install.sh https'
+            ;;
+    esac
+fi

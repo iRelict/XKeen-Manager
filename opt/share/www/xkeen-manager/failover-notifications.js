@@ -20,6 +20,7 @@
         .notification-channels fieldset { display:grid; gap:9px; min-width:0; border:1px solid #404750; border-radius:6px; padding:10px 12px; }
         .notification-channels label { display:grid; gap:4px; }
         .notification-channels input, .notification-channels select { box-sizing:border-box; width:100%; min-width:0; color-scheme:dark; }
+        .notification-load[data-secure] { color:#52df97; }
         .notification-probe-results:empty { display:none; }
         .notification-probe-results { overflow-wrap:anywhere; }
         .notification-probe-results [data-reachable=true] { color:#52df97; }
@@ -351,7 +352,13 @@
                 container.append(channelForm(channel, data[channel], writable, data.interfaces || [], data.interfaceInfo || {}));
             }
             loadStatus.removeAttribute('data-error');
-            loadStatus.textContent = writable ? '' : t('notification_https');
+            loadStatus.textContent = t(writable ? 'notification_https_ready' : 'notification_https');
+            if (writable) {
+                loadStatus.dataset.secure = '';
+                if (/^[0-9a-f]{6}$/.test(data.httpsConfirm)) {
+                    loadStatus.textContent += ' ' + t('notification_https_code') + ' ' + data.httpsConfirm;
+                }
+            }
             loaded = true;
         } catch {
             loadStatus.dataset.error = '';

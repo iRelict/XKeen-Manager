@@ -256,19 +256,16 @@
                     const description = datReference.category(db.file, db.kind, category.category,
                         category.description, reference.id).description;
                     item.title = [category.ref, category.name, description].filter(Boolean).join(' · ');
-                    if (category.system) {
+                    if (category.system || category.adDefault) {
                         const notes = {
                             'ext:geoip_v2fly.dat:private': 'source_system_private',
                             'ext:geoip_v2fly.dat:ru': 'source_system_ru'
                         };
                         const note = document.createElement('span');
                         note.className = 'category-system-note';
-                        note.textContent = xkmT(notes[category.ref] ?? 'system_protected');
-                        item.append(note);
-                    } else if (category.adDefault) {
-                        const note = document.createElement('span');
-                        note.className = 'category-system-note';
-                        note.textContent = xkmT('source_ads_protected');
+                        note.textContent = xkmT(category.adDefault
+                            ? 'source_ads_protected'
+                            : (notes[category.ref] ?? 'system_protected'));
                         item.append(note);
                     } else if (category.removable) {
                         const remove = document.createElement('button');

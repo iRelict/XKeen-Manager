@@ -284,10 +284,18 @@ case "${REQUEST_METHOD:-}" in
 esac
 
 headers '200 OK'
-jq -cs --argjson writable "$writable" --argjson interfaces "$interfaces" --argjson info "$route_info" '
+confirm=''
+if [ "$writable" = true ] && [ "$REQUEST_METHOD" = GET ]; then
+    case "${XKM_HTTPS_CONFIRM:-}" in
+        *[!0-9a-f]*) ;;
+        ??????) confirm=$XKM_HTTPS_CONFIRM ;;
+    esac
+fi
+jq --arg confirm "$confirm" -cs --argjson writable "$writable" --argjson interfaces "$interfaces" --argjson info "$route_info" '
     def enabled: type == "object" and .enabled != false;
     def string: if type == "string" then . else "" end;
     (.[0] // {}) |
+    (if $confirm != "" then {httpsConfirm:$confirm} else {} end) +
     {writable:$writable, interfaces:$interfaces,
      interfaceInfo:($info | with_entries(select(.key as $name | $interfaces | index($name) != null))),
      telegram:(.telegram | {enabled:enabled, chat_id:(.chat_id | string),

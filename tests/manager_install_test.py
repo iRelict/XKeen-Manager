@@ -1,5 +1,6 @@
 """Exercise install.sh with real local jq, flock and Xray. No service is started."""
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -91,6 +92,7 @@ def clean_install(stand):
 
     shutil.copyfile(stand.template, live)
     stand.xkeen[live] = live.read_bytes()
+    ad_fixture(stand)
     invalid = stand.work / CONF / "20_invalid.toml"
     invalid.write_text("[[outbounds]]\nprotocol = 'invalid-local-test'\n", encoding="utf-8")
     stand.run("install", stand.template, error="Xray validation failed")
@@ -113,6 +115,7 @@ def clean_install(stand):
 
 def update(stand, legacy):
     work = stand.work
+    ad_fixture(stand)
     shutil.copytree(legacy / "opt/etc/xkeen-manager", work / MANAGER)
     shutil.copytree(legacy / WEB, work / WEB)
     shutil.copyfile(stand.template, work / MANAGER / "routing-original.json")
@@ -147,6 +150,7 @@ def update(stand, legacy):
     stand.run("update", error="Failed to publish")
     assert snapshot(path for root in (work / MANAGER, work / WEB) for path in root.rglob("*") if path.is_file()) == old_files
     assert not (work / TAIL).exists()
+    assert not (work / ASSETS / AD_FILE).exists()
     mv.unlink()
 
     stand.run("update")
@@ -157,29 +161,105 @@ def update(stand, legacy):
     before = notify.read_bytes()
     stand.run("update")
     assert notify.read_bytes() == before
+    state.pop(work / BACKEND / "routing-catalog.json")
     assert snapshot(state) == state
-    assert stand.cgi("routing-v140.cgi")["catalog"] == stand.catalog
+    updated = stand.cgi("routing-v140.cgi")["catalog"]
+    assert updated[:len(stand.catalog)] == stand.catalog
+    assert {item["ref"] for item in updated[len(stand.catalog):]} == AD_REFS
     assert stand.cgi("routing-profiles-v140.cgi") == read(stand.fixture / "routing-profiles.json")
     assert stand.cgi("profiles.cgi")[0]["title"] == "Original title"
     assert stand.cgi("autocheck.cgi") == {"enabled": True}
 
 
-def default_ad_categories(stand):
-    refs = {f"ext:geosite_v2fly.dat:{code}" for code in ("category-ads", "category-ads-all")}
+AD_FILE = "geosite_v2fly.dat"
+AD_CODES = ("category-ads", "category-ads-all", "category-ads-and-telemetry", "category-ads-ir")
+AD_REFS = {f"ext:{AD_FILE}:{code}" for code in AD_CODES}
+
+
+def ad_fixture(stand):
+    # Exercise repository checksum checks with an offline curl stub.
+    remote = stand.work / "repository"
+    (remote / ASSETS).mkdir(parents=True)
+    write_assets(remote, read(stand.template), [{"ref": ref} for ref in sorted(AD_REFS)])
+    db = remote / ASSETS / AD_FILE
+    checksum = stand.work / "dlc.sha256sum"
+    checksum.write_text(hashlib.sha256(db.read_bytes()).hexdigest() + "  dlc.dat\n", encoding="ascii")
+    if os.name == "nt" and not shutil.which("ln", path=stand.env["PATH"]):
+        script(stand.opt / "bin/ln", """[ "$1" != -s ] || exit 1
+python -c 'import os,sys; os.link(*sys.argv[1:])' "$1" "$2"\n""")
+    script(stand.opt / "bin/curl", f"""set -eu
+while [ "$1" != -o ]; do shift; done
+echo called >> downloads
+case "$3" in
+    https://github.com/v2fly/domain-list-community/releases/latest/download/dlc.dat.sha256sum) cp dlc.sha256sum "$2" ;;
+    https://github.com/v2fly/domain-list-community/releases/latest/download/dlc.dat) cp repository/{ASSETS.as_posix()}/{AD_FILE} "$2" ;;
+    *) exit 5 ;;
+esac""")
+    return db
+
+
+def missing_ad_source(stand):
+    target = stand.work / ASSETS / AD_FILE
+    assert not target.exists()
+    db = ad_fixture(stand)
+    checksum = stand.work / "dlc.sha256sum"
+    valid = checksum.read_bytes()
+    checksum.write_text("0" * 64 + "  dlc.dat\n", encoding="ascii")
+    stand.run("install", stand.template, error="Cannot install V2Fly")
+    assert not target.exists() and not (stand.work / WEB / "index.html").exists()
+    checksum.write_bytes(valid)
+    stand.run("install", stand.template)
+    assert target.read_bytes() == db.read_bytes()
+    assert {e["ref"] for e in read(stand.work / BACKEND / "routing-catalog.json")} == AD_REFS
+    write_assets(stand.work, read(stand.template), stand.catalog + [{"ref": f"ext:{AD_FILE}:{code}"} for code in AD_CODES[:2]])
+    stand.run("update")
+    assert target.read_bytes() == db.read_bytes()
+    downloads = stand.work / "downloads"
+    downloads.unlink()
+    stand.run("update")
+    assert target.read_bytes() == db.read_bytes() and not downloads.exists()
+
+
+def existing_managed_source(stand):
+    alias = "geosite_xkm_v2fly-geosite.dat"
+    refs = {f"ext:{alias}:{code}" for code in AD_CODES}
     write_assets(stand.work, read(stand.template), stand.catalog + [{"ref": ref} for ref in sorted(refs)])
     stand.xkeen = snapshot(stand.xkeen)
+    script(stand.opt / "bin/curl", "touch unwanted-download; exit 1")
+    stand.run("install", stand.template)
+    assert not (stand.work / ASSETS / AD_FILE).exists()
+    assert not (stand.work / "unwanted-download").exists()
+    assert {e["ref"] for e in read(stand.work / BACKEND / "routing-catalog.json")} == refs
+
+
+def default_ad_categories(stand):
+    core = [f"ext:{AD_FILE}:{code}" for code in AD_CODES[:2]]
+    write_assets(stand.work, read(stand.template), stand.catalog + [{"ref": ref} for ref in core])
+    stand.xkeen = snapshot(stand.xkeen)
+    db = ad_fixture(stand)
+    target = stand.work / ASSETS / AD_FILE
+    valid = db.read_bytes()
+    db.write_bytes(target.read_bytes())
+    (stand.work / "dlc.sha256sum").write_text(hashlib.sha256(db.read_bytes()).hexdigest() + "  dlc.dat\n", encoding="ascii")
+    stand.run("install", stand.template, error="all four ad categories")
+    assert not (stand.work / WEB / "index.html").exists()
+    target.write_bytes(valid)
+    stand.xkeen = snapshot(stand.xkeen)
+    (stand.work / "downloads").unlink()
     stand.run("install", stand.template)
     catalog = stand.work / BACKEND / "routing-catalog.json"
-    assert {entry["ref"] for entry in read(catalog)} == refs
-    # New databases can expose both optional categories on upgrade.
-    refs.update({"ext:geosite_v2fly.dat:category-ads-and-telemetry", "ext:geosite_v2fly.dat:category-ads-ir"})
-    write_assets(stand.work, read(stand.template), stand.catalog + [{"ref": ref} for ref in sorted(refs)])
-    stand.xkeen = snapshot(stand.xkeen)
+    assert {entry["ref"] for entry in read(catalog)} == AD_REFS
+    entries = [entry for entry in read(catalog) if entry["ref"] in core]
+    entries[0]["description"] = "existing"
+    write(catalog, entries)
     stand.run("update")
-    assert sorted(entry["ref"] for entry in read(catalog)) == sorted(refs)
+    assert sorted(entry["ref"] for entry in read(catalog)) == sorted(AD_REFS)
+    assert read(catalog)[:2] == entries
     installed = catalog.read_bytes()
     stand.run("update")
     assert catalog.read_bytes() == installed
+    assert not (stand.work / "downloads").exists()
+    refs = AD_REFS
 
     removal = stand.work / BACKEND / "routing-catalog-edit.sh"
     localized = removal.read_text(encoding="utf-8").replace("/opt/", "./opt/")
@@ -202,7 +282,7 @@ def main():
     parser.add_argument("--tools", type=Path, action="append", default=[])
     models = ("KN-1011", "NC-1012")
     parser.add_argument("--model", choices=models)
-    cases = (clean_install, update, default_ad_categories)
+    cases = (clean_install, update, default_ad_categories, missing_ad_source, existing_managed_source)
     parser.add_argument("--case", choices=[case.__name__ for case in cases])
     args = parser.parse_args()
     for model in (args.model,) if args.model else models:

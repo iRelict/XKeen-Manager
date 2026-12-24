@@ -38,7 +38,7 @@ esac
 lower=$(printf '%s' "$file" | tr '[:upper:]' '[:lower:]')
 case "$lower" in
     geoip.dat|geosite.dat) fail 2 "Default Xray database" ;;
-    geoip_refilter.dat|geosite_refilter.dat|geoip_v2fly.dat|geosite_v2fly.dat|\
+    geoip_refilter.dat|geosite_refilter.dat|geoip_v2fly.dat|geosite_v2fly.dat|geosite_xkm_v2fly-geosite.dat|\
     geoip_zkeenip.dat|geosite_zkeen.dat|zkeen.dat|zkeenip.dat)
         fail 2 "XKeen update database"
         ;;

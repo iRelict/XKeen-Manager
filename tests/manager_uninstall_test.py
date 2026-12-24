@@ -7,8 +7,8 @@ import shutil
 import subprocess
 import tempfile
 
-from manager_install_test import Stand, snapshot
-from routing_foreign_categories_test import BACKEND, CONF, LIVE, MANAGER, ROOT, TAIL, WEB, read, script, write
+from manager_install_test import AD_REFS, Stand, snapshot
+from routing_foreign_categories_test import BACKEND, CONF, LIVE, MANAGER, ROOT, TAIL, WEB, read, script, write, write_assets
 
 
 def uninstall(stand, error=None, status=0):
@@ -46,7 +46,11 @@ def seed(stand, model):
     shutil.copyfile(stand.template, work / MANAGER / "routing-original.json")
     shutil.copyfile(stand.template, work / BACKEND / "routing-original.json")
     shutil.copyfile(stand.fixture / "routing-profiles.json", work / MANAGER / "routing-profiles.json")
-    write(work / BACKEND / "routing-catalog.json", stand.catalog)
+    # Reinstall with the system categories already present must retain the catalog byte-for-byte.
+    catalog = stand.catalog + [{"ref": ref, "kind": "domain", "name": ref.split(":")[-1], "description": ""}
+                               for ref in sorted(AD_REFS)]
+    write_assets(work, read(stand.template), catalog)
+    write(work / BACKEND / "routing-catalog.json", catalog)
     write(work / MANAGER / "meta.json", {"profiles": {"local": {"title": "Original title"}}, "order": ["local"]})
     write(work / MANAGER / "results.json", {"local": {"check": "pending"}})
     write(work / MANAGER / "traffic.json", {"profiles": {"local": {}}})

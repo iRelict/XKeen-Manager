@@ -1,11 +1,14 @@
 #!/bin/sh
 
-export PATH=/opt/bin:/opt/sbin:/usr/bin:/usr/sbin:/bin:/sbin
+# Standalone installer supplies its own tool paths for fetch.
+if [ "${1:-}" != fetch ]; then
+    export PATH=/opt/bin:/opt/sbin:/usr/bin:/usr/sbin:/bin:/sbin
+fi
 
 set -eu
 umask 077
 
-DIR=/opt/etc/xkeen-manager/v140
+DIR=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
 CATALOG="$DIR/dat-repositories.json"
 
 mode="${1:-}"
@@ -38,7 +41,13 @@ slug=$(field '.slug')
 kind=$(field '.kind')
 description=$(field '.description')
 
-work=$(mktemp -d "$DIR/repository-download.XXXXXX")
+# The installer runs fetch from the unpacked package before /opt is populated.
+scratch=$DIR
+if [ "$mode" = fetch ]; then
+    [ -n "${3:-}" ] || fail 3 "Invalid destination file"
+    scratch=$(dirname "$3")
+fi
+work=$(mktemp -d "$scratch/repository-download.XXXXXX")
 
 trap 'rm -rf "$work"' EXIT
 trap 'exit 1' HUP INT TERM

@@ -139,7 +139,7 @@ result=$(
                         ($ref.ref | protected_ad_category) as $ad |
                         . + {
                             active:(($active | index($ref.ref)) != null),
-                            system:(.outbound != "vless-reality"),
+                            system:($ad or .outbound != "vless-reality"),
                             adDefault:$ad,
                             removable:(.outbound == "vless-reality" and $editable[$ref.ref] != null and
                                        ($ad | not))

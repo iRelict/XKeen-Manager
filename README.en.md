@@ -1,8 +1,12 @@
-# XKeen Manager v1.6.16
+# XKeen Manager v1.6.17
 
 [Русский README](README.md) · [Detailed guide in Russian](INSTALL.md) · [Changelog](CHANGELOG.md) · [Screenshots](#screenshots) · [MIT license](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md)
 
 XKeen Manager is a local web interface for an existing XKeen and Xray setup on Keenetic and Netcraze devices with Entware. The interface uses lighttpd and CGI. You can switch between Russian and English, and the browser remembers your choice.
+
+## HTTPS for notifications
+
+The interactive installer offers HTTPS setup after installation or update. For an existing authenticated lighttpd panel, run `sh install.sh https` in the extracted package. [Illustrated guide in Russian](HTTPS.md) · [Windows trust helper](Trust-XKeen.ps1).
 
 ## Features
 
@@ -27,6 +31,8 @@ Extract the package to a separate directory and keep `install.sh`, `uninstall.sh
 | Install on XKeen with Xray | `sh install.sh install` | Saves the supported live `05_routing.json` as the manager's template. If the file has already been filtered, pass a complete backup from the same device as an explicit path after `install`. |
 | Update from v1.4.0 or reinstall after removal | `sh install.sh update` | Uses the existing template and category catalog and keeps user state. |
 | Remove the manager | `sh uninstall.sh` | Run from the package for the installed version. Program files are archived under `/opt/var/backups/` and the script prints the location. |
+
+Install and update check the four built-in V2Fly ad categories with Xray. A complete `geosite_v2fly.dat` or `geosite_xkm_v2fly-geosite.dat` works offline. Otherwise the installer fetches the [V2Fly GeoSite release](https://github.com/v2fly/domain-list-community/releases/latest) over HTTPS, verifies SHA-256 and validates the staged database against Xray before installing `geosite_v2fly.dat`. Back up any custom copy before replacing an incomplete file. The source and four system categories are protected against deletion even when ad blocking is off. Existing blocking preferences are preserved.
 
 Install and update validate the live configuration and the routing template with Xray before writing. If a file cannot be installed or removed, the script attempts to restore affected files and reports the backup location if rollback is incomplete.
 

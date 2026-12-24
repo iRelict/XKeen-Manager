@@ -40,6 +40,9 @@ def check_settings(stand, config, settings):
         return json.loads(result.stdout.split(b"\r\n\r\n", 1)[1])
 
     assert not api(HTTPS="off")["writable"]
+    assert api(XKM_HTTPS_CONFIRM="11adff")["httpsConfirm"] == "11adff"
+    assert "httpsConfirm" not in api(XKM_HTTPS_CONFIRM="11adff", HTTPS="off")
+    assert "httpsConfirm" not in api(XKM_HTTPS_CONFIRM="not-a-code")
     api({"channel": "telegram", "enabled": False}, status=403, HTTPS="off")
     api(status=403, REMOTE_USER="")
     api(status=403, HTTP_X_XKEEN_MANAGER="")

@@ -1,8 +1,12 @@
-# XKeen Manager v1.6.16
+# XKeen Manager v1.6.17
 
 [English README](README.en.md) · [Установка и обслуживание](INSTALL.md) · [История изменений](CHANGELOG.md) · [Скриншоты](#скриншоты) · [Лицензия MIT](LICENSE) · [Сторонние компоненты](THIRD_PARTY_NOTICES.md)
 
 XKeen Manager — локальный веб-интерфейс для управления уже установленными XKeen и Xray на устройствах Keenetic и Netcraze с Entware. Интерфейс работает через lighttpd и CGI. Язык RU/EN можно переключить в интерфейсе, выбор сохраняется в браузере.
+
+## HTTPS для уведомлений
+
+Установщик предлагает включить HTTPS. Для установленной панели выполните `sh install.sh https`. [Инструкция для Windows со скриншотами](HTTPS.md) · [Скрипт импорта](Trust-XKeen.ps1).
 
 ## Что умеет менеджер
 

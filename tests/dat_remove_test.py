@@ -80,6 +80,7 @@ def verify(fixture):
     reject("расписании")
     (work / CRON).unlink()
     reject("зарезервировано", file="geosite_v2fly.dat")
+    reject("зарезервировано", file="geosite_xkm_v2fly-geosite.dat")
     reject("зарезервировано", file="zkeenip.dat")
     reject("стандартная база", file="geoip.dat")
     reject("Некорректное имя", status=400, file="../geosite_additional.dat")
