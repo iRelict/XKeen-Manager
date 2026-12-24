@@ -1,4 +1,6 @@
-# XKeen Manager v1.6.8
+# XKeen Manager v1.6.9
+
+SMTP interface selection is saved per device. Updates migrate the existing curl interface binding.
 
 Get the Telegram chat ID from recent private conversations directly in the notification settings. Review and save the recipient separately.
 
@@ -24,4 +26,4 @@ Manager проверяет резервный VPN после трёх после
 
 ## Сборка из тега
 
-В корне Git-репозитория выполните `python3 tools/build_release.py v1.6.8 dist`. Скрипт читает файлы из локального тега и создаёт установочный архив, архив исходников и их SHA‑256.
+В корне Git-репозитория выполните `python3 tools/build_release.py v1.6.9 dist`. Скрипт читает файлы из локального тега и создаёт установочный архив, архив исходников и их SHA‑256.

@@ -37,6 +37,16 @@ read_config() {
     fi
 }
 
+# Enumerate kernel names locally; never take a device list from the browser.
+interfaces=$(
+    for device in /sys/class/net/*; do
+        [ -d "$device" ] || continue
+        name=${device##*/}
+        case "$name" in lo|*[!A-Za-z0-9_.-]*|.*) continue ;; esac
+        printf '%s\n' "$name"
+    done | jq -Rsc 'split("\n") | map(select(length > 0 and length <= 15)) | sort'
+) || fail '500 Internal Server Error' notification_file_error
+
 case "${REQUEST_METHOD:-}" in
     GET) read_config ;;
     POST)
@@ -112,7 +122,7 @@ case "${REQUEST_METHOD:-}" in
         tmp=$(mktemp "$DIR/.failover-notifications.XXXXXX") || fail '500 Internal Server Error' notification_file_error
         trap 'rm -f "$tmp"' EXIT
         trap 'exit 1' HUP INT TERM
-        if ! printf '%s' "$body" | jq -ces --slurpfile stored "$source" '
+        if ! printf '%s' "$body" | jq -ces --argjson interfaces "$interfaces" --slurpfile stored "$source" '
             def plain: type == "string" and length > 0 and length <= 256 and
                 all(explode[]; . >= 32 and . != 127);
             def digit: . >= 48 and . <= 57;
@@ -149,6 +159,10 @@ case "${REQUEST_METHOD:-}" in
             else
                 .smtp = ($input | {enabled,host,port,tls,username,from,to,password}) |
                 .smtp.password = (if $input.password == "" then $stored[0].smtp.password else $input.password end) |
+                (if $input | has("interface") then $input.interface else ($stored[0].smtp.interface // "") end) as $dev |
+                select(($dev | type == "string") and
+                    ($dev == "" or ($interfaces | index($dev)) != null or $dev == $stored[0].smtp.interface)) |
+                (if $dev != "" then .smtp.interface = $dev else . end) |
                 select(.smtp | valid_smtp)
             end
         ' > "$tmp" 2>/dev/null; then
@@ -161,14 +175,14 @@ case "${REQUEST_METHOD:-}" in
 esac
 
 headers '200 OK'
-jq -cs --argjson writable "$writable" '
+jq -cs --argjson writable "$writable" --argjson interfaces "$interfaces" '
     def enabled: type == "object" and .enabled != false;
     def string: if type == "string" then . else "" end;
     (.[0] // {}) |
-    {writable:$writable,
+    {writable:$writable, interfaces:$interfaces,
      telegram:(.telegram | {enabled:enabled, chat_id:(.chat_id | string),
         hasSecret:(.token | string | length > 0)}),
-     smtp:(.smtp | {enabled:enabled, host:(.host | string),
+     smtp:(.smtp | {enabled:enabled, host:(.host | string), interface:(.interface | string),
         port:(.port | if type == "number" then . else 587 end),
         tls:(if .tls == "implicit" then "implicit" else "starttls" end),
         username:(.username | string), from:(.from | string), to:(.to | string),

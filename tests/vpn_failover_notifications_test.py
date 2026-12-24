@@ -23,6 +23,7 @@ def run(stand, *args):
 def check_settings(stand, config, settings):
     endpoint = WEB / "failover-notifications.cgi"
     script = localize((ROOT / endpoint).read_text(encoding="utf-8"))
+    script = script.replace("/sys/class/net/", "./interfaces/")
     shell_script(stand.work / endpoint, script.split("\n", 1)[1])
 
     def api(payload=None, *, status=200, **overrides):
@@ -85,6 +86,15 @@ def check_settings(stand, config, settings):
     assert response["telegram"]["chat_id"] == "-100456"
     stored = json.loads(config.read_bytes())
     assert stored["telegram"]["token"] == settings["telegram"]["token"] and stored["smtp"] == settings["smtp"]
+    assert api()["interfaces"] == ["cdc_br0", "nwg1", "wan.2"]
+    smtp = {"channel":"smtp", "enabled":True, **settings["smtp"], "password":""}
+    for invalid in ("unknown0", "../wan", "wan.2\nuser", "lo", 9):
+        api({**smtp, "interface":invalid}, status=400)
+    assert api({**smtp, "interface":"wan.2"})["smtp"]["interface"] == "wan.2"
+    assert api(smtp)["smtp"]["interface"] == "wan.2"
+    assert api({"channel":"smtp", "enabled":False})["smtp"]["interface"] == "wan.2"
+    assert api({**smtp, "interface":""})["smtp"]["interface"] == ""
+    assert json.loads(config.read_bytes())["smtp"] == {**settings["smtp"], "enabled":True}
     config.unlink()
     print("PASS notification settings, HTTPS enforcement, channel isolation and credential redaction")
     return api
@@ -100,6 +110,9 @@ def main():
         root = Path(temp)
         stand = Stand(root, (args.shell, args.jq, args.tools, ROOT))
         source = localize((ROOT / HELPERS / "failover-notify.sh").read_text(encoding="utf-8"))
+        for name in ("lo", "cdc_br0", "wan.2", "nwg1"):
+            (root / "interfaces" / name).mkdir(parents=True)
+        source = source.replace("/sys/class/net/", "./interfaces/")
         shell_script(root / HELPERS / "failover-notify.sh", source.split("\n", 1)[1])
         # Windows does not expose POSIX permission bits through the file API.
         if os.name == "nt":
@@ -211,6 +224,19 @@ printf '%s\n' "$options" >> curl-args.log
         assert api({"channel": "telegram", "action": "test"}, status=502) == {"code": "notification_test_failed"}
         assert config.read_bytes() == config_before and pending.read_bytes() == pending_before
         print("PASS independent test sends, access checks, error feedback and untouched failover queue")
+        assert "--interface" not in (root / "curl-args.log").read_text()
+        api({"channel":"smtp", "enabled":True, **smtp, "interface":"cdc_br0", "password":""})
+        api({"channel":"smtp","action":"test"})
+        assert "--interface if!cdc_br0" in (root / "curl-args.log").read_text().splitlines()[-1]
+        run(stand, "enqueue", event)
+        run(stand, "drain")
+        assert "--interface if!cdc_br0" in (root / "curl-args.log").read_text().splitlines()[-1]
+        log = (root / "transfers.log").read_bytes()
+        (root / "interfaces/cdc_br0").rmdir()
+        api({"channel":"smtp","action":"test"},status=502)
+        assert (root / "transfers.log").read_bytes() == log
+        assert api()["smtp"]["interface"] == "cdc_br0"
+        print("PASS device binding in tests and automatic delivery, no fallback on missing device")
 
 
 if __name__ == "__main__":

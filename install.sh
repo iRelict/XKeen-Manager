@@ -115,6 +115,23 @@ else
     done
 fi
 
+# Migrate the previous one-line SMTP device binding only if the user has no saved choice.
+notify=$prefix/$manager/failover-notify.sh
+notifications=$manager/failover-notifications.json
+if [ "$action" = update ] && [ -f "$notify" ] && [ -f "$prefix/$notifications" ]; then
+    device=$(sed -n "s/.*--proto '=smtp,smtps' --interface 'if!\\([A-Za-z0-9_-][A-Za-z0-9_.-]*\\)' --ssl-reqd.*/\\1/p" "$notify")
+    if [ -n "$device" ]; then
+        [ "${#device}" -le 15 ] || fail 'Invalid legacy SMTP device'
+        jq -ces --arg device "$device" '
+            select(length == 1) | .[0] | select(.smtp | type == "object") |
+            if .smtp | has("interface") then . else .smtp.interface = $device end
+        ' "$prefix/$notifications" > "$work/notifications.json" 2>/dev/null || fail 'Cannot migrate SMTP interface'
+        if ! jq -e '.smtp | has("interface")' "$prefix/$notifications" >/dev/null; then
+            printf '600 %s\n' "$notifications" >> "$work/files"
+        fi
+    fi
+fi
+
 for state in meta.json results.json routing-profiles.json v140/user-lists.json; do
     path=$manager/$state
     if [ ! -e "$prefix/$path" ] && [ ! -L "$prefix/$path" ]; then
@@ -202,6 +219,7 @@ while read -r mode path; do
     case "$mode:$path" in
         600:"$original"|600:"$legacy_original") source=$work/original.json ;;
         600:"$catalog") source=$work/catalog.json ;;
+        600:"$notifications") source=$work/notifications.json ;;
         600:"$manager/v140/user-lists.json") source=$work/user-lists.json ;;
         600:"$manager/meta.json"|600:"$manager/results.json"|600:"$manager/routing-profiles.json")
             source=$work/${path##*/} ;;
@@ -228,4 +246,4 @@ while read -r mode path; do
         fail "Failed to publish: $path"
 done < "$work/files"
 committed=yes
-printf 'XKeen Manager v1.6.8 %s completed. XKeen was not restarted.\n' "$action"
+printf 'XKeen Manager v1.6.9 %s completed. XKeen was not restarted.\n' "$action"

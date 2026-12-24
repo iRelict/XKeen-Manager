@@ -119,7 +119,14 @@ send_smtp() {
         printf 'MIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n'
         awk '{for (i=1; i<=length($0); i+=76) printf "%s\r\n", substr($0,i,76)}' "$work/message.b64"
     } > "$work/email.eml" || return 1
-    curl -q --config "$work/curl.conf" --proto '=smtp,smtps' --ssl-reqd --silent \
+    device=$(printf '%s' "$config" | jq -er '.smtp.interface | if . == null then "" else select(type == "string") end') || return 1
+    set --
+    if [ -n "$device" ]; then
+        case "$device" in .*|*[!A-Za-z0-9_.-]*) return 1 ;; esac
+        [ "${#device}" -le 15 ] && [ -d "/sys/class/net/$device" ] || return 1
+        set -- --interface "if!$device"
+    fi
+    curl -q --config "$work/curl.conf" --proto '=smtp,smtps' --ssl-reqd "$@" --silent \
         --connect-timeout 4 --max-time 10 --upload-file "$work/email.eml" >/dev/null 2>&1
 }
 

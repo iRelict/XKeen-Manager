@@ -128,6 +128,11 @@ def update(stand, legacy):
                    "routing-profiles.json", "routing-original.json", "v140/backend/routing-catalog.json",
                    "v140/backend/routing-original.json", "v140/backend/routing-assignments.json"]
     state = snapshot(work / MANAGER / path for path in state_paths)
+    sender = work / MANAGER / "failover-notify.sh"
+    notify = work / MANAGER / "failover-notifications.json"
+    sender.write_text("curl -q --proto '=smtp,smtps' --interface 'if!cdc_br0' --ssl-reqd --silent\n", encoding="utf-8")
+    original_settings = {"smtp":{"enabled":True,"password":"fixture"}, "telegram":{"enabled":False}}
+    write(notify, original_settings)
     old_files = snapshot(path for root in (work / MANAGER, work / WEB) for path in root.rglob("*") if path.is_file())
 
     # Fail one actual publication after earlier files have been replaced, then let rollback proceed.
@@ -146,6 +151,12 @@ def update(stand, legacy):
 
     stand.run("update")
     stand.assert_package()
+    assert read(notify) == {**original_settings, "smtp": {**original_settings["smtp"], "interface":"cdc_br0"}}
+    chosen = {"smtp": {**original_settings["smtp"], "interface":"wan.2"}}
+    write(notify, chosen)
+    before = notify.read_bytes()
+    stand.run("update")
+    assert notify.read_bytes() == before
     assert snapshot(state) == state
     assert stand.cgi("routing-v140.cgi")["catalog"] == stand.catalog
     assert stand.cgi("routing-profiles-v140.cgi") == read(stand.fixture / "routing-profiles.json")

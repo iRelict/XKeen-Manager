@@ -16,7 +16,7 @@
     let testChannel;
     let chats = [];
     const notifications = {
-        writable: true,
+        writable: true, interfaces:["cdc_br0","wan.2"],
         telegram: {enabled:true, chat_id:'-100123', hasSecret:true},
         smtp: {enabled:false, host:'', port:587, tls:'starttls', username:'', from:'', to:'', hasSecret:false}
     };
@@ -102,6 +102,12 @@
         check(token.type === 'password' && !token.value && token.placeholder &&
             email.elements.namedItem('port').value === '587', 'The form shows only nonsecret settings');
         if (location.protocol === 'https:') {
+            const device = email.elements.namedItem('interface');
+            check(device.value === '' && device.options.length === 3 && !device.required &&
+                !telegram.elements.namedItem('interface'), 'Device choice is SMTP-specific and defaults to automatic');
+            device.value = 'wan.2';
+            device.dispatchEvent(new Event('input',{bubbles:true}));
+            check(email.querySelector('.notification-test').disabled, 'Device changes require saving before testing');
             const notificationToggle = telegram.querySelector('.xkm-failover-toggle');
             const testMessage = telegram.querySelector('.notification-test');
             check(!telegram.querySelector('fieldset').disabled, 'HTTPS permits editing');

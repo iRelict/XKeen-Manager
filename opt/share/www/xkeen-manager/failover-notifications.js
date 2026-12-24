@@ -41,6 +41,7 @@
         smtp: [
             ['host', 'notification_host', 'text', 253],
             ['port', 'notification_port', 'number'],
+            ['interface', 'notification_interface'],
             ['tls', 'notification_tls'],
             ['username', 'notification_user', 'text', 256],
             ['password', 'notification_password', 'password', 256],
@@ -62,7 +63,7 @@
         return data;
     }
 
-    function channelForm(channel, initial, writable) {
+    function channelForm(channel, initial, writable, interfaces) {
         const form = document.createElement('form');
         form.method = 'post';
         form.autocomplete = 'off';
@@ -99,8 +100,16 @@
                 input.min = 1;
                 input.max = 65535;
             }
-            if (!type) input.add(new Option('STARTTLS', 'starttls'), null);
-            if (!type) input.add(new Option('TLS', 'implicit'), null);
+            if (name === 'interface') {
+                input.add(new Option(t('notification_route_auto'), ''));
+                for (const device of interfaces) input.add(new Option(device, device));
+                if (initial.interface && !interfaces.includes(initial.interface)) {
+                    input.add(new Option(initial.interface + ' · ' + t('notification_device_missing'), initial.interface));
+                }
+            } else if (name === 'tls') {
+                input.add(new Option('STARTTLS', 'starttls'));
+                input.add(new Option('TLS', 'implicit'));
+            }
             label.append(input);
             actions.before(label);
             inputs.set(name, input);
@@ -118,7 +127,7 @@
             toggle.setAttribute('aria-pressed', String(current.enabled));
             toggle.textContent = t(current.enabled ? 'failover_turn_off' : 'failover_turn_on');
             const dirty = Object.entries(editValues()).some(([name, value]) =>
-                value !== (inputs.get(name).type === 'password' ? '' : current[name]));
+                value !== (inputs.get(name).type === 'password' ? '' : (current[name] ?? '')));
             test.disabled = !current.hasSecret || dirty;
             testHint.hidden = !test.disabled;
         }
@@ -126,8 +135,8 @@
         function render(settings) {
             current = settings;
             for (const [name, input] of inputs) {
-                input.value = input.type === 'password' ? '' : settings[name];
-                input.required = input.type !== 'password' || !settings.hasSecret;
+                input.value = input.type === 'password' ? '' : (settings[name] ?? '');
+                input.required = name !== 'interface' && (input.type !== 'password' || !settings.hasSecret);
                 if (input.type === 'password') {
                     input.placeholder = settings.hasSecret ? t('notification_keep_secret') : '';
                 }
@@ -251,7 +260,7 @@
             const data = await request();
             const writable = data.writable && location.protocol === 'https:';
             for (const channel of Object.keys(fields)) {
-                container.append(channelForm(channel, data[channel], writable));
+                container.append(channelForm(channel, data[channel], writable, data.interfaces || []));
             }
             loadStatus.removeAttribute('data-error');
             loadStatus.textContent = writable ? '' : t('notification_https');

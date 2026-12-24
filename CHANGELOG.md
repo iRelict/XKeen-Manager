@@ -1,5 +1,9 @@
 # История изменений
 
+## 1.6.9
+
+- Persist the SMTP interface per router and migrate the 1.6.8 sender binding on update.
+
 ## 1.6.8
 
 - Look up Telegram chat IDs on demand without consuming updates or changing saved settings.
