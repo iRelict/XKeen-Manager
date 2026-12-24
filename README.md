@@ -1,4 +1,4 @@
-# XKeen Manager v1.6.11
+# XKeen Manager v1.6.12
 
 [English README](README.en.md) · [Установка и обслуживание](INSTALL.md) · [История изменений](CHANGELOG.md) · [Скриншоты](#скриншоты) · [Лицензия MIT](LICENSE) · [Сторонние компоненты](THIRD_PARTY_NOTICES.md)
 

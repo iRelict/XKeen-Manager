@@ -232,6 +232,22 @@ def test_scheduled_priority(stand):
     print("PASS scheduled check waits for the hourly probe without blocking manual control")
 
 
+def test_scheduled_writer(stand):
+    from concurrent.futures import ThreadPoolExecutor
+
+    with stand.hold_main_lock(), ThreadPoolExecutor(max_workers=1) as tasks:
+        response(stand.cgi("check.cgi"), 409)
+        stand.env["XKM_PROBE_PRIORITY"] = "failover"
+        (stand.work / "finish-probe").touch()
+        scheduled = tasks.submit(stand.cgi, "check.cgi")
+        time.sleep(0.5)
+        assert not scheduled.done(), "Scheduled check dropped during traffic collection"
+        (stand.work / "release-lock").touch()
+        response(scheduled.result(timeout=7), 200)
+    assert json.loads((stand.work / RESULTS).read_bytes())["fixture"]["available"]
+    print("PASS scheduled check waits for the statistics writer, interactive probe still gets 409")
+
+
 def test_wait_limit(stand):
     with stand.hold_main_lock():
         inode = (stand.work / LOCK).stat().st_ino
@@ -372,7 +388,7 @@ def main():
         parser.error("Provide POSIX sh and jq in PATH or via --shell and --jq.")
     tools = (*map(Path, binaries), args.msys_tools, args.repo)
     tests = [test_baseline] if args.baseline else [
-        test_parallel_switch, test_scheduled_priority, test_wait_limit, test_wait_success,
+        test_parallel_switch, test_scheduled_priority, test_scheduled_writer, test_wait_limit, test_wait_success,
         test_autocheck_retry, test_autocheck_slots, test_result_during_write,
         test_stale_result,
     ]

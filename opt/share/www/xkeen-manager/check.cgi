@@ -37,12 +37,14 @@ esac
 
 file="/opt/etc/xray/04_outbounds_${name}.bak"
 
+# Only the scheduled failover job may wait. A probe takes up to 30 s,
+# while the statistics writer has an 8 s Xray timeout. Keep manual checks fast.
+acquire() {
+    flock -n "$1" || { [ "${XKM_PROBE_PRIORITY:-}" = failover ] && timeout "$2" flock "$1"; }
+}
+
 exec 8>"$PROBE_LOCK" || reply "500 Internal Server Error" "Ошибка блокировки проверки"
-# A scheduled failover tick may wait for one in-flight probe. Interactive requests stay nonblocking.
-if ! flock -n 8; then
-    [ "${XKM_PROBE_PRIORITY:-}" = failover ] && timeout 30 flock 8 ||
-        reply "409 Conflict" "Проверка VPN уже выполняется"
-fi
+acquire 8 30 || reply "409 Conflict" "Проверка VPN уже выполняется"
 
 dir=""
 probe_pid=""
@@ -75,7 +77,7 @@ dir=$(mktemp -d /opt/tmp/xkeen-probe.XXXXXX) ||
 
 # Protect the snapshot against concurrent profile changes.
 exec 9>"$LOCK" || reply "500 Internal Server Error" "Ошибка блокировки"
-flock -n 9 || reply "409 Conflict" "Другая операция уже выполняется"
+acquire 9 10 || reply "409 Conflict" "Другая операция уже выполняется"
 
 [ -f "$file" ] && [ ! -L "$file" ] ||
     reply "404 Not Found" "Профиль не найден"
@@ -158,7 +160,7 @@ probe_pid=""
 
 # Serialize the result update with profile changes and pruning.
 exec 9>"$LOCK" || reply "500 Internal Server Error" "Ошибка блокировки"
-flock -n 9 ||
+acquire 9 10 ||
     reply "409 Conflict" "Другая операция уже выполняется, результат проверки пропущен"
 
 [ -f "$file" ] && [ ! -L "$file" ] &&

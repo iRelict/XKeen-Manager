@@ -1,5 +1,9 @@
 # История изменений
 
+## 1.6.12
+
+- Wait briefly for the traffic sampler when a scheduled VPN probe needs the profile snapshot or result lock. Interactive checks remain nonblocking.
+
 ## 1.6.11
 
 - Add opt-in return to the primary VPN after six consecutive two-minute checks, with progress and notifications. Manual backup selection cancels return.
