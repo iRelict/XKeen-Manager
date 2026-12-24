@@ -49,8 +49,47 @@ case "${REQUEST_METHOD:-}" in
 
         body=$(dd bs=1 count="$CONTENT_LENGTH" 2>/dev/null)
         action=$(printf '%s' "$body" | jq -ers 'select(length == 1) | .[0] |
-            select(type == "object") | (.action // "save") | select(. == "save" or . == "test")' 2>/dev/null) ||
+            select(type == "object") | (.action // "save") | select(. == "save" or . == "test" or . == "lookup")' 2>/dev/null) ||
             fail '400 Bad Request' notification_invalid
+        if [ "$action" = lookup ]; then
+            read_config
+            # Keep credentials out of process arguments, files and error responses.
+            request_config=$(printf '%s' "$body" | jq -er --slurpfile stored "$source" '
+                select(.channel == "telegram" and (.token | type == "string")) |
+                (if .token == "" then $stored[0].telegram.token else .token end) |
+                select(type == "string" and length <= 128 and
+                    (split(":") | length == 2 and
+                    (.[0] | length > 0 and all(explode[]; . >= 48 and . <= 57)) and
+                    (.[1] | length > 0 and all(explode[]; . == 45 or . == 95 or
+                        (. >= 48 and . <= 57) or (. >= 65 and . <= 90) or (. >= 97 and . <= 122))))) |
+                "url = " + (("https://api.telegram.org/bot" + . + "/getUpdates") | @json)
+            ' 2>/dev/null) || fail '400 Bad Request' notification_lookup_token
+
+            # No offset, no webhook changes and no persistent allowed_updates filter.
+            response=$(printf '%s\n' "$request_config" |
+                curl -q --config - --proto '=https' --silent --connect-timeout 4 --max-time 12 --max-filesize 4194304 --data 'timeout=0&limit=100' 2>/dev/null |
+                jq -ces '
+                    select(length == 1) | .[0] |
+                    if .ok == true and (.result | type == "array") then
+                        {chats:([.result[].message.chat | select(.type == "private" and (.id | type == "number")) |
+                            {id:(.id | tostring), name:([.first_name, .last_name,
+                                (if (.username | type) == "string" then "@" + .username else null end)] |
+                                map(select(type == "string" and length > 0)) | join(" ") | .[:160])}]
+                            | unique_by(.id))}
+                    elif .error_code == 401 or .error_code == 404 then {code:"notification_lookup_token"}
+                    elif .error_code == 409 then {code:"notification_lookup_conflict"}
+                    else {code:"notification_lookup_error"} end
+                ' 2>/dev/null) || fail '502 Bad Gateway' notification_lookup_error
+            case "$(printf '%s' "$response" | jq -r '.code // ""')" in
+                notification_lookup_token) fail '400 Bad Request' notification_lookup_token ;;
+                notification_lookup_conflict) fail '409 Conflict' notification_lookup_conflict ;;
+                notification_lookup_error) fail '502 Bad Gateway' notification_lookup_error ;;
+            esac
+            headers '200 OK'
+            printf '%s\n' "$response"
+            exit 0
+        fi
+
         if [ "$action" = test ]; then
             channel=$(printf '%s' "$body" | jq -er 'select(keys == ["action", "channel"]) |
                 .channel | select(. == "telegram" or . == "smtp")' 2>/dev/null) ||

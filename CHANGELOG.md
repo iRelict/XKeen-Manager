@@ -1,5 +1,9 @@
 # История изменений
 
+## 1.6.8
+
+- Look up Telegram chat IDs on demand without consuming updates or changing saved settings.
+
 ## 1.6.7
 
 - Toggle failover notifications and send a test message for each channel.

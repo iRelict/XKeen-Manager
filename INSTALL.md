@@ -1,4 +1,4 @@
-# Установка и обслуживание XKeen Manager v1.6.7
+# Установка и обслуживание XKeen Manager v1.6.8
 
 [README](README.md) · [English instructions](README.en.md)
 
@@ -108,14 +108,9 @@ jq -e 'type == "object"' /opt/etc/xkeen-manager/failover-notifications.json >/de
 }
 ```
 
-Создайте отдельного бота командой `/newbot` в `@BotFather`. Откройте чат с ботом и отправьте `/start`. В поле `chat_id` укажите идентификатор личного или группового чата строкой. Если идентификатор ещё неизвестен, сохраните токен в файле с временным пустым значением `chat_id`, затем выполните команду ниже. Она читает токен из файла и выводит только данные о чатах. [Создание бота](https://core.telegram.org/bots/tutorial#obtain-your-bot-token) · [Telegram getUpdates](https://core.telegram.org/bots/api#getupdates)
+Для личных уведомлений создайте бота через [@BotFather](https://t.me/BotFather) командой `/newbot`. Вставьте токен в поле «Токен бота» или оставьте его пустым, чтобы использовать сохранённый. Откройте бота в Telegram, нажмите «Запустить» или отправьте `/start`. Нажмите «Получить ID» рядом с полем чата. Если доступно несколько личных чатов или уже указан другой адресат, выберите нужный чат. Проверьте ID и нажмите «Сохранить». Для групп и каналов доступен ручной ввод.
 
-```sh
-jq -r '.telegram.token | "url = " + (("https://api.telegram.org/bot" + . + "/getUpdates") | @json)' \
-  /opt/etc/xkeen-manager/failover-notifications.json |
-  curl -q --config - --proto '=https' --fail --silent --show-error --max-time 10 |
-  jq -r '.result[]? | .message.chat? | select(. != null) | {id,type,title,username}'
-```
+Один бот может обслуживать несколько роутеров. Настройки сохраняются отдельно на каждом из них. В уведомлениях отображается имя устройства. Кнопка запрашивает до 100 ожидающих обновлений без смещения. Если сообщения уже получил другой сервис или прошло более суток, отправьте боту новое сообщение. При активном webhook введите ID вручную. [Telegram getUpdates](https://core.telegram.org/bots/api#getupdates)
 
 Для SMTP укажите сервер, порт, логин и пароль приложения, выданный почтовым провайдером. В `from` укажите адрес отправителя, в `to` — адрес получателя. Для порта `587` обычно выбирают `"tls": "starttls"`, для порта `465` — `"tls": "implicit"`. После сохранения конфигурацию подхватит существующее задание `cron`. [SMTP в curl](https://everything.curl.dev/usingcurl/smtp.html)
 

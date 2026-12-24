@@ -1,4 +1,6 @@
-# XKeen Manager v1.6.7
+# XKeen Manager v1.6.8
+
+Get the Telegram chat ID from recent private conversations directly in the notification settings. Review and save the recipient separately.
 
 Telegram and SMTP now have individual notification toggles and a test message action.
 
@@ -22,4 +24,4 @@ Manager проверяет резервный VPN после трёх после
 
 ## Сборка из тега
 
-В корне Git-репозитория выполните `python3 tools/build_release.py v1.6.7 dist`. Скрипт читает файлы из локального тега и создаёт установочный архив, архив исходников и их SHA‑256.
+В корне Git-репозитория выполните `python3 tools/build_release.py v1.6.8 dist`. Скрипт читает файлы из локального тега и создаёт установочный архив, архив исходников и их SHA‑256.

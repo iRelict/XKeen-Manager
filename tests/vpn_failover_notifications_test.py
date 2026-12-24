@@ -45,6 +45,15 @@ def check_settings(stand, config, settings):
     api(status=403, HTTP_HOST="other.test")
     assert not config.exists()
     assert not api()["telegram"]["enabled"]
+    updates = stand.work / "updates.json"
+    lookup = {"channel":"telegram", "action":"lookup", "token":""}
+    typed = {**lookup, "token":settings["telegram"]["token"]}
+    api(typed, status=403, HTTPS="off")
+    api({**typed, "channel":"smtp"}, status=400)
+    api({**typed, "token":"111:invalid/url"}, status=400)
+    updates.write_text('{"ok":true,"result":[]}', encoding="utf-8")
+    assert api(typed) == {"chats":[]}
+    assert not config.exists()
     for channel, values in settings.items():
         response = api({"channel": channel, "enabled": True, **values})
         assert response[channel]["enabled"] and response[channel]["hasSecret"]
@@ -55,6 +64,19 @@ def check_settings(stand, config, settings):
     config.write_text(json.dumps(legacy), encoding="utf-8")
     assert api()["smtp"]["enabled"]
     original = config.read_bytes()
+    def message(number, kind="private"):
+        return {"message":{"text":"fixture only","chat":{"id":number,"type":kind,"first_name":"Demo"}}}
+
+    updates.write_text(json.dumps({"ok":True,"result":[message(100),message(100),message(-42,"group"),
+        message(200),{"callback_query":{}}]}), encoding="utf-8")
+    expected = {"chats":[{"id":"100","name":"Demo"},{"id":"200","name":"Demo"}]}
+    assert api(lookup) == api(lookup) == expected
+    for code, error, status in [(401,"token",400),(409,"conflict",409),(429,"error",502)]:
+        updates.write_text(json.dumps({"ok":False,"error_code":code}), encoding="utf-8")
+        assert api(lookup,status=status) == {"code":"notification_lookup_" + error}
+    assert config.read_bytes() == original and not (stand.work / "transfers.log").exists()
+    print("PASS Telegram chat lookup without saving, sending, confirming updates or exposing secrets")
+
     api({"channel": "smtp", "enabled": True, **settings["smtp"], "to": "a@b\nBcc: h@x"}, status=400)
     assert config.read_bytes() == original
     response = api({"channel": "telegram", "enabled": False})
@@ -87,6 +109,13 @@ def main():
                          ' -c \'import base64,sys; base64.encode(sys.stdin.buffer,sys.stdout.buffer)\'')
         shell_script(root / "bin/curl", r'''
 options="$*"
+if [ "$3" = - ]; then
+    test "$1 $2" = "-q --config" || exit 93
+    case "$options" in *TEST_TOKEN*|*offset*|*allowed_updates*) exit 94 ;; esac
+    test "$(cat)" = 'url = "https://api.telegram.org/bot000:TEST_TOKEN/getUpdates"' || exit 95
+    cat updates.json
+    exit 0
+fi
 test "$1" = -q && test "$2" = --config || exit 90
 cp "$3" capture.config || exit 90
 if grep -q '^url = "https:' capture.config; then

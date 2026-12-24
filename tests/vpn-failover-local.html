@@ -14,6 +14,7 @@
     let submitted;
     let notificationSubmitted;
     let testChannel;
+    let chats = [];
     const notifications = {
         writable: true,
         telegram: {enabled:true, chat_id:'-100123', hasSecret:true},
@@ -25,6 +26,9 @@
             if (options.method === 'POST') {
                 notificationSubmitted = JSON.parse(options.body);
                 const {channel, enabled} = notificationSubmitted;
+                if (notificationSubmitted.action === 'lookup') {
+                    return {ok:true, json:async () => ({chats})};
+                }
                 if (notificationSubmitted.action === 'test') {
                     testChannel = channel;
                     return {ok:true, json:async () => ({code:'notification_test_sent'})};
@@ -103,6 +107,38 @@
             check(!telegram.querySelector('fieldset').disabled, 'HTTPS permits editing');
             check(!telegram.querySelector('input[type=checkbox]') && notificationToggle.getAttribute('aria-pressed') === 'true',
                 'The channel has the same state button as VPN failover');
+            const lookup = telegram.querySelector('.notification-chat-lookup');
+            const chat = telegram.elements.namedItem('chat_id');
+            const list = telegram.querySelector('select');
+            check(lookup && !email.querySelector('.notification-chat-lookup'), 'Only Telegram supports lookup');
+            lookup.click();
+            await set();
+            check(chat.value === '-100123' && notificationSubmitted.token === '' &&
+                telegram.querySelector('[role=status]').textContent.includes('/start'), 'Saved token and empty updates');
+            chat.value = '';
+            token.value = '000:TEST_TOKEN';
+            chats = [{id:'42', name:'Demo'}];
+            lookup.click();
+            await set();
+            check(notificationSubmitted.action === 'lookup' && notificationSubmitted.token === token.value &&
+                chat.value === '42' && testMessage.disabled && !testChannel, 'New token fills a draft only');
+            chats.push({id:'73', name:'<b>Other</b>'});
+            lookup.click();
+            await set();
+            check(!list.hidden && list.length === 3 && !list.querySelector('b') && chat.value === '42',
+                'Multiple chats require a choice');
+            list.value = '73';
+            list.dispatchEvent(new Event('change'));
+            check(chat.value === '73' && list.hidden, 'Selecting a chat fills the ID');
+            chats = [chats[0]];
+            lookup.click();
+            await set();
+            check(!list.hidden && chat.value === '73', 'Existing destination is preserved');
+            token.value = '';
+            token.dispatchEvent(new Event('input',{bubbles:true}));
+            check(list.hidden && !list.options.length, 'Token changes discard stale chat choices');
+            chat.value = notifications.telegram.chat_id;
+            chat.dispatchEvent(new Event('input',{bubbles:true}));
             testMessage.click();
             await set();
             check(testChannel === 'telegram' && Object.keys(notificationSubmitted).sort().join() === 'action,channel' &&
