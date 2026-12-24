@@ -1,3 +1,4 @@
+# Keep in sync with routing-assignments.jq. Nested includes fail on Entware jq 1.8.2.
 def ad_core_codes: ["category-ads", "category-ads-all"];
 
 def ad_category_codes:

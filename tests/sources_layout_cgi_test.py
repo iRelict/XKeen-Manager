@@ -16,6 +16,13 @@ def verify(stand):
                                for ref in sorted(ads | other)]
     write(stand.work / BACKEND / "routing-catalog.json", catalog)
     write_assets(stand.work, stand.base, catalog)
+    # Exercise the same filters as the routing switch, including the list limit.
+    result = subprocess.run([str(stand.jq), "-cn", "-L", str(stand.work / BACKEND),
+                             "--argjson", "refs", json.dumps(sorted(ads)),
+                             'include "routing-assignments"; [$refs | ad_candidates, ad_category_codes]'],
+                            capture_output=True, check=True, timeout=15)
+    candidates, codes = json.loads(result.stdout)
+    assert candidates == sorted(ads) and sorted(codes) == sorted(ref.split(":")[-1] for ref in ads)
     source = (ROOT / WEB / 'sources-v140.cgi').read_text(encoding='utf-8')
     source = source.replace('PATH=/opt/bin:/opt/sbin:/bin:/sbin:/usr/bin:/usr/sbin',
                             'export PATH="$PWD/bin:$PATH"').replace('/opt/', './opt/')
