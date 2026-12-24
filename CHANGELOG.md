@@ -1,5 +1,9 @@
 # История изменений
 
+## 1.6.6
+
+- Validate notification settings with Entware jq builds without regex support.
+
 ## 1.6.5
 
 - Configure Telegram and email notifications from the VPN failover panel.

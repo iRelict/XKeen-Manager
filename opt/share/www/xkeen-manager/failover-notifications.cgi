@@ -56,12 +56,23 @@ case "${REQUEST_METHOD:-}" in
         if ! dd bs=1 count="$CONTENT_LENGTH" 2>/dev/null | jq -ces --slurpfile stored "$source" '
             def plain: type == "string" and length > 0 and length <= 256 and
                 all(explode[]; . >= 32 and . != 127);
-            def address: plain and test("^[A-Za-z0-9._+-]+@[A-Za-z0-9._-]+$");
+            def digit: . >= 48 and . <= 57;
+            def letter: (. >= 65 and . <= 90) or (. >= 97 and . <= 122);
+            def name_char: digit or letter or . == 45 or . == 95;
+            def digits: length > 0 and all(explode[]; digit);
+            def address: plain and (split("@") | length == 2 and
+                (.[0] | length > 0 and all(explode[]; name_char or . == 46 or . == 43)) and
+                (.[1] | length > 0 and all(explode[]; name_char or . == 46)));
+            def chat_id: plain and length <= 128 and
+                (if startswith("@") then .[1:] | length > 0 and all(explode[]; digit or letter or . == 95)
+                 elif startswith("-") then .[1:] | digits
+                 else digits end);
+            def token: plain and length <= 128 and (split(":") | length == 2 and
+                (.[0] | digits) and (.[1] | length > 0 and all(explode[]; name_char)));
             def valid_telegram:
-                (.chat_id | plain and length <= 128 and test("^(-?[0-9]+|@[A-Za-z0-9_]+)$")) and
-                (.token | plain and length <= 128 and test("^[0-9]+:[A-Za-z0-9_-]+$"));
+                (.chat_id | chat_id) and (.token | token);
             def valid_smtp:
-                (.host | plain and length <= 253 and test("^[A-Za-z0-9.-]+$")) and
+                (.host | plain and length <= 253 and all(explode[]; digit or letter or . == 45 or . == 46)) and
                 (.port | type == "number" and . == floor and . >= 1 and . <= 65535) and
                 (.tls == "starttls" or .tls == "implicit") and
                 (.username | plain and (contains(":") | not)) and (.password | plain) and
