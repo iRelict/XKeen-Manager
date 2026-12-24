@@ -92,7 +92,50 @@ send_telegram() {
     printf '%s' "$config" | jq -ce --rawfile text "$work/message" '
         .telegram.chat_id | select(type == "string" and length > 0 and length <= 128) | {chat_id:., text:$text}
     ' > "$work/telegram.json" 2>/dev/null || return 1
-    curl -q --config "$work/curl.conf" --proto '=https' --fail --silent --connect-timeout 4 --max-time 10 \
+    if [ -f "$DIR/telegram-via-vpn.enabled" ]; then
+        telegram_via_vpn
+    else
+        telegram_request
+    fi
+}
+
+# Snapshot the active outbound on every attempt. Keep the service configuration intact.
+telegram_via_vpn() (
+    active=/opt/etc/xray/configs/04_outbounds.json
+    vpn="$work/vpn"
+    mkdir "$vpn" || exit 20
+    exec 9>>/opt/var/run/xkeen-manager.flock
+    flock -n 9 || timeout 5 flock 9 || exit 20
+    service=$(pidof xray) || exit 20
+    [ -n "$service" ] || exit 20
+    sha256sum "$active" > "$work/active.sha" || exit 20
+    jq -ce '{
+        log:{loglevel:"none"},
+        inbounds:[{listen:"127.0.0.1",port:18082,protocol:"socks",settings:{auth:"noauth",udp:false}}],
+        outbounds:[.outbounds[] | select(.tag=="vless-reality")]
+    } | select((.outbounds|length)==1 and .outbounds[0].protocol=="vless" and
+        .outbounds[0].proxySettings==null and .outbounds[0].streamSettings.sockopt.dialerProxy==null)
+    ' "$active" > "$vpn/out.json" 2>/dev/null || exit 20
+    exec 9>&-
+
+    if netstat -lnt | grep -q ':18082[[:space:]]'; then exit 20; fi
+    ln -s /opt/sbin/xray "$vpn/xkm-probe" || exit 20
+    XRAY_LOCATION_ASSET=/opt/etc/xray/dat XRAY_LOCATION_CONFDIR="$vpn" \
+        "$vpn/xkm-probe" run 8>&- >/dev/null 2>&1 &
+    child=$!
+    trap 'kill "$child" 2>/dev/null || :; wait "$child" 2>/dev/null || :' EXIT
+    trap 'exit 20' HUP INT TERM
+    sleep 2
+    kill -0 "$child" 2>/dev/null || exit 20
+    netstat -lntp 2>/dev/null | awk -v p="$child" '
+        $4=="127.0.0.1:18082" && index($7,p"/")==1 {found=1} END{exit !found}' || exit 20
+    sha256sum -c "$work/active.sha" >/dev/null 2>&1 || exit 20
+    kill -0 "$service" 2>/dev/null || exit 20
+    telegram_request --noproxy '' --proxy socks5h://127.0.0.1:18082
+)
+
+telegram_request() {
+    curl -q --config "$work/curl.conf" --proto '=https' "$@" --fail --silent --connect-timeout 4 --max-time 10 \
         --header 'Content-Type: application/json' --data-binary "@$work/telegram.json" \
         --output "$work/telegram-response.json" 2>/dev/null || {
             # Never include the API URL, provider response or bot token in diagnostics.

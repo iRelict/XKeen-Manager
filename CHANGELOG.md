@@ -1,5 +1,9 @@
 # История изменений
 
+## 1.6.14
+
+- Route Telegram tests and queued notifications through the active VPN on opted-in devices. Keep SMTP independent.
+
 ## 1.6.13
 
 - Read the Xray service PID under the traffic writer lock. Preserve the failover and recovery counters when an extra statistics process is present.

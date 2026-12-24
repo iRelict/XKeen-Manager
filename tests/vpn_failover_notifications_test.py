@@ -322,6 +322,56 @@ printf '%s\n' "$options" >> curl-args.log
         assert api()["smtp"]["interface"] == "cdc_br0"
         print("PASS device binding in tests and automatic delivery, no fallback on missing device")
 
+        (root / "interfaces/cdc_br0").mkdir()
+        (root / "telegram-rejected").unlink()
+        api({"channel": "telegram", "enabled": True, "chat_id": "-900", "token": ""})
+        (root / HELPERS / "telegram-via-vpn.enabled").touch()
+        active = root / "opt/etc/xray/configs/04_outbounds.json"
+        shell_script(root / "bin/ln", 'cp "$2" "$3"')
+        shell_script(root / "opt/sbin/xray", r"""
+jq -e '.inbounds[0].listen=="127.0.0.1" and .inbounds[0].port==18082 and
+       (.outbounds|length)==1' "$XRAY_LOCATION_CONFDIR/out.json" >/dev/null || exit 1
+jq -r '.outbounds[0].settings.label' "$XRAY_LOCATION_CONFDIR/out.json" >> outbound.log
+echo "$$" > probe.pid
+exec sleep 12
+""")
+        shell_script(root / "bin/netstat", r"""
+if [ "$1" = -lntp ] && [ -f probe.pid ]; then
+    echo "tcp 0 0 127.0.0.1:18082 0.0.0.0:* LISTEN $(cat probe.pid)/xkm-probe"
+fi
+""")
+        shell_script(root / "bin/pidof", 'echo "$PPID"')
+        if os.name == "nt":
+            python = shlex.quote(Path(sys.executable).as_posix())
+            shell_script(root / "bin/sleep", 'exec ' + python + ' -c \'import time,sys; time.sleep(float(sys.argv[1]))\' "$1"')
+            shell_script(root / "bin/sha256sum", 'exec ' + python + r""" -c '
+import hashlib,sys,pathlib
+def digest(p):
+    return hashlib.sha256(pathlib.Path(p).read_bytes()).hexdigest()
+if sys.argv[1] == "-c":
+    expected, path = pathlib.Path(sys.argv[2]).read_text().strip().split("  ", 1)
+    sys.exit(expected != digest(path))
+print(digest(sys.argv[1]), sys.argv[1], sep="  ")
+' "$@"
+""")
+        for label in ("primary", "reserve"):
+            active.write_text(json.dumps({"outbounds": [{"tag":"direct","protocol":"freedom"},
+                {"tag":"vless-reality","protocol":"vless","settings":{"label":label}}]}))
+            if label == "primary":
+                api({"channel":"telegram","action":"test"})
+            else:
+                run(stand, "enqueue", event)
+                run(stand, "drain")
+        assert (root / "outbound.log").read_text().splitlines() == ["primary", "reserve"]
+        test, automatic, mail = (root / "curl-args.log").read_text().splitlines()[-3:]
+        assert all("--proxy socks5h://127.0.0.1:18082" in line for line in (test, automatic))
+        assert "--proxy" not in mail and "--interface if!cdc_br0" in mail
+        before = (root / "transfers.log").read_bytes()
+        active.write_text('{"outbounds":[]}')
+        api({"channel":"telegram","action":"test"}, status=502)
+        assert before == (root / "transfers.log").read_bytes()
+        print("PASS Telegram follows active VPN, no direct fallback, separate SMTP")
+
 
 if __name__ == "__main__":
     main()
