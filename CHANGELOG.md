@@ -1,5 +1,10 @@
 # История изменений
 
+## 1.6.13
+
+- Read the Xray service PID under the traffic writer lock. Preserve the failover and recovery counters when an extra statistics process is present.
+- Distinguish Telegram connection failures from API errors. Show check times during failover and recovery.
+
 ## 1.6.12
 
 - Wait briefly for the traffic sampler when a scheduled VPN probe needs the profile snapshot or result lock. Interactive checks remain nonblocking.

@@ -94,8 +94,15 @@ send_telegram() {
     ' > "$work/telegram.json" 2>/dev/null || return 1
     curl -q --config "$work/curl.conf" --proto '=https' --fail --silent --connect-timeout 4 --max-time 10 \
         --header 'Content-Type: application/json' --data-binary "@$work/telegram.json" \
-        --output "$work/telegram-response.json" 2>/dev/null &&
-        jq -e '.ok == true' "$work/telegram-response.json" >/dev/null 2>&1
+        --output "$work/telegram-response.json" 2>/dev/null || {
+            # Never include the API URL, provider response or bot token in diagnostics.
+            case "$?" in
+                6|7|28|35|51|60|77) return 20 ;;
+                22) return 21 ;;
+                *) return 1 ;;
+            esac
+        }
+    jq -e '.ok == true' "$work/telegram-response.json" >/dev/null 2>&1
 }
 
 send_smtp() {
@@ -141,16 +148,23 @@ if [ "$1" = test ]; then
 fi
 
 for channel in $queued; do
+    reason=''
     case "$channel" in telegram|smtp) ;; *) continue ;; esac
     if ! printf '%s' "$config" | jq -e --arg channel "$channel" '.[$channel] | type == "object" and .enabled != false' >/dev/null; then
         status=cancelled
     elif "send_$channel"; then
         status=sent
     else
+        rc=$?
         status=pending
+        case "$channel:$rc" in
+            telegram:20) reason=network ;;
+            telegram:21) reason=api ;;
+        esac
     fi
-    pending=$(printf '%s' "$pending" | jq -ce --arg channel "$channel" --arg status "$status" --argjson limit "$LIMIT" '
+    pending=$(printf '%s' "$pending" | jq -ce --arg reason "$reason" --arg channel "$channel" --arg status "$status" --argjson limit "$LIMIT" '
         .channels[$channel] |= (
+            del(.reason) | (if $reason != "" then .reason = $reason else . end) |
             .attempts += 1 | .status = (if $status == "pending" and .attempts >= $limit then "failed" else $status end)
         )') || exit 1
     write_pending "$pending" || exit 1

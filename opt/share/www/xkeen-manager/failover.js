@@ -104,6 +104,10 @@
             if (status.code === 'recovering') {
                 state.append(` ${xkmNumber(status.successes)}/${xkmNumber(status.recoveryLimit)}`);
             }
+            if (status.at && ['primary_failed', 'recovering', 'recovery_failed', 'recovery_error'].includes(status.code)) {
+                state.append(document.createElement('br'), xkmT('failover_result_time') + ' ' +
+                    new Date(status.at * 1000).toLocaleTimeString(xkmLocale()));
+            }
             if (config.autoReturn && status.nextProbe) {
                 const time = new Date(status.nextProbe * 1000).toLocaleTimeString(xkmLocale(),
                     {hour:'2-digit', minute:'2-digit'});
@@ -189,7 +193,7 @@
     panel.addEventListener('toggle', () => { if (panel.open) load(); });
     load();
     setInterval(async () => {
-        if (busy || fields.disabled || document.hidden) return;
+        if (busy || fields.disabled || document.hidden || !panel.open) return;
         busy = true;
         try {
             showStatus(await request());
@@ -198,5 +202,5 @@
         } finally {
             busy = false;
         }
-    }, 60000);
+    }, 10000);
 })();

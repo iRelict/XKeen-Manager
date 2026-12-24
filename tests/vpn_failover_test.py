@@ -103,6 +103,11 @@ if [ "$1" = +%s ]; then cat clock; else PATH=${PATH#*:} exec date "$@"; fi
 PATH=${PATH#*:} exec sleep "$@"
 """)
 
+    shell_script(root / "bin/timeout", """
+if [ "$2" = flock ] && [ "$3" = 9 ]; then touch wait-for-writer; fi
+PATH=${PATH#*:} exec timeout "$@"
+""")
+
     def minute(n, code, count=0):
         (root / "clock").write_text(str(1800000000 + n * 60))
         state = tick(stand, code)
@@ -122,12 +127,32 @@ PATH=${PATH#*:} exec sleep "$@"
     minute(3, "switched")
     assert (root / "probes.log").read_bytes() == before
     minute(4, "recovering", 1)
+    # The statistics job briefly runs a second Xray process. In either PID
+    # order an ambiguous tick must leave the session and its due slot intact.
+    pid_file = root / "xray.pid"
+    real_pid = pid_file.read_text().strip()
+    snapshot = (root / STATE).read_bytes()
+    for pids in (f"{real_pid} 999", f"999 {real_pid}"):
+        pid_file.write_text(pids)
+        minute(5, "recovering", 1)
+        assert (root / STATE).read_bytes() == snapshot
+    pid_file.write_text(real_pid)
     minute(5, "recovering", 1)
     assert (root / "probes.log").read_bytes() == before + b"primary\n"
     (root / "primary.http").write_text("000")
     minute(6, "recovery_failed")
     (root / "primary.http").write_text("200")
-    minute(8, "recovering", 1)
+    with stand.hold_main_lock():
+        (root / "clock").write_text(str(1800000000 + 8*60))
+        with subprocess.Popen([stand.shell, HELPERS / "failover.sh"], cwd=root, env=stand.env,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE) as job:
+            try:
+                stand.wait_ready("wait-for-writer", job)
+            finally:
+                (root / "release-lock").touch()
+            out, err = job.communicate(timeout=20)
+            assert job.returncode == 0, (out, err)
+        assert json.loads((root / STATE).read_bytes())["successes"] == 1
     minute(12, "recovering", 1)  # missed slot breaks the streak
     for i in range(2, 6):
         minute(10 + 2*i, "recovering", i)
@@ -142,6 +167,9 @@ PATH=${PATH#*:} exec sleep "$@"
 
     fail_over(23)
     minute(27, "recovering", 1)
+    (root / "boot-id").write_text("different-boot")
+    minute(28, "reserve_session_changed")
+    (root / "boot-id").write_text("fixture-boot")
     assert_status(stand.cgi("control.cgi", name="backup", action="connect"), 200)
     before = (root / "probes.log").read_bytes()
     minute(29, "reserve_active")
@@ -181,6 +209,13 @@ def main():
         root = Path(temp)
         stand = stand_for(root, args)
         tick(stand, "primary_failed", 1)
+        pid_file = root / "xray.pid"
+        original_pid = pid_file.read_bytes()
+        first_failure = (root / STATE).read_bytes()
+        pid_file.write_text("999 " + original_pid.decode())
+        tick(stand, "primary_failed", 1)
+        assert (root / STATE).read_bytes() == first_failure
+        pid_file.write_bytes(original_pid)
         tick(stand, "primary_failed", 2)
         assert "backup" not in (root / "probes.log").read_text()
         (root / "primary.http").write_text("200")

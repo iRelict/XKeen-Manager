@@ -109,7 +109,7 @@ check_recovery() {
     # created by control.cgi, including both unchanged profile snapshots.
     boot=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null) || boot=''
     if [ -z "$boot" ] || [ "$(cat "$owner" 2>/dev/null)" != "$boot $pid $primary_hash $reserve_hash" ]; then
-        publish reserve_active
+        publish reserve_session_changed
         return $?
     fi
 
@@ -151,7 +151,18 @@ if [ ! -f "$primary_file" ] || [ -L "$primary_file" ] || [ ! -f "$reserve_file" 
     exit $?
 fi
 
-pid=$(pidof xray 2>/dev/null) || pid=''
+# traffic.sh temporarily starts another process named xray (api statsquery).
+# Read the service PID under the same lock as traffic.sh and control.cgi.
+# Release it before network I/O. An ambiguous snapshot must never overwrite
+# a pending recovery slot or a consecutive failure count.
+service_pid() (
+    exec 9>>/opt/var/run/xkeen-manager.flock || exit 1
+    flock -n 9 || timeout 10 flock 9 || exit 1
+    set -- $(pidof xray 2>/dev/null || :)
+    [ "$#" -le 1 ] || exit 1
+    printf '%s' "${1:-}"
+)
+pid=$(service_pid) || exit 0
 if [ -z "$pid" ] || ! cmp -s "$primary_file" "$ACTIVE"; then
     code=waiting_primary
     if [ -n "$pid" ] && cmp -s "$reserve_file" "$ACTIVE"; then

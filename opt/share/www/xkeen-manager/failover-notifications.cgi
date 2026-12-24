@@ -213,8 +213,13 @@ case "${REQUEST_METHOD:-}" in
             exec 8>>/opt/var/run/xkeen-manager-notification-test.flock ||
                 fail '500 Internal Server Error' notification_file_error
             flock -n 8 || fail '409 Conflict' notification_busy
-            "$DIR/failover-notify.sh" test "$channel" >/dev/null 2>&1 ||
-                fail '502 Bad Gateway' notification_test_failed
+            "$DIR/failover-notify.sh" test "$channel" >/dev/null 2>&1 || {
+                case "$channel:$?" in
+                    telegram:20) fail '502 Bad Gateway' notification_telegram_network ;;
+                    telegram:21) fail '502 Bad Gateway' notification_telegram_api ;;
+                    *) fail '502 Bad Gateway' notification_test_failed ;;
+                esac
+            }
             headers '200 OK'
             printf '{"code":"notification_test_sent"}\n'
             exit 0

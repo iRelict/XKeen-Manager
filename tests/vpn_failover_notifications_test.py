@@ -184,6 +184,7 @@ test "$1" = -q && test "$2" = --config || exit 90
 cp "$3" capture.config || exit 90
 if grep -q '^url = "https:' capture.config; then
     case "$options" in *'--proto =https'*'--data-binary'*) ;; *) exit 91 ;; esac
+    if [ -f telegram-error ]; then exit "$(cat telegram-error)"; fi
     printf '%s\n' telegram >> transfers.log
     while [ "$#" -gt 0 ]; do
         case "$1" in
@@ -292,6 +293,10 @@ printf '%s\n' "$options" >> curl-args.log
         api({"channel":"smtp", "enabled":False, **smtp})
         print("PASS SMTP probe checks saved routes without credentials, messages or state changes")
         config_before = config.read_bytes()
+        for rc, reason in ((6, "network"), (7, "network"), (28, "network"), (60, "network"), (22, "api")):
+            (root / "telegram-error").write_text(str(rc))
+            assert api({"channel": "telegram", "action": "test"}, status=502) == {"code": "notification_telegram_" + reason}
+        (root / "telegram-error").unlink()
         assert api({"channel": "telegram", "action": "test"}) == {"code": "notification_test_sent"}
         assert (root / "transfers.log").read_text().splitlines()[-1] == "telegram"
         message = json.loads((root / "telegram.json").read_bytes())
