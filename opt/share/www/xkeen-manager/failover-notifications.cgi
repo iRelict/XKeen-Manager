@@ -47,6 +47,71 @@ interfaces=$(
     done | jq -Rsc 'split("\n") | map(select(length > 0 and length <= 15)) | sort'
 ) || fail '500 Internal Server Error' notification_file_error
 
+# Join the addresses of active Linux devices to Keenetic's connection descriptions.
+# Only names and availability leave the CGI; the kernel list remains the save allowlist.
+route_info='{}'
+if [ "${REQUEST_METHOD:-}" = GET ]; then
+    route_info=$(
+        {
+            for family in -4 -6; do
+                ip -o "$family" addr show up scope global 2>/dev/null |
+                    awk '!/ tentative | dadfailed / {sub(/@.*/, "", $2); split($4, ip, "/"); print "addr", $2, ip[1]}'
+                ip "$family" route show table all 2>/dev/null |
+                    awk '$1 == "default" && !/ linkdown| dead/ {for (i=1;i<NF;i++) if ($i=="dev") print "route", $(i+1)}'
+            done
+            timeout 3 ndmc -c 'show interface' 2>/dev/null | awk '
+                function emit() {
+                    if (id == "") return
+                    if (!dev && id ~ /^Wireguard[0-9]+$/) dev = "nwg" substr(id,10)
+                    if (!dev && id ~ /^Bridge[0-9]+$/) dev = "br" substr(id,7)
+                    title = desc ? desc : alias
+                    if (!title) title = id
+                    gsub(/[[:cntrl:]]/, " ", title)
+                    print "ndm", (dev ? dev : "-"), (addr ? addr : "-"),
+                        (state == "up" && link == "up" && connected == "yes" && global == "yes"), title
+                }
+                /^Interface,/ {emit(); id=dev=addr=desc=alias=state=link=connected=global=""; next}
+                {
+                    sub(/\r$/, "")
+                    # Keenetic aligns top-level colons in column 18. Skip nested ports and IPv6 records.
+                    if (index($0,$1) + length($1) > 19) next
+                    if ($1 == "id:") id=$2
+                    if ($1 == "interface-name:") alias=$2
+                    if ($1 == "system-name:") dev=$2
+                    if ($1 == "address:") addr=$2
+                    if ($1 == "description:") {sub(/^[ ]*description:[ ]*/, ""); desc=$0}
+                    if ($1 == "link:") link=$2
+                    if ($1 == "state:") state=$2
+                    if ($1 == "connected:") connected=$2
+                    if ($1 == "global:") global=$2
+                }
+                END {emit()}'
+        } | awk '
+            $1 == "addr" {
+                active[$2]=1
+                if ($3 in owner && owner[$3] != $2) owner[$3]="-"
+                else owner[$3]=$2
+            }
+            $1 == "route" {route[$2]=1}
+            $1 == "ndm" {
+                name = $2 == "-" ? owner[$3] : $2
+                if (!name || name == "-") next
+                online[name]=$4
+                sub(/^ndm [^ ]+ [^ ]+ [^ ]+ /, "")
+                labels[name]=$0
+            }
+            END {
+                for (name in active) {
+                    if (route[name] && (!(name in online) || online[name])) print "1", name, labels[name]
+                    else if (name in labels) print "0", name, labels[name]
+                }
+                for (name in labels) if (!(name in active)) print "0", name, labels[name]
+            }' |
+            jq -Rsc 'split("\n") | map(select(length > 0) | split(" ") |
+                {key:.[1],value:{active:(.[0]=="1"),title:(.[2:]|join(" ")|.[:128])}}) | from_entries'
+    ) || route_info='{}'
+fi
+
 case "${REQUEST_METHOD:-}" in
     GET) read_config ;;
     POST)
@@ -59,8 +124,47 @@ case "${REQUEST_METHOD:-}" in
 
         body=$(dd bs=1 count="$CONTENT_LENGTH" 2>/dev/null)
         action=$(printf '%s' "$body" | jq -ers 'select(length == 1) | .[0] |
-            select(type == "object") | (.action // "save") | select(. == "save" or . == "test" or . == "lookup")' 2>/dev/null) ||
+            select(type == "object") | (.action // "save") | select(. == "save" or . == "test" or . == "lookup" or . == "probe")' 2>/dev/null) ||
             fail '400 Bad Request' notification_invalid
+        if [ "$action" = probe ]; then
+            # One request per route. Never pass credentials or mail data to NOOP.
+            device=$(printf '%s' "$body" | jq -er --argjson devices "$interfaces" '
+                select(keys == ["action","channel","interface"] and .channel == "smtp") |
+                .interface | select(type == "string" and (. == "" or (. as $d | $devices | index($d) != null)))
+            ' 2>/dev/null) || fail '400 Bad Request' notification_invalid
+            read_config
+            [ "$source" = "$CONFIG" ] || fail '400 Bad Request' notification_probe_save
+            url=$(jq -er '
+                .smtp | select((.host | type == "string" and length > 0 and length <= 253 and
+                    all(explode[]; . == 45 or . == 46 or (. >= 48 and . <= 57) or
+                        (. >= 65 and . <= 90) or (. >= 97 and . <= 122))) and
+                    (.port | type == "number" and . == floor and . > 0 and . < 65536) and
+                    (.tls == "starttls" or .tls == "implicit")) |
+                (if .tls == "implicit" then "smtps://" else "smtp://" end) + .host + ":" + (.port | tostring)
+            ' "$source" 2>/dev/null) || fail '400 Bad Request' notification_probe_save
+            exec 8>>/opt/var/run/xkeen-manager-notification-test.flock ||
+                fail '500 Internal Server Error' notification_file_error
+            flock -n 8 || fail '409 Conflict' notification_busy
+            set --
+            [ -z "$device" ] || set -- --interface "if!$device"
+            reply=$(curl -q --noproxy '*' --proto '=smtp,smtps' --ssl-reqd "$@" --silent \
+                --connect-timeout 4 --max-time 10 --request NOOP --output /dev/null \
+                --write-out '%{response_code}' "$url" 2>/dev/null)
+            case "$?" in
+                0) if [ "$reply" = 250 ]; then result=ok; else result=smtp; fi ;;
+                6) result=dns ;;
+                7) result=connect ;;
+                28) result=timeout ;;
+                35|51|58|59|60|77|83|90|91) result=tls ;;
+                45) result=device ;;
+                8|56) result=smtp ;;
+                *) result=error ;;
+            esac
+            headers '200 OK'
+            printf '{"result":"%s"}\n' "$result"
+            exit 0
+        fi
+
         if [ "$action" = lookup ]; then
             read_config
             # Keep credentials out of process arguments, files and error responses.
@@ -175,11 +279,12 @@ case "${REQUEST_METHOD:-}" in
 esac
 
 headers '200 OK'
-jq -cs --argjson writable "$writable" --argjson interfaces "$interfaces" '
+jq -cs --argjson writable "$writable" --argjson interfaces "$interfaces" --argjson info "$route_info" '
     def enabled: type == "object" and .enabled != false;
     def string: if type == "string" then . else "" end;
     (.[0] // {}) |
     {writable:$writable, interfaces:$interfaces,
+     interfaceInfo:($info | with_entries(select(.key as $name | $interfaces | index($name) != null))),
      telegram:(.telegram | {enabled:enabled, chat_id:(.chat_id | string),
         hasSecret:(.token | string | length > 0)}),
      smtp:(.smtp | {enabled:enabled, host:(.host | string), interface:(.interface | string),

@@ -1,5 +1,9 @@
 # История изменений
 
+## 1.6.10
+
+- Show active SMTP uplinks with Keenetic labels and check the saved SMTP server over TLS without signing in or sending mail.
+
 ## 1.6.9
 
 - Persist the SMTP interface per router and migrate the 1.6.8 sender binding on update.

@@ -20,6 +20,13 @@
         .notification-channels fieldset { display:grid; gap:9px; min-width:0; border:1px solid #404750; border-radius:6px; padding:10px 12px; }
         .notification-channels label { display:grid; gap:4px; }
         .notification-channels input, .notification-channels select { box-sizing:border-box; width:100%; min-width:0; color-scheme:dark; }
+        .notification-probe-results:empty { display:none; }
+        .notification-probe-results { overflow-wrap:anywhere; }
+        .notification-probe-results [data-reachable=true] { color:#52df97; }
+        .notification-probe-results [data-reachable=false] { color:#ffb36b; }
+        .notification-device-row { display:flex; flex-wrap:wrap; align-items:end; gap:8px; }
+        .notification-device-row label { flex:1 1 13rem; min-width:0; }
+        .notification-device-row button { min-height:40px; margin:0; }
         .notification-chat-row { display:flex; flex-wrap:wrap; align-items:end; gap:8px; }
         .notification-chat-row label { flex:1 1 12rem; min-width:0; }
         .notification-chat-row button { min-height:40px; margin:0; }
@@ -63,7 +70,7 @@
         return data;
     }
 
-    function channelForm(channel, initial, writable, interfaces) {
+    function channelForm(channel, initial, writable, interfaces, info) {
         const form = document.createElement('form');
         form.method = 'post';
         form.autocomplete = 'off';
@@ -87,6 +94,7 @@
         const status = form.querySelector('[role=status]');
         const inputs = new Map();
         let current = initial;
+        let updateProbe;
 
         for (const [name, key, type, limit] of fields[channel]) {
             const label = document.createElement('label');
@@ -101,11 +109,89 @@
                 input.max = 65535;
             }
             if (name === 'interface') {
-                input.add(new Option(t('notification_route_auto'), ''));
-                for (const device of interfaces) input.add(new Option(device, device));
-                if (initial.interface && !interfaces.includes(initial.interface)) {
-                    input.add(new Option(initial.interface + ' · ' + t('notification_device_missing'), initial.interface));
+                const row = document.createElement('div');
+                row.className = 'notification-device-row';
+                const more = document.createElement('button');
+                more.type = 'button';
+                more.className = 'notification-device-more';
+                const available = new Set(interfaces);
+                let expanded = false;
+
+                function populate(selected) {
+                    const names = new Set(interfaces);
+                    if (selected) names.add(selected);
+                    const options = [new Option(t('notification_route_auto'), '')];
+                    let hidden = 0;
+                    for (const device of names) {
+                        const details = info[device];
+                        if (!expanded && device !== selected && device !== current.interface && !details?.active) {
+                            hidden++;
+                            continue;
+                        }
+                        const title = details?.title;
+                        let text = title && title !== device ? device + ' · ' + title : device;
+                        if (!available.has(device)) text += ' · ' + t('notification_device_missing');
+                        options.push(new Option(text, device));
+                    }
+                    input.replaceChildren(...options);
+                    input.value = selected;
+                    more.hidden = !expanded && !hidden;
+                    more.setAttribute('aria-expanded', String(expanded));
+                    more.textContent = t(expanded ? 'notification_route_less' : 'notification_route_all');
                 }
+
+                more.onclick = () => {
+                    expanded = !expanded;
+                    populate(input.value);
+                };
+                label.append(input);
+                const probe = document.createElement('button');
+                probe.type = 'button';
+                probe.className = 'notification-device-probe';
+                probe.textContent = t('notification_probe_run');
+                const hint = document.createElement('small');
+                const results = document.createElement('div');
+                results.className = 'notification-probe-results';
+                results.setAttribute('role', 'status');
+                row.append(label, more, probe);
+                actions.before(row, hint, results);
+
+                updateProbe = values => {
+                    probe.disabled = !current.host || ['host', 'port', 'tls'].some(k => values[k] !== current[k]);
+                    hint.textContent = t(probe.disabled ? 'notification_probe_save' : 'notification_probe_hint');
+                    if (probe.disabled) results.replaceChildren();
+                };
+
+                probe.onclick = async () => {
+                    updateControls();
+                    if (!writable || fieldset.disabled || probe.disabled) return;
+                    const routes = [...input.options].filter(o => !o.value || info[o.value]?.active ||
+                        o.value === input.value || o.value === current.interface);
+                    fieldset.disabled = true;
+                    results.replaceChildren();
+                    try {
+                        for (const route of routes) {
+                            const line = document.createElement('div');
+                            const prefix = route.text + ' — ';
+                            line.textContent = prefix + t('notification_probe_pending');
+                            results.append(line);
+                            try {
+                                const data = await request({channel, action:'probe', interface:route.value});
+                                line.textContent = prefix + t('notification_probe_' + data.result);
+                                line.dataset.reachable = String(data.result === 'ok');
+                            } catch (error) {
+                                line.dataset.error = '';
+                                line.textContent = prefix + (error.message || t('notification_probe_error'));
+                                break;
+                            }
+                        }
+                    } finally {
+                        fieldset.disabled = !writable;
+                    }
+                };
+                inputs.set(name, input);
+                populate(initial.interface || '');
+                continue;
             } else if (name === 'tls') {
                 input.add(new Option('STARTTLS', 'starttls'));
                 input.add(new Option('TLS', 'implicit'));
@@ -126,10 +212,12 @@
         function updateControls() {
             toggle.setAttribute('aria-pressed', String(current.enabled));
             toggle.textContent = t(current.enabled ? 'failover_turn_off' : 'failover_turn_on');
-            const dirty = Object.entries(editValues()).some(([name, value]) =>
+            const values = editValues();
+            const dirty = Object.entries(values).some(([name, value]) =>
                 value !== (inputs.get(name).type === 'password' ? '' : (current[name] ?? '')));
             test.disabled = !current.hasSecret || dirty;
             testHint.hidden = !test.disabled;
+            updateProbe?.(values);
         }
 
         function render(settings) {
@@ -260,7 +348,7 @@
             const data = await request();
             const writable = data.writable && location.protocol === 'https:';
             for (const channel of Object.keys(fields)) {
-                container.append(channelForm(channel, data[channel], writable, data.interfaces || []));
+                container.append(channelForm(channel, data[channel], writable, data.interfaces || [], data.interfaceInfo || {}));
             }
             loadStatus.removeAttribute('data-error');
             loadStatus.textContent = writable ? '' : t('notification_https');

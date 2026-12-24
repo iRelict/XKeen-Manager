@@ -45,6 +45,7 @@ def check_settings(stand, config, settings):
     api(status=403, HTTP_X_XKEEN_MANAGER="")
     api(status=403, HTTP_HOST="other.test")
     assert not config.exists()
+    assert api({"action":"probe", "channel":"smtp", "interface":""}, status=400)["code"] == "notification_probe_save"
     assert not api()["telegram"]["enabled"]
     updates = stand.work / "updates.json"
     lookup = {"channel":"telegram", "action":"lookup", "token":""}
@@ -86,7 +87,46 @@ def check_settings(stand, config, settings):
     assert response["telegram"]["chat_id"] == "-100456"
     stored = json.loads(config.read_bytes())
     assert stored["telegram"]["token"] == settings["telegram"]["token"] and stored["smtp"] == settings["smtp"]
-    assert api()["interfaces"] == ["cdc_br0", "nwg1", "wan.2"]
+    shell_script(stand.work / "bin/ip", r"""
+case "$*" in
+    "-o -4 addr show up scope global") printf '%s\n' '10: cdc_br0 inet 192.0.2.3/24' '11: nwg1 inet 198.51.100.1/32' '12: wan.2 inet 203.0.113.8/24' ;;
+    "-4 route show table all") printf '%s\n' 'default via 192.0.2.1 dev cdc_br0' 'default dev nwg1 table 4096' 'default dev wan.2 linkdown' ;;
+esac
+""")
+    shell_script(stand.work / "bin/timeout", 'shift; exec "$@"')
+    shell_script(stand.work / "bin/ndmc", """cat <<'EOF'
+Interface, name = "CdcEthernet0"
+               id: CdcEthernet0
+      description: Mobile uplink
+             link: up
+        connected: yes
+            state: up
+          address: 192.0.2.3
+           global: yes
+                    id: Nested
+           description: Ignore nested label
+Interface, name = "Wireguard1"
+               id: Wireguard1
+      description: Backup VPN
+             link: up
+        connected: yes
+            state: up
+          address: 198.51.100.1
+           global: yes
+Interface, name = "ISP"
+               id: GigabitEthernet1
+      description: Local LAN
+          address: 203.0.113.8
+           global: no
+EOF""")
+    result = api()
+    assert result["interfaces"] == ["cdc_br0", "nwg1", "wan.2"]
+    assert result["interfaceInfo"]["cdc_br0"] == {"active":True, "title":"Mobile uplink"}, result["interfaceInfo"]
+    assert result["interfaceInfo"]["nwg1"] == {"active":True, "title":"Backup VPN"}
+    assert not result["interfaceInfo"]["wan.2"]["active"]
+    shell_script(stand.work / "bin/ndmc", "exit 1")
+    assert api()["interfaceInfo"]["nwg1"] == {"active":True,"title":""}
+    print("PASS SMTP uplinks, policy routes, kernel-only fallback and Keenetic names")
     smtp = {"channel":"smtp", "enabled":True, **settings["smtp"], "password":""}
     for invalid in ("unknown0", "../wan", "wan.2\nuser", "lo", 9):
         api({**smtp, "interface":invalid}, status=400)
@@ -122,6 +162,17 @@ def main():
                          ' -c \'import base64,sys; base64.encode(sys.stdin.buffer,sys.stdout.buffer)\'')
         shell_script(root / "bin/curl", r'''
 options="$*"
+if [ "$2" = --noproxy ]; then
+    printf '%s\n' "$options" >> probes.log
+    case "$options" in *'--ssl-reqd '*'--request NOOP '*'--write-out %{response_code} '*) ;; *) exit 92 ;; esac
+    case "$options" in
+        *'--interface if!cdc_br0 '*) printf 250 ;;
+        *'--interface if!nwg1 '*) exit 28 ;;
+        *'--interface if!wan.2 '*) exit 60 ;;
+        *) printf 550 ;;
+    esac
+    exit 0
+fi
 if [ "$3" = - ]; then
     test "$1 $2" = "-q --config" || exit 93
     case "$options" in *TEST_TOKEN*|*offset*|*allowed_updates*) exit 94 ;; esac
@@ -212,6 +263,24 @@ printf '%s\n' "$options" >> curl-args.log
         smtp = {"host": "smtp.example", "port": 587, "tls": "starttls", "username": "fixture",
                 "password": "app-password", "from": "a@example.org", "to": "b@example.org"}
         api({"channel": "smtp", "enabled": False, **smtp})
+        probe = {"channel":"smtp", "action":"probe", "interface":"cdc_br0"}
+        api(probe,status=403,HTTPS="off")
+        api({**probe,"host":"another.example"},status=400)
+        api({**probe,"channel":"telegram"},status=400)
+        api({**probe,"interface":"missing"},status=400)
+        assert not (root / "probes.log").exists()
+        before_probe = config.read_bytes(), pending.read_bytes(), (root / "transfers.log").read_bytes()
+        for device, expected in [("cdc_br0","ok"), ("nwg1","timeout"), ("wan.2","tls"), ("","smtp")]:
+            assert api({**probe,"interface":device}) == {"result":expected}
+        assert before_probe == (config.read_bytes(), pending.read_bytes(), (root / "transfers.log").read_bytes())
+        api({"channel":"smtp", "enabled":False, **smtp, "tls":"implicit", "port":465})
+        assert api(probe) == {"result":"ok"}
+        calls = (root / "probes.log").read_text().splitlines()
+        assert len(calls) == 5 and calls[0].endswith(" smtp://smtp.example:587")
+        assert "--interface" not in calls[3] and calls[4].endswith(" smtps://smtp.example:465")
+        assert all(not any(x in cmd for x in ["--user","--config","--mail","--upload","password","fixture","@","--insecure"]) for cmd in calls)
+        api({"channel":"smtp", "enabled":False, **smtp})
+        print("PASS SMTP probe checks saved routes without credentials, messages or state changes")
         config_before = config.read_bytes()
         assert api({"channel": "telegram", "action": "test"}) == {"code": "notification_test_sent"}
         assert (root / "transfers.log").read_text().splitlines()[-1] == "telegram"

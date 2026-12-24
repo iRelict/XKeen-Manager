@@ -13,12 +13,15 @@
 <script>
     let submitted;
     let notificationSubmitted;
+    const probes = [];
     let testChannel;
     let chats = [];
     const notifications = {
-        writable: true, interfaces:["cdc_br0","wan.2"],
+        writable: true, interfaces:["br0","cdc_br0","nwg1","wan.2"],
+        interfaceInfo:{cdc_br0:{active:true,title:"Мобильная сеть"},nwg1:{active:true,title:"VPN"},
+            br0:{active:false,title:"Домашняя сеть"}},
         telegram: {enabled:true, chat_id:'-100123', hasSecret:true},
-        smtp: {enabled:false, host:'', port:587, tls:'starttls', username:'', from:'', to:'', hasSecret:false}
+        smtp: {enabled:false, host:'smtp.example', port:587, tls:'starttls', username:'', from:'', to:'', hasSecret:false}
     };
     const config = {enabled: false, primary: '', reserve: ''};
     window.fetch = async (url, options) => {
@@ -26,6 +29,10 @@
             if (options.method === 'POST') {
                 notificationSubmitted = JSON.parse(options.body);
                 const {channel, enabled} = notificationSubmitted;
+                if (notificationSubmitted.action === 'probe') {
+                    probes.push(notificationSubmitted.interface);
+                    return {ok:true, json:async () => ({result:notificationSubmitted.interface === 'cdc_br0' ? 'ok' : 'timeout'})};
+                }
                 if (notificationSubmitted.action === 'lookup') {
                     return {ok:true, json:async () => ({chats})};
                 }
@@ -105,9 +112,36 @@
             const device = email.elements.namedItem('interface');
             check(device.value === '' && device.options.length === 3 && !device.required &&
                 !telegram.elements.namedItem('interface'), 'Device choice is SMTP-specific and defaults to automatic');
+            const more = email.querySelector('.notification-device-more');
+            check(device.options[1].text === 'cdc_br0 · Мобильная сеть' && !more.hidden &&
+                ![...device.options].some(o => o.value === 'br0'), 'Only active uplinks and their labels are visible');
+            more.click();
+            check(device.options.length === 5 && device.value === '' && more.getAttribute('aria-expanded') === 'true',
+                'Show all retains automatic routing');
             device.value = 'wan.2';
+            more.click();
+            check(device.value === 'wan.2' && device.options.length === 4 && !notificationSubmitted,
+                'Collapsing keeps the selected offline device without saving');
             device.dispatchEvent(new Event('input',{bubbles:true}));
             check(email.querySelector('.notification-test').disabled, 'Device changes require saving before testing');
+            const probe = email.querySelector('.notification-device-probe');
+            const host = email.elements.namedItem('host');
+            host.value = 'changed.example';
+            host.dispatchEvent(new Event('input',{bubbles:true}));
+            check(probe.disabled, 'Probe requires a saved endpoint');
+            host.value = notifications.smtp.host;
+            host.dispatchEvent(new Event('input',{bubbles:true}));
+            more.click();
+            probe.click();
+            await set();
+            const results = email.querySelector('.notification-probe-results');
+            check(probes.join(',') === ',cdc_br0,nwg1,wan.2' && !testChannel && device.value === 'wan.2' &&
+                results.querySelector('[data-reachable=true]').textContent.includes('Мобильная сеть') &&
+                results.querySelectorAll('[data-reachable=false]').length === 3 && !email.querySelector('fieldset').disabled,
+                'Probe only checks automatic, active and selected routes without sending or selecting');
+            host.value = 'other.example';
+            host.dispatchEvent(new Event('input',{bubbles:true}));
+            check(!results.textContent, 'Stale probe results cleared on target edit');
             const notificationToggle = telegram.querySelector('.xkm-failover-toggle');
             const testMessage = telegram.querySelector('.notification-test');
             check(!telegram.querySelector('fieldset').disabled, 'HTTPS permits editing');
