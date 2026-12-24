@@ -26,7 +26,8 @@
         await until(() => frame.contentDocument?.documentElement.lang === language &&
             new URL(frame.contentDocument.URL).pathname === new URL(frame.src).pathname &&
             frame.contentDocument.querySelector('#profiles .name')?.value === 'Сохранить' &&
-            frame.contentDocument.querySelector('#xkm-routing .routing-custom-grid textarea'),
+            frame.contentDocument.querySelector('#xkm-routing .routing-custom-grid textarea') &&
+            frame.contentDocument.querySelector('.source-routing-link'),
             'The manager did not load in ' + language);
     }
 
@@ -57,6 +58,20 @@
         assert(row.cells[3].title.includes(new Date(stamp).toLocaleString(locale)),
             'Check timestamp follows the active date locale');
         const labels = [...doc.querySelectorAll('.xkm-nav button')].map(button => button.textContent);
+        const rect = selector => doc.querySelector(selector).getBoundingClientRect();
+        const title = rect('header h1');
+        const status = rect('#status');
+        const traffic = rect('.xkm-traffic');
+        const tabs = rect('.xkm-nav');
+        if (doc.documentElement.clientWidth > 1000) {
+            assert(Math.abs(title.left - status.left) <= 1 && Math.abs(title.left - traffic.left) <= 1 &&
+                status.top >= title.bottom && traffic.top >= status.bottom,
+                'Title, active VPN and traffic form a left-aligned stack');
+            assert(tabs.left >= traffic.right && tabs.right <= rect('.language-picker').left,
+                'Tabs fit between traffic and language controls');
+        }
+        assert(Math.abs(tabs.bottom - rect('header').bottom) <= 1,
+            'Tabs align with the bottom border of the header');
         const expected = language === 'ru' ? ['VPN-профили', 'Маршрутизация', 'Источники'] : ['VPN profiles', 'Routing', 'Sources'];
         assert(labels.join('|') === expected.join('|'), 'All tabs use ' + language + ' labels');
         assert(row.cells[9].querySelector('button').textContent.trim() ===
@@ -111,10 +126,32 @@
             doc.activeElement === categories.querySelector('h3') &&
             view.scrollY > 0 && top >= -1 && top < view.innerHeight / 2,
             'Sources shortcut opens Routing and brings the category heading into view');
+        const header = doc.querySelector('.xkm-masthead');
+        const actions = doc.querySelector('.xkm-routing-actions');
+        const profiles = doc.querySelector('.routing-profiles');
+        const bounds = node => node.getBoundingClientRect();
         assert(asn.parentElement === doc.getElementById('routingDialog') &&
-            asn.getBoundingClientRect().top >= categories.getBoundingClientRect().bottom &&
-            asn.nextElementSibling.nextElementSibling.classList.contains('xkm-routing-footer'),
-            'ASN controls appear below the routing rules and before the Apply footer');
+            bounds(asn).top >= bounds(categories).bottom && actions.nextElementSibling === profiles,
+            'Routing actions precede profiles and ASN stays below the rules');
+        assert(top >= bounds(actions).bottom - 1, 'Shortcut clears the pinned controls');
+        view.scrollTo(0, doc.documentElement.scrollHeight);
+        assert(doc.querySelector('.xkm-nav [aria-current=page]') === doc.querySelector('.xkm-nav button:nth-child(2)'),
+            'The active navigation button indicates the current page');
+        const first = bounds(doc.querySelector('.xkm-nav button:first-child'));
+        const last = bounds(doc.querySelector('.xkm-nav button:last-child'));
+        assert(Math.abs(first.left + last.right - doc.documentElement.clientWidth) <= 2,
+            'The tab group is centered');
+        assert(Math.abs(bounds(header).top) <= 1 && Math.abs(bounds(actions).top - bounds(header).bottom) <= 1,
+            'The header and routing actions remain pinned at the bottom of the page');
+        for (const selector of ['.routing-save', '.routing-profile-save', '.routing-close']) {
+            const node = actions.querySelector(selector);
+            assert(node && bounds(node).left >= -1 && bounds(node).top >= bounds(header).bottom - 1 &&
+                bounds(node).bottom <= view.innerHeight && bounds(node).right <= doc.documentElement.clientWidth + 1,
+                'Visible routing action: ' + selector);
+        }
+        view.xkmNavigate('sources');
+        assert(view.scrollY === 0 && !actions.offsetHeight, 'Switching tabs resets scroll and hides routing actions');
+        view.xkmNavigate('routing');
     }
 
     async function run() {
@@ -161,6 +198,6 @@
         document.documentElement.dataset.result = 'passed';
     }).catch(error => {
         document.documentElement.dataset.result = 'failed';
-        result.append('\nFAIL ' + error.message);
+        result.append('\nFAIL ' + error.stack);
     });
 </script>

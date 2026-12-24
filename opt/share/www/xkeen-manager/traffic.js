@@ -39,12 +39,11 @@
     table.tHead.rows[0].insertBefore(th, table.tHead.rows[0].cells[4]);
 
     const panel = document.createElement('div');
-    panel.style.cssText =
-        'display:flex;align-items:center;gap:8px;margin-top:8px;color:#99a7b8;font-size:13px';
+    panel.className = 'xkm-traffic';
 
     const select = document.createElement('select');
     select.style.cssText =
-        'background:#18232f;color:#dce7f3;border:1px solid #354354;border-radius:5px;padding:5px 8px';
+        'background:#18232f;color:#dce7f3;border:1px solid #354354;border-radius:5px;padding:5px 8px;font-size:inherit';
     select.setAttribute('aria-label', xkmT("traffic_accounting_period"));
 
     select.add(new Option(xkmT("today"), 'today'));

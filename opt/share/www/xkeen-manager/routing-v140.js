@@ -117,15 +117,15 @@
         <div class="routing-fixed"
              style="color:#ababab;font-size:13px;line-height:1.9"></div>
 
-        <div class="routing-message"
-             style="margin-top:15px;min-height:20px;font-size:13px"></div>
-
-        <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:18px">
-            <button type="button" class="routing-close">${xkmT("close")}</button>
-            <button type="button" class="routing-save"
-                style="background:#0878c9;color:white;border-color:#168de2">
-                ${xkmT("apply")}
-            </button>
+        <div class="xkm-routing-actions">
+            <div class="routing-context">
+                <div class="routing-heading"></div>
+                <div class="routing-message" role="status"></div>
+            </div>
+            <div class="routing-commands">
+                <button type="button" class="routing-close"></button>
+                <button type="button" class="routing-save"></button>
+            </div>
         </div>
     `;
 
@@ -352,20 +352,16 @@
 
     const profilePanel = document.createElement('section');
     profilePanel.className = 'routing-group';
-    profilePanel.style.cssText = 'display:none;margin:18px 0';
+    profilePanel.style.display = 'none';
 
     profilePanel.innerHTML = `
-        <h3>${xkmT("saved_routing_profiles")}</h3>
-
-        <select class="routing-profile-select"
-            style="width:100%;padding:10px;background:#111111;color:#ededed;border:1px solid #303030;border-radius:6px;box-sizing:border-box">
-        </select>
-
-        <div class="routing-profile-description"
-             style="color:#ababab;font-size:13px;margin:12px 0;min-height:20px">
+        <div class="routing-profile-info">
+            <h3>${xkmT("saved_routing_profiles")}</h3>
+            <div class="routing-profile-description"></div>
         </div>
 
-        <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <div class="routing-profile-actions">
+            <select class="routing-profile-select"></select>
             <button type="button" class="routing-profile-load">${xkmT("load")}</button>
             <button type="button" class="routing-profile-update" disabled>${xkmT("update_profile")}</button>
             <button type="button" class="routing-profile-rename">${xkmT("rename")}</button>
@@ -373,10 +369,7 @@
                 style="color:#ef6868">${xkmT("delete")}</button>
         </div>
 
-        <div style="border-top:1px solid #303030;margin-top:18px;padding-top:18px">
-            <button type="button" class="routing-profile-save"
-                style="color:#70b7ff">${xkmT("save_current_settings")}</button>
-        </div>
+        <button type="button" class="routing-profile-save"></button>
     `;
 
     customGrid.after(profilePanel);
@@ -1262,14 +1255,116 @@
         .routing-system-exceptions {
             margin:8px 0 0;
         }
-        .xkm-routing-footer {
+        .xkm-routing-actions {
+            position:sticky;
+            top:var(--xkm-header-height, 0px);
+            z-index:10;
             display:flex;
-            justify-content:flex-end;
+            align-items:center;
+            justify-content:space-between;
             flex-wrap:wrap;
-            gap:10px;
-            padding:16px 0;
-            margin-top:12px;
-            border-top:1px solid #303030;
+            gap:8px 16px;
+            padding:12px 0;
+            margin-bottom:12px;
+            background:#090909;
+            border-bottom:1px solid #303944;
+        }
+        .routing-context { min-width:0; flex:1 1 300px; overflow-wrap:anywhere; }
+        .routing-heading, .routing-commands, .routing-profile-actions, .routing-profiles {
+            display:flex;
+            align-items:center;
+            flex-wrap:wrap;
+            gap:8px;
+        }
+        .routing-heading { gap:4px 16px; }
+        .routing-heading h2 { margin:0; font-size:21px; }
+        .routing-heading span, .routing-message, .routing-profile-description {
+            font-size:13px;
+            line-height:1.45;
+        }
+        .routing-message:not(:empty) { margin-top:3px; max-height:15vh; overflow:auto; }
+        .routing-commands { margin-left:auto; max-width:100%; }
+        .routing-commands button { max-width:100%; }
+        .routing-commands .routing-profile-save { color:#82baff; }
+        .routing-commands .routing-save {
+            color:white;
+            background:#0878c9;
+            border-color:#168de2;
+            font-weight:bold;
+        }
+        .routing-commands .routing-save:hover:not(:disabled) { background:#086aaf; }
+        .routing-commands .routing-save:disabled {
+            opacity:1;
+            background:#16334b;
+            border-color:#305472;
+            color:#95aec4;
+        }
+        .routing-profiles {
+            justify-content:space-between;
+            gap:10px 20px;
+            padding:12px 15px;
+            margin:0 0 14px;
+        }
+        .routing-profile-info { min-width:0; overflow-wrap:anywhere; }
+        .routing-profiles h3 { margin:0 0 4px; }
+        .routing-profile-actions { min-width:0; max-width:100%; }
+        .routing-profile-description { color:#ababab; }
+        .routing-profile-preview-note { margin:4px 0 0; font-size:13px; }
+        .routing-profile-actions select {
+            width:clamp(210px, 20vw, 320px);
+            text-overflow:ellipsis;
+            max-width:100%;
+            min-width:0;
+            padding:9px;
+            color:#ededed;
+            background:#111;
+            border:1px solid #393939;
+            border-radius:6px;
+        }
+        .routing-profile-actions .routing-profile-load {
+            color:#85caff;
+            border-color:#375d7a;
+        }
+        @media(max-width:900px) {
+            .routing-profile-actions { width:100%; }
+            .routing-profile-actions select { flex:1 1 100%; }
+            .routing-profile-actions button { padding:8px; white-space:normal; }
+        }
+        @media(max-width:760px) {
+            .xkm-routing-actions { gap:6px; padding:8px 0; }
+            .routing-heading h2 { font-size:17px; }
+            .routing-heading { gap:2px 8px; }
+            .routing-heading span, .routing-message { font-size:12px; }
+            .routing-profiles { padding:10px; }
+            .routing-profile-actions { gap:6px; }
+            .routing-profile-actions button { padding:8px 6px; font-size:13px; }
+            .routing-commands { flex:1 1 100%; gap:5px; flex-wrap:nowrap; }
+            .routing-commands button {
+                padding:8px 5px;
+                white-space:normal;
+                font-size:13px;
+                flex:1;
+                min-width:0;
+                overflow-wrap:anywhere;
+            }
+            .routing-commands .routing-save, .routing-commands .routing-profile-save { flex:1.65; }
+        }
+        @media(max-width:600px) {
+            .routing-heading h2 { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+            .routing-commands button { font-size:12px; }
+            .routing-commands .routing-close { flex:1.2; }
+        }
+        @media(min-width:601px) and (max-width:900px) {
+            .routing-profile-actions select { flex:1 1 200px; }
+        }
+        @media(max-height:500px) {
+            .xkm-routing-actions { padding:5px 0; }
+            .routing-commands button { padding-block:6px; }
+            .routing-message:not(:empty) { max-height:12vh; }
+            .routing-heading h2 { font-size:16px; }
+            .routing-context { flex-basis:190px; }
+            .routing-commands { flex:0 1 auto; }
+            .routing-commands button { padding:6px; font-size:12px; white-space:normal; }
         }
     `;
 
@@ -1279,16 +1374,8 @@
     tabs.remove();
 
     profilePanel.style.display = '';
-    profilePanel.style.margin = '0 0 14px';
-
-    profileSelect.style.width = 'auto';
-    profileSelect.style.minWidth = '250px';
-    profileSelect.setAttribute('aria-label',
-        xkmT("routing_profile"));
-
-    const profileActions = profileLoad.parentElement;
-    profileActions.insertBefore(profileSelect, profileLoad);
-    profileActions.style.alignItems = 'center';
+    profilePanel.classList.add('routing-profiles');
+    profileSelect.setAttribute('aria-label', xkmT("routing_profile"));
 
     sourceGrid.style.display = '';
     customGrid.style.display = '';
@@ -1555,27 +1642,20 @@
         }
     };
 
-    const oldSaveRow = profileSave.parentElement;
-
-    const footer = save.parentElement;
-    footer.className = 'xkm-routing-footer';
-
+    const actions = dialog.querySelector('.xkm-routing-actions');
+    actions.querySelector('.routing-heading').append(dialog.querySelector('h2'), label);
     save.textContent = xkmT("apply_settings");
     profileSave.textContent = xkmT("save_as_profile");
     close.textContent = xkmT("cancel");
-
-    footer.replaceChildren(save, profileSave, close);
-    oldSaveRow.remove();
+    close.before(profileSave);
 
     dialog.replaceChildren(
-        dialog.querySelector('h2'),
+        actions,
         profilePanel,
         modeCard,
         columns,
         fixed,
-        asnPanel,
-        message,
-        footer
+        asnPanel
     );
 
     fixed.style.marginTop = '14px';
@@ -1611,12 +1691,6 @@
     // XKM_V140_PROFILE_ACTIONS
 
     profileLoad.textContent = xkmT("apply_profile");
-    profileLoad.style.background = '#0878c9';
-    profileLoad.style.borderColor = '#168de2';
-
-    dialog.querySelector('h2').after(label);
-    label.style.display = 'block';
-    label.style.marginBottom = '14px';
 
     let previousSelection = profileSelect.value;
 
@@ -2140,22 +2214,6 @@
         catalogNeedsRefresh = false;
         openRoutingPage();
     });
-
-    // XKM_PROFILE_STATUS
-    const profileNotice = document.createElement("span");
-    profileNotice.style.cssText = "font-size:13px;margin-left:8px;line-height:1.5;";
-    profileNotice.setAttribute("role", "status");
-    profileDelete.after(profileNotice);
-
-    function syncProfileNotice() {
-        profileNotice.style.color = message.style.color || "#ababab";
-        profileNotice.textContent = message.textContent;
-    }
-
-    new MutationObserver(syncProfileNotice).observe(message, {
-        childList:true, characterData:true, subtree:true, attributes:true
-    });
-    syncProfileNotice();
 
     readRouting().then(header).catch(() => {
         label.textContent = xkmT("routing_error");
