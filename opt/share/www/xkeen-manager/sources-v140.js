@@ -55,6 +55,11 @@
             font-size:12px;
             color:#e5edf5;
         }
+        #xkm-sources .category-item:focus {
+            outline:2px solid #85caff;
+            outline-offset:2px;
+            background:#183047;
+        }
         #xkm-sources .source-repository:link,
         #xkm-sources .source-repository:visited {
             color:#67d69d;
@@ -137,6 +142,12 @@
     };
 
     let loading = false;
+    let pendingSource = null;
+
+    window.xkmOpenSource = ref => {
+        pendingSource = ref;
+        window.xkmNavigate('sources');
+    };
 
     function cell(row, text) {
         const td = document.createElement('td');
@@ -181,6 +192,7 @@
             }
 
             rows.replaceChildren();
+            let target = null;
 
             let categories = 0;
             let system = 0;
@@ -239,6 +251,7 @@
                 for (const category of db.categories) {
                     const item = document.createElement('span');
                     item.className = 'category-item';
+                    if (category.ref === pendingSource) target = item;
                     item.textContent = category.category;
                     const description = datReference.category(db.file, db.kind, category.category,
                         category.description, reference.id).description;
@@ -299,7 +312,12 @@
                 removeButton.type = 'button';
                 removeButton.className = 'delete';
                 removeButton.textContent = xkmT("delete_database");
-                removeButton.onclick = () => removeSource(db, removeButton);
+                if (db.categories.some(category => category.adDefault)) {
+                    removeButton.disabled = true;
+                    removeButton.title = xkmT('source_ads_protected');
+                } else {
+                    removeButton.onclick = () => removeSource(db, removeButton);
+                }
                 actions.appendChild(removeButton);
                 if (db.metadata &&
                     (db.metadata.source === "repository" ||
@@ -319,10 +337,19 @@
                 xkmT("categories_2") + xkmNumber(categories) +
                 xkmT("system_categories") + xkmNumber(system);
 
+            if (pendingSource && !page.hidden) {
+                const destination = target || summary;
+                if (!target) summary.textContent = xkmT('database_not_found') + ' · ' + pendingSource.split(':')[1];
+                destination.tabIndex = -1;
+                destination.focus({preventScroll:true});
+                destination.scrollIntoView({block:'center', inline:'nearest'});
+            }
+
         } catch(e) {
             summary.style.color = '#ef6868';
             summary.textContent = xkmT("error") + e.message;
         } finally {
+            pendingSource = null;
             loading = false;
             refresh.disabled = false;
         }
@@ -2201,5 +2228,6 @@
 
     document.addEventListener('xkm:tab', e => {
         if (e.detail === 'sources') renderSources();
+        else pendingSource = null;
     });
 })();

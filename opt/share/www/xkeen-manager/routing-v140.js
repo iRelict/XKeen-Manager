@@ -820,12 +820,18 @@
         adsSources.replaceChildren(...affected.map(ref => {
             const row = document.createElement('li');
             const [, file, code] = ref.split(':');
-            row.textContent = (code || ref) + (file ? ' · ' + file : '');
-            if (file === 'geosite_v2fly.dat') {
-                const upstream = document.createElement('a');
-                upstream.href = 'https://github.com/v2fly/domain-list-community';
-                upstream.textContent = 'V2Fly / domain-list-community';
-                row.append(' · ', upstream);
+            row.textContent = code || ref;
+            if (file) {
+                const link = document.createElement('a');
+                link.href = '#xkm-sources';
+                link.textContent = xkmT('source') + ' →';
+                link.title = state?.sourceAliases?.[file] || file;
+                link.setAttribute('aria-label', [xkmT('source'), link.title, code].join(' · '));
+                link.onclick = event => {
+                    event.preventDefault();
+                    window.xkmOpenSource(ref);
+                };
+                row.append(' · ', link);
             }
             return row;
         }));

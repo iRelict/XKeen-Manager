@@ -166,17 +166,18 @@ if [ -e "$dest" ] || [ -L "$dest" ]; then
     fail 4 "Source already exists"
 fi
 
+backend=$DIR/backend
 if [ "$repository_id" = v2fly-geosite ] &&
-   jq -e '(.categories | map(ascii_downcase)) as $codes |
-       all(["category-ads","category-ads-all"][]; . as $code | $codes | index($code) != null)' \
+   jq -e -L "$backend" 'include "routing-ad-defaults";
+       (.categories | map(ascii_downcase)) as $codes |
+       all(ad_core_codes[]; . as $code | $codes | index($code) != null)' \
        "$work/validation.json" >/dev/null
 then
-    backend=$DIR/backend
     catalog=$backend/routing-catalog.json
     original=$backend/routing-original.json
     catalog_stage=$(mktemp "$backend/.xkm-ad-catalog.XXXXXX")
-    jq -ce -L "$backend" --arg file "$filename" --slurpfile base "$original" '
-        include "routing-ad-defaults"; add_ad_defaults($file; $base[0])
+    jq -ce -L "$backend" --arg file "$filename" --slurpfile base "$original" --slurpfile db "$work/validation.json" '
+        include "routing-ad-defaults"; add_ad_defaults($file; $base[0]; $db[0].categories | map(ascii_downcase))
     ' "$catalog" > "$catalog_stage" || fail 5 "Cannot register default ad categories"
     jq -e --argjson catalog "$(cat "$catalog_stage")" \
         -f "$backend/routing-catalog.jq" "$original" >/dev/null ||

@@ -5,10 +5,17 @@ from pathlib import Path
 import subprocess
 import tempfile
 
-from routing_foreign_categories_test import Fixture, ROOT, WEB
+from routing_foreign_categories_test import BACKEND, Fixture, ROOT, WEB, write, write_assets
 
 
 def verify(stand):
+    ads = {f"ext:geosite_v2fly.dat:{code}" for code in (
+        "category-ads", "category-ads-all", "category-ads-and-telemetry", "category-ads-ir")}
+    other = {"ext:geosite_v2fly.dat:category-ads-extra", "ext:geosite_other.dat:category-ads-ir"}
+    catalog = stand.catalog + [{"ref": ref, "kind": "domain", "name": ref.split(":")[-1], "description": ""}
+                               for ref in sorted(ads | other)]
+    write(stand.work / BACKEND / "routing-catalog.json", catalog)
+    write_assets(stand.work, stand.base, catalog)
     source = (ROOT / WEB / 'sources-v140.cgi').read_text(encoding='utf-8')
     source = source.replace('PATH=/opt/bin:/opt/sbin:/bin:/sbin:/usr/bin:/usr/sbin',
                             'export PATH="$PWD/bin:$PATH"').replace('/opt/', './opt/')
@@ -27,6 +34,10 @@ def verify(stand):
     assert base_refs and editable_refs and not (base_refs & editable_refs)
     assert all(not categories[ref]['removable'] for ref in base_refs)
     assert all(categories[ref]['removable'] for ref in editable_refs)
+    for ref in ads:
+        assert categories[ref]["adDefault"] and not categories[ref]["removable"], ref
+    for ref in other:
+        assert not categories[ref]["adDefault"] and categories[ref]["removable"], ref
     for ref in ('ext:geoip_v2fly.dat:private', 'ext:geoip_v2fly.dat:ru'):
         assert categories[ref]['system'] and not categories[ref]['removable']
 

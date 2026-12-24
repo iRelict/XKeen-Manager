@@ -171,6 +171,12 @@ def default_ad_categories(stand):
     stand.run("install", stand.template)
     catalog = stand.work / BACKEND / "routing-catalog.json"
     assert {entry["ref"] for entry in read(catalog)} == refs
+    # New databases can expose both optional categories on upgrade.
+    refs.update({"ext:geosite_v2fly.dat:category-ads-and-telemetry", "ext:geosite_v2fly.dat:category-ads-ir"})
+    write_assets(stand.work, read(stand.template), stand.catalog + [{"ref": ref} for ref in sorted(refs)])
+    stand.xkeen = snapshot(stand.xkeen)
+    stand.run("update")
+    assert sorted(entry["ref"] for entry in read(catalog)) == sorted(refs)
     installed = catalog.read_bytes()
     stand.run("update")
     assert catalog.read_bytes() == installed
@@ -179,10 +185,11 @@ def default_ad_categories(stand):
     localized = removal.read_text(encoding="utf-8").replace("/opt/", "./opt/")
     removal.write_text(localized, encoding="utf-8", newline="\n")
     env = dict(stand.env, PATH=os.pathsep.join((str(stand.opt / "bin"), stand.env["PATH"])))
-    for ref in sorted(refs):
-        proc = subprocess.run([stand.shell, removal, "remove", ref], cwd=stand.work,
-                              env=env, encoding="utf-8", capture_output=True, timeout=30)
-        assert proc.returncode == 2 and "is protected" in proc.stderr, (proc.stdout, proc.stderr)
+    for action in ("check-remove", "remove"):
+        for ref in sorted(refs):
+            proc = subprocess.run([stand.shell, removal, action, ref], cwd=stand.work,
+                                  env=env, encoding="utf-8", capture_output=True, timeout=30)
+            assert proc.returncode == 2 and "is protected" in proc.stderr, (proc.stdout, proc.stderr)
     assert catalog.read_bytes() == installed
 
 

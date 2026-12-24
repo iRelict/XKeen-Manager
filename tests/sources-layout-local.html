@@ -20,19 +20,19 @@ let requests = [];
 let categoryRequests = [];
 let mode = 'selective';
 let profileName = 'Выборочная';
-const adRef = 'ext:geosite_v2fly.dat:category-ads';
+const adRefs = ['category-ads', 'category-ads-all', 'category-ads-and-telemetry', 'category-ads-ir']
+    .map(code => 'ext:geosite_v2fly.dat:' + code);
 const upstreamHash = 'a'.repeat(64);
 const snapshotFile = 'geosite_xkm_runetfreedom-base.dat';
-const extraAdRefs = ['category-ads-and-telemetry', 'category-ads-ir'].map(code => 'ext:geosite_v2fly.dat:' + code);
 window.xkmDialog = {confirm: () => confirmRemove};
 const respond = (value, status = 200) =>
     ({ok: status >= 200 && status < 300, json: async () => structuredClone(value)});
 const routing = () => ({
     options:{mode, asnEnabled:false}, custom:{},
-    available:[builtin, ...(included ? [managed] : []), ...extraAdRefs],
+    available:[builtin, ...(included ? [managed] : []), ...adRefs],
     enabled:mode === 'selective' ? [builtin] : [], rules:[], sourceAliases:{'zkeenip.dat':sourceFile},
     assignments:{vpn:[builtin],direct:[],block:[]},
-    adCategories:extraAdRefs, catalog:included ? [{ref:managed,kind:'ip',name:'Telegram'}] : []
+    adCategories:adRefs, catalog:included ? [{ref:managed,kind:'ip',name:'Telegram'}] : []
 });
 window.fetch = async (url, options = {}) => {
     if (url === 'routing-v140.cgi' && !options.method) return respond(routing());
@@ -74,7 +74,7 @@ window.fetch = async (url, options = {}) => {
             {ref:ruRef,category:'ru',system:true,removable:false}
         ]},
         {file:'geosite_v2fly.dat', kind:'domain', aliases:[], categories:[
-            {ref:adRef,category:'category-ads',adDefault:true,removable:false}
+            ...adRefs.map(ref => ({ref,category:ref.split(':').at(-1),adDefault:true,removable:false}))
         ]},
         {file:snapshotFile,kind:'domain',aliases:[],
             metadata:{source:'local',description:'RunetFreedom snapshot: ru-blocked and telegram; upstream SHA-256 ' + upstreamHash},
@@ -115,8 +115,8 @@ async function test() {
     require(group.querySelector('h4').textContent === sourceFile, 'Installed filename names the group');
     require(group === action(managed).closest('.routing-source-group'), 'Alias and canonical ref share a group');
     require(action(builtin).value === 'vpn' && action(managed).value === '', 'Saved direction choices preserved');
-    require(extraAdRefs.every(ref => action(ref).closest('.routing-option').hidden), 'Additional advertising categories have no ordinary routing controls');
-    require(extraAdRefs.every(ref => document.querySelector('.xkm-ads-choices').parentElement.textContent.includes(ref.split(':').at(-1))),
+    require(adRefs.every(ref => action(ref).closest('.routing-option').hidden), 'Additional advertising categories have no ordinary routing controls');
+    require(adRefs.every(ref => document.querySelector('.xkm-ads-choices').parentElement.textContent.includes(ref.split(':').at(-1))),
         'Additional advertising categories appear in the advertising block');
     const routingMode = value => document.querySelector('.xkm-mode-choices input[value="' + value + '"]').click();
     const badge = () => action(builtin).parentElement.querySelector('.xkm-category-status');
@@ -124,6 +124,22 @@ async function test() {
         getComputedStyle(action(managed)).color === 'rgb(255, 255, 255)' &&
         parseFloat(getComputedStyle(action(builtin)).fontSize) < 20, 'Enabled and inactive choices are compact and white');
     routingMode('foreign');
+    window.xkmNavigate = tab;
+    const adLinks = [...document.querySelectorAll('.xkm-ad-sources a')];
+    require(adLinks.length === adRefs.length && adLinks.every(link =>
+        link.getAttribute('href') === '#xkm-sources' && link.textContent === 'Источник →' &&
+        link.title === 'geosite_v2fly.dat' && !link.target), 'Short local source links');
+    for (const [index, ref] of adRefs.entries()) {
+        adLinks[index].click();
+        await settle();
+        const item = source(ref);
+        require(item && document.activeElement === item && item.closest('tr').textContent.includes('geosite_v2fly.dat') &&
+            getComputedStyle(item).outlineStyle === 'solid', 'Open and highlight exact category: ' + ref);
+        tab('routing');
+        await settle();
+        require(!requests.length && action(builtin).value === '' && badge().dataset.state === 'inactive',
+            'Going back preserves the unsaved mode');
+    }
     require(action(builtin).value === '' && badge().dataset.state === 'inactive', 'Foreign draft displays inactive VPN in both places');
     document.querySelector('.routing-save').click();
     await settle();
@@ -237,8 +253,13 @@ async function test() {
         source(ruRef).textContent.includes('российские IP'), 'System explanations');
     require(!source(builtin).querySelector('button') && !source(privateRef).querySelector('button') &&
         !source(ruRef).querySelector('button'), 'Template and protected categories stay read-only');
-    require(!source(adRef).querySelector('button') && source(adRef).textContent.includes('защищена'),
-        'Inactive default ad category is protected');
+    for (const ref of adRefs) {
+        const note = source(ref).querySelector('.category-system-note');
+        require(!source(ref).querySelector('button') && note?.textContent.includes('защищена') &&
+            getComputedStyle(note).color === 'rgb(255, 224, 139)', 'Protected ad category: ' + ref);
+    }
+    require(source(adRefs[0]).closest('tr').querySelector('.source-row-actions button.delete')?.disabled,
+        'Cannot remove the database containing protected advertising categories');
     const button = source(managed).querySelector('button');
     require(button?.textContent === 'Убрать из списка' &&
         source(managed).querySelectorAll('button').length === 1, 'Only inline removal remains');

@@ -1,3 +1,5 @@
+include "routing-ad-defaults";
+
 def vpn_refs:
     [.routing.rules[] |
      select(.outboundTag == "vless-reality") |
@@ -8,9 +10,6 @@ def vpn_domain_refs:
     [.routing.rules[] |
      select(.outboundTag == "vless-reality") |
      .domain[]? | select(startswith("ext:"))];
-
-def ad_category_codes:
-    ["category-ads", "category-ads-all", "category-ads-and-telemetry", "category-ads-ir"];
 
 def ad_candidates:
     map(select(

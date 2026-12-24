@@ -182,24 +182,28 @@ mv "$work/configs/05_routing.json" "$work/previous-routing"
 # Keep the live routing and the current ad-blocking preference intact.
 for ad_file in geosite_v2fly.dat geosite_xkm_v2fly-geosite.dat; do
     [ -f "$assets/$ad_file" ] || continue
-    jq -ce -L "$package/opt/$backend" --arg file "$ad_file" --slurpfile base "$work/original.json" '
-        include "routing-ad-defaults"; add_ad_defaults($file; $base[0])
-    ' "$work/catalog.json" > "$work/ad-catalog.json" || fail 'Cannot prepare default ad categories'
-    if [ "$(jq -Sc . "$work/catalog.json")" = "$(jq -Sc . "$work/ad-catalog.json")" ]; then
-        break
-    fi
-    if jq --argjson catalog "$(cat "$work/ad-catalog.json")" -e \
-            -f "$package/opt/$backend/routing-catalog.jq" "$work/original.json" > "$work/configs/05_routing.json" &&
-        XRAY_LOCATION_ASSET="$assets" "$prefix/sbin/xray" run -test -confdir "$work/configs" > "$work/ad-test.log" 2>&1
-    then
-        mv "$work/ad-catalog.json" "$work/catalog.json"
-        cp "$work/configs/05_routing.json" "$work/effective.json"
-        if [ "$action" = update ]; then
-            printf '600 %s\n' "$catalog" >> "$work/files"
+    # Xray validates the entire proposed catalog. Older DATs may contain only the core pair.
+    for scope in all core; do
+        jq -ce -L "$package/opt/$backend" --arg file "$ad_file" --arg scope "$scope" --slurpfile base "$work/original.json" '
+            include "routing-ad-defaults";
+            add_ad_defaults($file; $base[0]; if $scope == "all" then ad_category_codes else ad_core_codes end)
+        ' "$work/catalog.json" > "$work/ad-catalog.json" || fail 'Cannot prepare default ad categories'
+        if [ "$(jq -Sc . "$work/catalog.json")" = "$(jq -Sc . "$work/ad-catalog.json")" ]; then
+            break 2
         fi
-        echo 'Default ad categories registered. Active routing unchanged.'
-        break
-    fi
+        if jq --argjson catalog "$(cat "$work/ad-catalog.json")" -e \
+                -f "$package/opt/$backend/routing-catalog.jq" "$work/original.json" > "$work/configs/05_routing.json" &&
+            XRAY_LOCATION_ASSET="$assets" "$prefix/sbin/xray" run -test -confdir "$work/configs" > "$work/ad-test.log" 2>&1
+        then
+            mv "$work/ad-catalog.json" "$work/catalog.json"
+            cp "$work/configs/05_routing.json" "$work/effective.json"
+            if [ "$action" = update ]; then
+                printf '600 %s\n' "$catalog" >> "$work/files"
+            fi
+            echo 'Default ad categories registered. Active routing unchanged.'
+            break 2
+        fi
+    done
     printf 'Default ad categories unavailable in %s\n' "$ad_file" >&2
 done
 
@@ -246,4 +250,4 @@ while read -r mode path; do
         fail "Failed to publish: $path"
 done < "$work/files"
 committed=yes
-printf 'XKeen Manager v1.6.14 %s completed. XKeen was not restarted.\n' "$action"
+printf 'XKeen Manager v1.6.15 %s completed. XKeen was not restarted.\n' "$action"

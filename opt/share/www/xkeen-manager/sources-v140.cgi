@@ -136,12 +136,13 @@ result=$(
                             .file == $db.file or
                             ($db.aliases | index($ref.file)) != null
                         ) |
+                        ($ref.ref | protected_ad_category) as $ad |
                         . + {
-                            active:($active | index($ref.ref)) != null,
+                            active:(($active | index($ref.ref)) != null),
                             system:(.outbound != "vless-reality"),
-                            adDefault:($ref.ref | protected_ad_category),
+                            adDefault:$ad,
                             removable:(.outbound == "vless-reality" and $editable[$ref.ref] != null and
-                                       ($ref.ref | protected_ad_category | not))
+                                       ($ad | not))
                         } + ($editable[$ref.ref] // {}) |
                         if .system then del(.name,.description) | .removable = false else . end
                     ] | unique_by(.ref)
