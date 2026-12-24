@@ -1,0 +1,106 @@
+#!/bin/sh
+
+export PATH=/opt/sbin:/opt/bin:/opt/usr/sbin:/opt/usr/bin:/usr/sbin:/sbin:/bin
+umask 077
+
+DIR=/opt/etc/xkeen-manager
+CONFIG=$DIR/failover-notifications.json
+
+headers() {
+    printf 'Status: %s\r\nContent-Type: application/json\r\nCache-Control: no-store\r\n\r\n' "$1"
+}
+
+fail() {
+    headers "$1"
+    jq -cn --arg code "$2" '{code:$code}'
+    exit 0
+}
+
+[ "${REMOTE_USER:-}" = admin ] && [ "${HTTP_X_XKEEN_MANAGER:-}" = 1 ] &&
+    [ -n "${XKM_ALLOWED_HOST:-}" ] && [ "${HTTP_HOST:-}" = "$XKM_ALLOWED_HOST" ] ||
+    fail '403 Forbidden' notification_forbidden
+
+writable=false
+if [ "${HTTPS:-}" = on ]; then
+    writable=true
+fi
+
+read_config() {
+    source=/dev/null
+    if [ -e "$CONFIG" ] || [ -L "$CONFIG" ]; then
+        [ -f "$CONFIG" ] && [ ! -L "$CONFIG" ] &&
+            [ "$(LC_ALL=C ls -ldn "$CONFIG" | awk '$1 == "-rw-------" {print $3}')" = "$(id -u)" ] &&
+            jq -es 'length == 1 and (.[0] | type == "object" and
+                all(.telegram, .smtp; type == "object" or type == "null"))' "$CONFIG" >/dev/null 2>&1 ||
+            fail '500 Internal Server Error' notification_file_error
+        source=$CONFIG
+    fi
+}
+
+case "${REQUEST_METHOD:-}" in
+    GET) read_config ;;
+    POST)
+        [ "$writable" = true ] || fail '403 Forbidden' notification_https
+        case "${CONTENT_LENGTH:-}" in
+            ''|*[!0-9]*) fail '400 Bad Request' notification_invalid ;;
+        esac
+        [ "$CONTENT_LENGTH" -gt 0 ] && [ "$CONTENT_LENGTH" -le 4096 ] ||
+            fail '400 Bad Request' notification_invalid
+
+        exec 9>>/opt/var/run/xkeen-manager.flock || fail '500 Internal Server Error' notification_file_error
+        flock -n 9 || fail '409 Conflict' notification_busy
+        read_config
+        tmp=$(mktemp "$DIR/.failover-notifications.XXXXXX") || fail '500 Internal Server Error' notification_file_error
+        trap 'rm -f "$tmp"' EXIT
+        trap 'exit 1' HUP INT TERM
+        if ! dd bs=1 count="$CONTENT_LENGTH" 2>/dev/null | jq -ces --slurpfile stored "$source" '
+            def plain: type == "string" and length > 0 and length <= 256 and
+                all(explode[]; . >= 32 and . != 127);
+            def address: plain and test("^[A-Za-z0-9._+-]+@[A-Za-z0-9._-]+$");
+            def valid_telegram:
+                (.chat_id | plain and length <= 128 and test("^(-?[0-9]+|@[A-Za-z0-9_]+)$")) and
+                (.token | plain and length <= 128 and test("^[0-9]+:[A-Za-z0-9_-]+$"));
+            def valid_smtp:
+                (.host | plain and length <= 253 and test("^[A-Za-z0-9.-]+$")) and
+                (.port | type == "number" and . == floor and . >= 1 and . <= 65535) and
+                (.tls == "starttls" or .tls == "implicit") and
+                (.username | plain and (contains(":") | not)) and (.password | plain) and
+                (.from | address) and (.to | address);
+            select(length == 1) | .[0] |
+            select(type == "object" and (.channel == "telegram" or .channel == "smtp") and
+                (.enabled | type == "boolean")) as $input |
+            ($stored[0] // {}) |
+            if $input.enabled == false then
+                .[$input.channel] = ((.[$input.channel] // {}) + {enabled:false})
+            elif $input.channel == "telegram" then
+                .telegram = ({enabled:true, chat_id:$input.chat_id,
+                    token:(if $input.token == "" then .telegram.token else $input.token end)} |
+                    select(valid_telegram))
+            else
+                .smtp = ($input | {enabled,host,port,tls,username,from,to,password}) |
+                .smtp.password = (if $input.password == "" then $stored[0].smtp.password else $input.password end) |
+                select(.smtp | valid_smtp)
+            end
+        ' > "$tmp" 2>/dev/null; then
+            fail '400 Bad Request' notification_invalid
+        fi
+        mv -f "$tmp" "$CONFIG" || fail '500 Internal Server Error' notification_file_error
+        source=$CONFIG
+        ;;
+    *) fail '405 Method Not Allowed' notification_forbidden ;;
+esac
+
+headers '200 OK'
+jq -cs --argjson writable "$writable" '
+    def enabled: type == "object" and .enabled != false;
+    def string: if type == "string" then . else "" end;
+    (.[0] // {}) |
+    {writable:$writable,
+     telegram:(.telegram | {enabled:enabled, chat_id:(.chat_id | string),
+        hasSecret:(.token | string | length > 0)}),
+     smtp:(.smtp | {enabled:enabled, host:(.host | string),
+        port:(.port | if type == "number" then . else 587 end),
+        tls:(if .tls == "implicit" then "implicit" else "starttls" end),
+        username:(.username | string), from:(.from | string), to:(.to | string),
+        hasSecret:(.password | string | length > 0)})}
+' "$source"

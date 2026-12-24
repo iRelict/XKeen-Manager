@@ -11,13 +11,60 @@ import subprocess
 import sys
 import tempfile
 
-from vpn_lock_contention_test import HELPERS, ROOT, Stand, localize, shell_script
+from vpn_lock_contention_test import HELPERS, ROOT, WEB, Stand, localize, shell_script
 
 
 def run(stand, *args):
     result = subprocess.run([stand.shell, stand.work / HELPERS / "failover-notify.sh", *args],
                             cwd=stand.work, env=stand.env, capture_output=True, timeout=15, check=True)
     assert not result.stderr, result.stderr
+
+
+def check_settings(stand, config, settings):
+    endpoint = WEB / "failover-notifications.cgi"
+    script = localize((ROOT / endpoint).read_text(encoding="utf-8"))
+    shell_script(stand.work / endpoint, script.split("\n", 1)[1])
+
+    def api(payload=None, *, status=200, **overrides):
+        body = json.dumps(payload).encode() if payload is not None else b""
+        env = dict(stand.env, REMOTE_USER="admin", HTTP_X_XKEEN_MANAGER="1",
+                   HTTP_HOST="router.test", XKM_ALLOWED_HOST="router.test", HTTPS="on",
+                   REQUEST_METHOD="GET" if payload is None else "POST", CONTENT_LENGTH=str(len(body)))
+        env.update(overrides)
+        result = subprocess.run([stand.shell, endpoint], cwd=stand.work, env=env, input=body,
+                                capture_output=True, timeout=8, check=True)
+        assert not result.stderr, result.stderr
+        assert result.stdout.startswith(f"Status: {status} ".encode()), result.stdout
+        assert b"TEST_TOKEN" not in result.stdout and b"app" + b'\\"' not in result.stdout
+        return json.loads(result.stdout.split(b"\r\n\r\n", 1)[1])
+
+    assert not api(HTTPS="off")["writable"]
+    api({"channel": "telegram", "enabled": False}, status=403, HTTPS="off")
+    api(status=403, REMOTE_USER="")
+    api(status=403, HTTP_X_XKEEN_MANAGER="")
+    api(status=403, HTTP_HOST="other.test")
+    assert not config.exists()
+    assert not api()["telegram"]["enabled"]
+    for channel, values in settings.items():
+        response = api({"channel": channel, "enabled": True, **values})
+        assert response[channel]["enabled"] and response[channel]["hasSecret"]
+    if os.name != "nt":
+        assert config.stat().st_mode & 0o777 == 0o600
+
+    legacy = {key: dict(value) for key, value in settings.items()}
+    config.write_text(json.dumps(legacy), encoding="utf-8")
+    assert api()["smtp"]["enabled"]
+    original = config.read_bytes()
+    api({"channel": "smtp", "enabled": True, **settings["smtp"], "to": "a@b\nBcc: h@x"}, status=400)
+    assert config.read_bytes() == original
+    response = api({"channel": "telegram", "enabled": False})
+    assert not response["telegram"]["enabled"] and response["smtp"]["enabled"]
+    response = api({"channel": "telegram", "enabled": True, "chat_id": "-100456", "token": ""})
+    assert response["telegram"]["chat_id"] == "-100456"
+    stored = json.loads(config.read_bytes())
+    assert stored["telegram"]["token"] == settings["telegram"]["token"] and stored["smtp"] == settings["smtp"]
+    config.unlink()
+    print("PASS notification settings, HTTPS enforcement, channel isolation and credential redaction")
 
 
 def main():
@@ -70,6 +117,7 @@ printf '%s\n' "$options" >> curl-args.log
             "smtp": {"host": "smtp.example", "port": 587, "tls": "starttls", "username": "test@example.org",
                      "password": 'app"\\password', "from": "sender@example.org", "to": "receiver@example.org"},
         }
+        check_settings(stand, config, settings)
         run(stand, "enqueue", event)
         assert not pending.exists()
         config.write_text(json.dumps(settings), encoding="utf-8")
@@ -95,6 +143,11 @@ printf '%s\n' "$options" >> curl-args.log
         run(stand, "drain")
         assert (root / "transfers.log").read_text().splitlines() == ["telegram", "smtp", "telegram"]
         assert json.loads(pending.read_bytes())["channels"]["telegram"]["status"] == "sent"
+
+        config.write_text(json.dumps({"telegram": {**settings["telegram"], "enabled": False}}), encoding="utf-8")
+        previous = pending.read_bytes()
+        run(stand, "enqueue", event)
+        assert pending.read_bytes() == previous
 
         # Header injection must fail validation before curl sees the mail options.
         settings["smtp"]["to"] += "\r\nBcc: other@example.org"

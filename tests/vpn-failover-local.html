@@ -12,8 +12,23 @@
 <script src="../opt/share/www/xkeen-manager/locale-v140.js"></script>
 <script>
     let submitted;
+    let notificationSubmitted;
+    const notifications = {
+        writable: true,
+        telegram: {enabled:true, chat_id:'-100123', hasSecret:true},
+        smtp: {enabled:false, host:'', port:587, tls:'starttls', username:'', from:'', to:'', hasSecret:false}
+    };
     const config = {enabled: false, primary: '', reserve: ''};
     window.fetch = async (url, options) => {
+        if (url === 'failover-notifications.cgi') {
+            if (options.method === 'POST') {
+                notificationSubmitted = JSON.parse(options.body);
+                const {channel, enabled} = notificationSubmitted;
+                notifications[channel].enabled = enabled;
+                if (channel === 'telegram' && enabled) notifications.telegram.chat_id = notificationSubmitted.chat_id;
+            }
+            return {ok:true, json:async () => structuredClone(notifications)};
+        }
         if (url === 'profiles.cgi') return {ok: true, json: async () => [
             {name: 'office', title: 'Офис'}, {name: 'backup', title: 'Резерв'}
         ]};
@@ -28,6 +43,7 @@
     };
 </script>
 <script src="../opt/share/www/xkeen-manager/failover.js"></script>
+<script src="../opt/share/www/xkeen-manager/failover-notifications.js"></script>
 <script>
     const output = document.querySelector('#result');
     const set = () => new Promise(resolve => setTimeout(resolve, 50));
@@ -69,7 +85,27 @@
         check(!submitted.enabled && submitted.primary === 'office' && submitted.reserve === 'backup' &&
             !document.querySelector('[data-failover-role]') && toggle.getAttribute('aria-pressed') === 'false',
             'Turning failover off keeps the saved pair and removes both highlights');
-        output.textContent = 'PASS failover toggle, profile role labels and last switch';
+        const settings = panel.querySelector('.xkm-notifications');
+        settings.querySelector('summary').click();
+        await set();
+        const [telegram, email] = settings.querySelectorAll('form');
+        const token = telegram.elements.namedItem('token');
+        check(token.type === 'password' && !token.value && token.placeholder &&
+            email.elements.namedItem('port').value === '587', 'The form shows only nonsecret settings');
+        if (location.protocol === 'https:') {
+            check(!telegram.querySelector('fieldset').disabled, 'HTTPS permits editing');
+            telegram.elements.namedItem('chat_id').value = '-100456';
+            telegram.requestSubmit();
+            await set();
+            check(notificationSubmitted.channel === 'telegram' && notificationSubmitted.token === '' &&
+                notificationSubmitted.chat_id === '-100456' && !token.value && !notifications.smtp.enabled &&
+                !config.enabled, 'Saving one channel preserves credentials, the other channel and the VPN pair');
+        } else {
+            check(settings.querySelector('.notification-load').textContent.includes('HTTPS') &&
+                telegram.querySelector('fieldset').disabled && email.querySelector('fieldset').disabled &&
+                !notificationSubmitted, 'HTTP displays the settings with editing disabled');
+        }
+        output.textContent = 'PASS failover settings and notification settings over ' + location.protocol;
         document.documentElement.dataset.result = 'passed';
     }
     run().catch(error => {

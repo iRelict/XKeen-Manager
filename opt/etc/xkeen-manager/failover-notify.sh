@@ -28,7 +28,7 @@ write_pending() {
 
 enabled_channels() {
     printf '%s' "$config" | jq -c '["telegram", "smtp"] as $keys | . as $settings |
-        [$keys[] | select(($settings[.] | type) == "object")]'
+        [$keys[] | select($settings[.] | type == "object" and .enabled != false)]'
 }
 
 case "${1:-}" in
@@ -112,7 +112,7 @@ send_smtp() {
 
 for channel in $queued; do
     case "$channel" in telegram|smtp) ;; *) continue ;; esac
-    if ! printf '%s' "$config" | jq -e --arg channel "$channel" '.[$channel] | type == "object"' >/dev/null; then
+    if ! printf '%s' "$config" | jq -e --arg channel "$channel" '.[$channel] | type == "object" and .enabled != false' >/dev/null; then
         status=cancelled
     elif "send_$channel"; then
         status=sent

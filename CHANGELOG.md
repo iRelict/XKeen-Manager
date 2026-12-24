@@ -1,5 +1,9 @@
 # История изменений
 
+## 1.6.5
+
+- Configure Telegram and email notifications from the VPN failover panel.
+
 ## 1.6.4
 
 - Блок ASN внизу вкладки «Маршрутизация» и прямой переход к категориям из «Источников».
