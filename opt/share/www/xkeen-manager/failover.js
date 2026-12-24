@@ -29,10 +29,14 @@
                 <label>${xkmT('failover_primary')} <select name="primary"></select></label>
                 <label>${xkmT('failover_reserve')} <select name="reserve"></select></label>
                 <button type="button" class="xkm-failover-toggle" aria-pressed="false">${xkmT('failover_turn_on')}</button>
+                <label>${xkmT('failover_auto_return')}
+                    <button type="button" class="xkm-failover-toggle" name="autoReturn" aria-pressed="false" disabled>${xkmT('failover_turn_on')}</button>
+                </label>
                 <button type="submit" class="primary">${xkmT('save')}</button>
             </fieldset>
         </form>
         <p>${xkmT('failover_help')}</p>
+        <p>${xkmT('failover_return_help')}</p>
         <p role="status"></p>
         <p class="failover-state"></p>
     `;
@@ -41,6 +45,7 @@
     const form = panel.querySelector('form');
     const fields = form.querySelector('fieldset');
     const toggle = form.querySelector('.xkm-failover-toggle');
+    const autoReturn = form.elements.namedItem('autoReturn');
     const primary = form.elements.namedItem('primary');
     const reserve = form.elements.namedItem('reserve');
     const feedback = panel.querySelector('[role="status"]');
@@ -85,6 +90,9 @@
         saved = config;
         toggle.setAttribute('aria-pressed', String(config.enabled));
         toggle.textContent = xkmT(config.enabled ? 'failover_turn_off' : 'failover_turn_on');
+        autoReturn.disabled = !config.enabled;
+        autoReturn.setAttribute('aria-pressed', String(config.autoReturn === true));
+        autoReturn.textContent = xkmT(config.autoReturn ? 'failover_turn_off' : 'failover_turn_on');
         window.xkmPaintFailoverRoles();
         if (!config.enabled) state.textContent = xkmT('failover_disabled');
         else if (!status) state.textContent = xkmT('failover_waiting_job');
@@ -93,9 +101,18 @@
             if (status.code === 'primary_failed') {
                 state.append(` ${xkmNumber(status.failures)}/${xkmNumber(status.limit)}`);
             }
+            if (status.code === 'recovering') {
+                state.append(` ${xkmNumber(status.successes)}/${xkmNumber(status.recoveryLimit)}`);
+            }
+            if (config.autoReturn && status.nextProbe) {
+                const time = new Date(status.nextProbe * 1000).toLocaleTimeString(xkmLocale(),
+                    {hour:'2-digit', minute:'2-digit'});
+                state.append(document.createElement('br'), xkmT('failover_next_check') + ' ' + time);
+            }
             if (status.lastSwitch) {
-                const {primary, reserve, at} = status.lastSwitch;
-                const label = `${names.get(primary) ?? primary} → ${names.get(reserve) ?? reserve}`;
+                const {primary, reserve, at, direction} = status.lastSwitch;
+                const [from, to] = direction === 'return' ? [reserve, primary] : [primary, reserve];
+                const label = `${names.get(from) ?? from} → ${names.get(to) ?? to}`;
                 state.append(document.createElement('br'), xkmT('failover_last_switch') + ' ' + label + ' · ' +
                     new Date(at * 1000).toLocaleString(xkmLocale()));
             }
@@ -153,12 +170,20 @@
         }
     }
 
-    toggle.onclick = () => saved.enabled ? save({...saved, enabled: false}) :
+    toggle.onclick = () => saved.enabled ? save({...saved, enabled: false, autoReturn: false}) :
         save({enabled: true, primary: primary.value, reserve: reserve.value});
+
+    autoReturn.onclick = () => {
+        if (primary.value !== saved.primary || reserve.value !== saved.reserve) {
+            feedback.textContent = xkmT('failover_save_pair');
+            return;
+        }
+        save({...saved, autoReturn: !saved.autoReturn});
+    };
 
     form.onsubmit = event => {
         event.preventDefault();
-        save({enabled: saved.enabled, primary: primary.value, reserve: reserve.value});
+        save({enabled: saved.enabled, primary: primary.value, reserve: reserve.value, autoReturn: !!saved.autoReturn});
     };
 
     panel.addEventListener('toggle', () => { if (panel.open) load(); });

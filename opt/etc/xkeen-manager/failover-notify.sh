@@ -72,8 +72,13 @@ else
     reserve=$(printf '%s' "$event" | jq -r '.reserve')
     timestamp=$(printf '%s' "$event" | jq -r '.at')
     time=$(date -u -d "@$timestamp" '+%Y-%m-%d %H:%M:%S UTC' 2>/dev/null) || time=$timestamp
-    printf 'XKeen Manager · Переключение VPN\nУстройство: %s\nОсновной: %s\nРезервный: %s\nВремя: %s\n' \
-        "$(hostname)" "$(title "$primary")" "$(title "$reserve")" "$time" > "$work/message"
+    heading='Переключение на резервный VPN'
+    if printf '%s' "$event" | jq -e '.direction == "return"' >/dev/null; then
+        heading='Возврат на основной VPN'
+        subject='XKeen Manager VPN recovery'
+    fi
+    printf 'XKeen Manager · %s\nУстройство: %s\nОсновной: %s\nРезервный: %s\nВремя: %s\n' \
+        "$heading" "$(hostname)" "$(title "$primary")" "$(title "$reserve")" "$time" > "$work/message"
 fi
 
 send_telegram() {

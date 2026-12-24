@@ -237,6 +237,16 @@ printf '%s\n' "$options" >> curl-args.log
         run(stand, "drain")
         assert (root / "transfers.log").read_text().splitlines() == ["telegram", "smtp", "telegram"]
         assert json.loads(pending.read_bytes())["channels"]["telegram"]["status"] == "sent"
+        assert "Переключение на резервный VPN" in telegram["text"]
+        before_return = (root / "transfers.log").read_text().splitlines()
+        run(stand, "enqueue", json.dumps({**json.loads(event), "direction": "return"}))
+        run(stand, "drain")
+        recovered = json.loads((root / "telegram.json").read_bytes())["text"]
+        assert "Возврат на основной VPN" in recovered and "Устройство:" in recovered
+        headers, body = (root / "email.eml").read_bytes().split(b"\r\n\r\n", 1)
+        assert b"VPN recovery" in headers and base64.b64decode(body).decode() == recovered
+        after_return = (root / "transfers.log").read_text().splitlines()
+        assert after_return == before_return + ["telegram", "smtp"]
 
         config.write_text(json.dumps({"telegram": {**settings["telegram"], "enabled": False}}), encoding="utf-8")
         previous = pending.read_bytes()
@@ -250,7 +260,7 @@ printf '%s\n' "$options" >> curl-args.log
         run(stand, "enqueue", event)
         for _ in range(4):
             run(stand, "drain")
-        assert (root / "transfers.log").read_text().splitlines() == ["telegram", "smtp", "telegram"]
+        assert (root / "transfers.log").read_text().splitlines() == after_return
         assert json.loads(pending.read_bytes())["channels"]["smtp"] == {"attempts": 3, "status": "failed"}
         print("PASS Telegram and SMTP payloads, private credentials, independent retry and header validation")
 

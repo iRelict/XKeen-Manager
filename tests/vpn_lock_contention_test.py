@@ -216,6 +216,22 @@ def test_parallel_switch(stand):
     print("PASS manual switch completes during a failed probe; a second probe still gets 409")
 
 
+def test_scheduled_priority(stand):
+    from concurrent.futures import ThreadPoolExecutor
+
+    with stand.background() as probe, ThreadPoolExecutor(max_workers=1) as tasks:
+        stand.env["XKM_PROBE_PRIORITY"] = "failover"
+        scheduled = tasks.submit(stand.cgi, "check.cgi")
+        time.sleep(0.5)
+        assert not scheduled.done(), "Scheduled check should wait for the probe lock"
+        assert not stand.lockable(PROBE_LOCK) and stand.lockable()
+        (stand.work / "finish-probe").touch()
+        response(scheduled.result(timeout=7), 200)
+        assert "fixture: OK" in stand.finish_check(probe)
+    assert (stand.work / "curl.log").read_text().splitlines() == ["curl", "curl"]
+    print("PASS scheduled check waits for the hourly probe without blocking manual control")
+
+
 def test_wait_limit(stand):
     with stand.hold_main_lock():
         inode = (stand.work / LOCK).stat().st_ino
@@ -241,7 +257,81 @@ def test_wait_success(stand):
     print("PASS a manual operation succeeds when a writer releases the lock in time")
 
 
+def enable_autocheck(stand):
+    (stand.work / HELPERS / "autocheck.enabled").touch()
+    # Record the long retry delay without slowing down the real contention tests.
+    shell_script(stand.work / "bin/sleep", """
+if [ "$1" = 75 ]; then
+    echo retry >> delays.log
+    if [ -f disable-during-wait ]; then rm -f opt/etc/xkeen-manager/autocheck.enabled; fi
+    exit 0
+fi
+[ "$1" = 1 ] && exit 0
+PATH=${PATH#*:} exec sleep "$@"
+""")
+
+
+def test_autocheck_retry(stand):
+    enable_autocheck(stand)
+    shell_script(stand.work / WEB / "profiles.cgi", r"""
+printf 'Status: 200 OK\r\nContent-Type: application/json\r\n\r\n'
+printf '[{"name":"busy"},{"name":"ok"},{"name":"down"},{"name":"broken"},{"name":"busy2"}]\n'
+""")
+    shell_script(stand.work / WEB / "check.cgi", r"""
+name=$(jq -er '.name') || exit 1
+echo "$name" >> requests.log
+case "$name" in
+    busy) [ -f delays.log ] || { echo 'Status: 409 Conflict'; exit 0; } ;;
+    busy2) echo 'Status: 409 Conflict'; exit 0 ;;
+    broken) echo 'Status: 500 Internal Server Error'; exit 0 ;;
+esac
+printf 'Status: 200 OK\r\n\r\n{"available":%s}\n' "$([ "$name" = down ] && echo false || echo true)"
+""")
+    first = ["busy", "ok", "down", "broken", "busy2"]
+    for disabled in (False, True):
+        for log in ("delays.log", "requests.log"):
+            (stand.work / log).unlink(missing_ok=True)
+        if disabled:
+            (stand.work / "disable-during-wait").touch()
+        result = stand.sh("sh opt/etc/xkeen-manager/autocheck.sh")
+        assert result.returncode == 0, result.stderr
+        assert (stand.work / "delays.log").read_text().splitlines() == ["retry"]
+        expected = first if disabled else first + ["busy", "busy2"]
+        assert (stand.work / "requests.log").read_text().splitlines() == expected
+        if not disabled:
+            assert "busy: OK" in result.stdout.decode().splitlines()
+            assert "busy2: занято, пропуск" in result.stdout.decode()
+    print("PASS one delayed retry for conflicts only, cancelled when autocheck is disabled")
+
+
+def test_autocheck_slots(stand):
+    enable_autocheck(stand)
+    (stand.work / HELPERS / "failover.json").write_text('{"enabled":true,"primary":"office"}')
+    shell_script(stand.work / WEB / "profiles.cgi", r"""
+printf 'Status: 200 OK\r\nContent-Type: application/json\r\n\r\n'
+jq -cn '[{name:"office",check:{checked_at:(now-20)}},{name:"backup"},{name:"extra"}]'
+""")
+    shell_script(stand.work / "bin/date", 'cat clock')
+    shell_script(stand.work / "bin/sleep", r"""
+echo "$1" >> waits.log
+echo "$(( $(cat clock) + $1 ))" > clock
+""")
+    shell_script(stand.work / WEB / "check.cgi", r"""
+name=$(jq -er '.name') || exit 1
+echo "$name $(cat clock)" >> slots.log
+echo "$(( $(cat clock) + 26 ))" > clock
+echo 'Status: 200 OK'
+""")
+    (stand.work / "clock").write_text("1800000000")
+    result = stand.sh("sh opt/etc/xkeen-manager/autocheck.sh")
+    assert result.returncode == 0, result.stderr
+    assert (stand.work / "slots.log").read_text().splitlines() == ["backup 1800000030", "extra 1800000090"]
+    assert "75" not in (stand.work / "waits.log").read_text().splitlines()
+    print("PASS hourly probes use separate :30 slots and skip a freshly monitored primary")
+
+
 def test_result_during_write(stand):
+    enable_autocheck(stand)
     before = (stand.work / RESULTS).read_bytes()
     with stand.background() as probe, stand.hold_main_lock():
         assert "fixture: занято, пропуск" in stand.finish_check(probe)
@@ -251,6 +341,7 @@ def test_result_during_write(stand):
 
 
 def test_stale_result(stand):
+    enable_autocheck(stand)
     before = (stand.work / RESULTS).read_bytes()
     with stand.background() as probe:
         with stand.hold_main_lock():
@@ -258,9 +349,14 @@ def test_stale_result(stand):
             changed = target.with_suffix(".new")
             changed.write_bytes(target.read_bytes() + b"\n")
             changed.replace(target)
-        assert "fixture: занято, пропуск" in stand.finish_check(probe)
-        assert (stand.work / RESULTS).read_bytes() == before
-    print("PASS a probe result for a changed profile is discarded")
+        log = stand.finish_check(probe)
+        assert "fixture: занято, повтор" in log and "fixture: OK" in log
+        saved = json.loads((stand.work / RESULTS).read_bytes())
+        assert saved["other"] == json.loads(before)["other"]
+        digest = stand.sh(f"md5sum {BACKUP.as_posix()}").stdout.split()[0].decode()
+        assert saved["fixture"]["fingerprint"] == digest
+        assert (stand.work / "curl.log").read_text().splitlines() == ["curl", "curl"]
+    print("PASS a changed profile gets a fresh probe before publishing")
 
 
 def main():
@@ -276,7 +372,8 @@ def main():
         parser.error("Provide POSIX sh and jq in PATH or via --shell and --jq.")
     tools = (*map(Path, binaries), args.msys_tools, args.repo)
     tests = [test_baseline] if args.baseline else [
-        test_parallel_switch, test_wait_limit, test_wait_success, test_result_during_write,
+        test_parallel_switch, test_scheduled_priority, test_wait_limit, test_wait_success,
+        test_autocheck_retry, test_autocheck_slots, test_result_during_write,
         test_stale_result,
     ]
     for test in tests:

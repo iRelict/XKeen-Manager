@@ -22,8 +22,10 @@ def assert_status(response, status):
 
 def stand_for(root, args):
     stand = Stand(root, (args.shell, args.jq, args.tools, ROOT))
-    for path in (WEB / "failover.cgi", HELPERS / "failover.sh"):
+    (root / "boot-id").write_text("fixture-boot")
+    for path in (WEB / "control.cgi", WEB / "failover.cgi", HELPERS / "failover.sh"):
         localized = localize((ROOT / path).read_text(encoding="utf-8"))
+        localized = localized.replace("/proc/sys/kernel/random/boot_id", "boot-id")
         shell_script(root / path, localized.split("\n", 1)[1])
     for profile, marker in ((BACKUP, "primary"), (RESERVE, "backup")):
         (root / profile).write_text(json.dumps({"outbounds": [{
@@ -37,6 +39,10 @@ done
 printf '%s\n' "$name" >> probes.log
 if [ "$name" = backup ] && [ -f change-primary-during-probe ]; then
     printf '\n' >> opt/etc/xray/04_outbounds_fixture.bak
+fi
+if [ "$name" = primary ] && [ -f pause-last ]; then
+    touch last-probe-started
+    while [ ! -f continue-probe ]; do sleep 0.1; done
 fi
 case "$name" in
     primary|backup) status=$(cat "$name.http") || exit 1 ;;
@@ -79,6 +85,90 @@ def tick(stand, code, failures=None):
     if failures is not None:
         assert state["failures"] == failures, state
     return state
+
+
+def test_auto_return(stand):
+    root = stand.work
+    pair = dict(enabled=True, primary="fixture", reserve="backup")
+    config = root / HELPERS / "failover.json"
+    assert not json.loads(config.read_bytes())["autoReturn"]
+    assert_status(stand.cgi("failover.cgi", **pair, autoReturn="true"), 400)
+    assert_status(stand.cgi("failover.cgi", **pair, autoReturn=True), 200)
+    shell_script(root / "bin/date", """
+if [ "$1" = +%s ]; then cat clock; else PATH=${PATH#*:} exec date "$@"; fi
+""")
+    # Keep real CGI, locks and switch transaction, but advance the minute job locally.
+    shell_script(root / "bin/sleep", """
+[ "$1" = 2 ] && exit 0
+PATH=${PATH#*:} exec sleep "$@"
+""")
+
+    def minute(n, code, count=0):
+        (root / "clock").write_text(str(1800000000 + n * 60))
+        state = tick(stand, code)
+        assert state["successes"] == count, state
+        return state
+
+    def fail_over(n):
+        (root / "primary.http").write_text("000")
+        minute(n, "primary_failed")
+        minute(n+1, "primary_failed")
+        switched = minute(n+2, "switched")
+        assert switched["nextProbe"] == 1800000000 + (n+4)*60
+        (root / "primary.http").write_text("200")
+
+    fail_over(0)
+    before = (root / "probes.log").read_bytes()
+    minute(3, "switched")
+    assert (root / "probes.log").read_bytes() == before
+    minute(4, "recovering", 1)
+    minute(5, "recovering", 1)
+    assert (root / "probes.log").read_bytes() == before + b"primary\n"
+    (root / "primary.http").write_text("000")
+    minute(6, "recovery_failed")
+    (root / "primary.http").write_text("200")
+    minute(8, "recovering", 1)
+    minute(12, "recovering", 1)  # missed slot breaks the streak
+    for i in range(2, 6):
+        minute(10 + 2*i, "recovering", i)
+        assert (root / ACTIVE).read_bytes() == (root / RESERVE).read_bytes()
+    outcome = minute(22, "returned")
+    assert (root / ACTIVE).read_bytes() == (root / BACKUP).read_bytes()
+    assert (root / "manual.log").read_text().splitlines() == ["-restart"] * 2
+    events = [json.loads(line) for line in (root / "queued-events.jsonl").read_text().splitlines()]
+    assert [event["direction"] for event in events] == ["backup", "return"]
+    assert events[-1] == outcome["lastSwitch"]
+    print("PASS two-minute recovery, failed and missed slots reset, sixth success returns and notifies", flush=True)
+
+    fail_over(23)
+    minute(27, "recovering", 1)
+    assert_status(stand.cgi("control.cgi", name="backup", action="connect"), 200)
+    before = (root / "probes.log").read_bytes()
+    minute(29, "reserve_active")
+    assert (root / "probes.log").read_bytes() == before
+    assert (root / ACTIVE).read_bytes() == (root / RESERVE).read_bytes()
+    print("PASS selecting the backup manually cancels pending automatic return", flush=True)
+
+    assert_status(stand.cgi("control.cgi", action="connect"), 200)
+    fail_over(30)
+    for i in range(1, 6):
+        minute(32 + 2 * i, "recovering", i)
+    (root / "pause-last").touch()
+    (root / "clock").write_text(str(1800000000 + 44 * 60))
+    with subprocess.Popen([stand.shell, HELPERS / "failover.sh"], cwd=root, env=stand.env,
+                          stdout=subprocess.PIPE, stderr=subprocess.PIPE) as job:
+        try:
+            stand.wait_ready("last-probe-started", job)
+            assert_status(stand.cgi("control.cgi", name="backup", action="connect"), 200)
+        finally:
+            (root / "continue-probe").touch()
+        out, err = job.communicate(timeout=20)
+        assert job.returncode == 0, (out, err)
+    assert json.loads((root / STATE).read_bytes())["code"] == "switch_skipped"
+    assert (root / ACTIVE).read_bytes() == (root / RESERVE).read_bytes()
+    assert len((root / "queued-events.jsonl").read_text().splitlines()) == 4
+    minute(46, "reserve_active")
+    print("PASS manual choice during the sixth probe wins under the switch lock", flush=True)
 
 
 def main():
@@ -136,6 +226,9 @@ def main():
         result = stand.sh('sh opt/etc/xkeen-manager/failover.sh')
         assert result.returncode == 0 and (root / STATE).read_bytes() == before
         print("PASS no automatic return, manual return and stop remain available, disabled job does nothing", flush=True)
+
+    with tempfile.TemporaryDirectory(prefix="xkm-return-") as temp:
+        test_auto_return(stand_for(Path(temp), args))
 
 
 if __name__ == "__main__":

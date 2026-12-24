@@ -56,24 +56,34 @@ exec 9>"$LOCK" || reply "500 Internal Server Error" "Ошибка блокиро
 flock -n 9 || timeout 2 flock 9 ||
     reply "409 Conflict" "Другая операция XKeen ещё выполняется. Повторите переключение"
 
+# Only a successful automatic switch owns the running backup session.
+owner=/opt/var/run/xkeen-manager-auto-reserve
+
 # Failover uses the same transaction as manual switching. Its expectations are
 # passed by the local job, never read from HTTP request headers or JSON.
 failover_snapshot_matches() {
-    primary="$BASE/04_outbounds_${XKM_FAILOVER_PRIMARY}.bak"
-    [ "$action" = connect ] && [ -f "$primary" ] && [ ! -L "$primary" ] &&
-        [ -f "$file" ] && [ ! -L "$file" ] && cmp -s "$primary" "$ACTIVE" &&
+    source_file="$BASE/04_outbounds_${XKM_FAILOVER_FROM}.bak"
+    [ "$action" = connect ] && [ -f "$source_file" ] && [ ! -L "$source_file" ] &&
+        [ -f "$file" ] && [ ! -L "$file" ] && cmp -s "$source_file" "$ACTIVE" &&
         [ "$(pidof xray 2>/dev/null)" = "$XKM_FAILOVER_PID" ] &&
-        jq -e --arg revision "$XKM_FAILOVER_REVISION" --arg primary "$XKM_FAILOVER_PRIMARY" --arg reserve "$name" \
-            '.enabled == true and .revision == $revision and .primary == $primary and .reserve == $reserve' \
+        jq -e --arg revision "$XKM_FAILOVER_REVISION" --arg from "$XKM_FAILOVER_FROM" --arg to "$name" \
+            --arg direction "$XKM_FAILOVER_DIRECTION" '
+            .enabled == true and .revision == $revision and
+            (if $direction == "return" then .autoReturn == true and .primary == $to and .reserve == $from
+             else $direction == "backup" and .primary == $from and .reserve == $to end)' \
             /opt/etc/xkeen-manager/failover.json >/dev/null 2>&1 || return 1
-    primary_hash=$(md5sum "$primary") && reserve_hash=$(md5sum "$file") &&
-        [ "${primary_hash%% *}" = "$XKM_FAILOVER_PRIMARY_HASH" ] &&
-        [ "${reserve_hash%% *}" = "$XKM_FAILOVER_RESERVE_HASH" ] &&
-        [ "$XKM_FAILOVER_PRIMARY_HASH" != "$XKM_FAILOVER_RESERVE_HASH" ]
+    from_hash=$(md5sum "$source_file") && to_hash=$(md5sum "$file") &&
+        [ "${from_hash%% *}" = "$XKM_FAILOVER_FROM_HASH" ] &&
+        [ "${to_hash%% *}" = "$XKM_FAILOVER_TO_HASH" ] &&
+        [ "$XKM_FAILOVER_FROM_HASH" != "$XKM_FAILOVER_TO_HASH" ] || return 1
+    if [ "$XKM_FAILOVER_DIRECTION" = return ]; then
+        boot=$(cat /proc/sys/kernel/random/boot_id) && [ -n "$boot" ] &&
+            [ "$(cat "$owner" 2>/dev/null)" = "$boot $XKM_FAILOVER_PID $XKM_FAILOVER_TO_HASH $XKM_FAILOVER_FROM_HASH" ]
+    fi
 }
 
 if [ -n "${XKM_FAILOVER_REVISION:-}" ]; then
-    case "${XKM_FAILOVER_PRIMARY:-}" in
+    case "${XKM_FAILOVER_FROM:-}" in
         ''|before_*|*[!a-zA-Z0-9_-]*) reply "409 Conflict" "Настройки резервирования изменились" ;;
     esac
     failover_snapshot_matches || reply "409 Conflict" "Настройки резервирования изменились"
@@ -99,6 +109,7 @@ trap cleanup EXIT
 if [ "$action" = disconnect ]; then
     cmp -s "$file" "$ACTIVE" ||
         reply "409 Conflict" "Профиль больше не активен"
+    rm -f "$owner" || reply "500 Internal Server Error" "Ошибка сброса автовозврата"
     /opt/etc/xkeen-manager/traffic.sh --locked >/opt/var/log/xkeen-manager-traffic.log 2>&1 || : # XKM_TRAFFIC_HOOK
     if XKEEN_FOREGROUND=1 /opt/sbin/xkeen -stop 9>&- >"$LOG" 2>&1 && ! pidof xray >/dev/null 2>&1; then
         reply "200 OK" "XKeen остановлен"
@@ -167,6 +178,12 @@ restart_xkeen() {
 
 if restart_xkeen "$old_pid"; then
     keep_rollback=no
+    rm -f "$owner"
+    if [ -n "${XKM_FAILOVER_REVISION:-}" ] && [ "$XKM_FAILOVER_DIRECTION" = backup ]; then
+        boot=$(cat /proc/sys/kernel/random/boot_id) && [ -n "$boot" ] &&
+            printf '%s\n' "$boot $new_pid $XKM_FAILOVER_FROM_HASH $XKM_FAILOVER_TO_HASH" > "$owner" ||
+            echo 'Cannot record automatic backup session' >>"$LOG"
+    fi
     reply "200 OK" "Перезапуск XKeen завершён"
 fi
 

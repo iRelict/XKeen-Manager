@@ -9,6 +9,9 @@ BASE=/opt/etc/xray
 ACTIVE=$BASE/configs/04_outbounds.json
 STATE=$DIR/failover-state.json
 LIMIT=3
+RECOVERY_LIMIT=6
+INTERVAL=120
+owner=/opt/var/run/xkeen-manager-auto-reserve
 
 [ -f "$DIR/failover.json" ] || exit 0
 exec 7>>/opt/var/run/xkeen-manager-failover.flock || exit 1
@@ -36,18 +39,22 @@ last_switch=$(printf '%s' "$previous" | jq -c '.lastSwitch')
 pid=''
 primary_hash=''
 failures=0
+successes=0
+next_probe=0
 
 publish() {
     tmp=$(mktemp "$DIR/.failover-state.XXXXXX") || return 1
     jq -n --arg revision "$revision" --arg pid "$pid" --arg hash "$primary_hash" \
         --arg code "$1" --argjson failures "$failures" --argjson limit "$LIMIT" \
+        --argjson successes "$successes" --argjson recoveryLimit "$RECOVERY_LIMIT" --argjson nextProbe "$next_probe" \
         --argjson at "$(date +%s)" --argjson lastSwitch "$last_switch" \
-        '{revision:$revision,pid:$pid,primaryHash:$hash,code:$code,failures:$failures,limit:$limit,at:$at,lastSwitch:$lastSwitch}' \
+        '{revision:$revision,pid:$pid,primaryHash:$hash,code:$code,failures:$failures,limit:$limit,at:$at,
+          successes:$successes,recoveryLimit:$recoveryLimit,nextProbe:$nextProbe,lastSwitch:$lastSwitch}' \
         > "$tmp" && mv -f "$tmp" "$STATE" || { rm -f "$tmp"; return 1; }
 }
 
 request() {
-    printf '%s' "$2" | env REMOTE_USER=admin REQUEST_METHOD=POST HTTP_X_XKEEN_MANAGER=1 \
+    printf '%s' "$2" | env XKM_PROBE_PRIORITY=failover REMOTE_USER=admin REQUEST_METHOD=POST HTTP_X_XKEEN_MANAGER=1 \
         HTTP_HOST=localhost XKM_ALLOWED_HOST=localhost CONTENT_LENGTH="${#2}" "$WEB/$1" 7>&-
 }
 
@@ -60,6 +67,83 @@ probe() {
                (.fingerprint | length == 32 and all(explode[]; (. >= 48 and . <= 57) or (. >= 97 and . <= 102))))'
 }
 
+switch_vpn() {
+    direction=$1
+    source_name=$2
+    source_hash=$3
+    target=$4
+    target_hash=$5
+    body=$(jq -cn --arg name "$target" '{name:$name,action:"connect"}') || exit 1
+    response=$(
+        export XKM_FAILOVER_REVISION="$revision" XKM_FAILOVER_FROM="$source_name" XKM_FAILOVER_PID="$pid"
+        export XKM_FAILOVER_FROM_HASH="$source_hash" XKM_FAILOVER_TO_HASH="$target_hash"
+        export XKM_FAILOVER_DIRECTION="$direction"
+        request control.cgi "$body"
+    ) || response=''
+    failures=0
+    successes=0
+    case "$response" in
+        'Status: 200 OK'*)
+            last_switch=$(jq -cn --arg primary "$primary" --arg reserve "$reserve" --argjson at "$(date +%s)" \
+                --arg direction "$direction" '{primary:$primary,reserve:$reserve,at:$at,direction:$direction}') || exit 1
+            if [ "$direction" = return ]; then
+                next_probe=0
+                publish returned || exit 1
+            else
+                next_probe=$(($(date +%s) / 60 * 60 + INTERVAL))
+                publish switched || exit 1
+            fi
+            if [ -x "$notify" ]; then "$notify" enqueue "$last_switch" 7>&- || :; fi
+            ;;
+        'Status: 409 Conflict'*) publish switch_skipped ;;
+        *) publish switch_failed ;;
+    esac
+}
+
+check_recovery() {
+    primary_hash=$(md5sum "$primary_file") || exit 1
+    primary_hash=${primary_hash%% *}
+    reserve_hash=$(md5sum "$reserve_file") || exit 1
+    reserve_hash=${reserve_hash%% *}
+    # A running backup alone is not consent to switch. Require the exact session
+    # created by control.cgi, including both unchanged profile snapshots.
+    boot=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null) || boot=''
+    if [ -z "$boot" ] || [ "$(cat "$owner" 2>/dev/null)" != "$boot $pid $primary_hash $reserve_hash" ]; then
+        publish reserve_active
+        return $?
+    fi
+
+    # Cron runs every minute. Use minute slots so probe duration cannot move
+    # a two-minute check into the third minute or count the same slot twice.
+    slot=$(($(date +%s) / 60 * 60))
+    due=$(printf '%s' "$previous" | jq -r '.nextProbe // 0') || exit 1
+    case "$due" in ''|*[!0-9]*) exit 1 ;; esac
+    if [ "$slot" -lt "$due" ] && [ "$due" -le "$((slot + INTERVAL))" ]; then
+        return 0
+    fi
+    next_probe=$((slot + INTERVAL))
+    if ! result=$(probe "$primary"); then
+        publish recovery_error
+        return $?
+    fi
+    if [ "$(printf '%s' "$result" | jq -r '.available')" != true ]; then
+        publish recovery_failed
+        return $?
+    fi
+    if [ "$(printf '%s' "$result" | jq -r '.fingerprint')" != "$primary_hash" ]; then
+        publish recovery_error
+        return $?
+    fi
+    successes=$(printf '%s' "$previous" | jq -r --arg pid "$pid" --arg hash "$primary_hash" --argjson slot "$slot" '
+        if .pid == $pid and .primaryHash == $hash and .nextProbe == $slot and .code == "recovering"
+        then .successes + 1 else 1 end') || exit 1
+    if [ "$successes" -lt "$RECOVERY_LIMIT" ]; then
+        publish recovering
+    else
+        switch_vpn return "$reserve" "$reserve_hash" "$primary" "$primary_hash"
+    fi
+}
+
 primary_file=$BASE/04_outbounds_${primary}.bak
 reserve_file=$BASE/04_outbounds_${reserve}.bak
 if [ ! -f "$primary_file" ] || [ -L "$primary_file" ] || [ ! -f "$reserve_file" ] || [ -L "$reserve_file" ]; then
@@ -70,7 +154,13 @@ fi
 pid=$(pidof xray 2>/dev/null) || pid=''
 if [ -z "$pid" ] || ! cmp -s "$primary_file" "$ACTIVE"; then
     code=waiting_primary
-    if [ -n "$pid" ] && cmp -s "$reserve_file" "$ACTIVE"; then code=reserve_active; fi
+    if [ -n "$pid" ] && cmp -s "$reserve_file" "$ACTIVE"; then
+        if [ -f "$owner" ] && printf '%s' "$config" | jq -e '.autoReturn == true' >/dev/null; then
+            check_recovery
+            exit $?
+        fi
+        code=reserve_active
+    fi
     publish "$code"
     exit $?
 fi
@@ -103,20 +193,4 @@ if [ "$(printf '%s' "$result" | jq -r '.available')" != true ]; then
 fi
 reserve_hash=$(printf '%s' "$result" | jq -r '.fingerprint')
 
-body=$(jq -cn --arg name "$reserve" '{name:$name,action:"connect"}') || exit 1
-response=$(
-    export XKM_FAILOVER_REVISION="$revision" XKM_FAILOVER_PRIMARY="$primary" XKM_FAILOVER_PID="$pid"
-    export XKM_FAILOVER_PRIMARY_HASH="$primary_hash" XKM_FAILOVER_RESERVE_HASH="$reserve_hash"
-    request control.cgi "$body"
-) || response=''
-failures=0
-case "$response" in
-    'Status: 200 OK'*)
-        last_switch=$(jq -cn --arg primary "$primary" --arg reserve "$reserve" --argjson at "$(date +%s)" \
-            '{primary:$primary,reserve:$reserve,at:$at}') || exit 1
-        publish switched || exit 1
-        if [ -x "$notify" ]; then "$notify" enqueue "$last_switch" 7>&- || :; fi
-        ;;
-    'Status: 409 Conflict'*) publish switch_skipped ;;
-    *) publish switch_failed ;;
-esac
+switch_vpn backup "$primary" "$primary_hash" "$reserve" "$reserve_hash"

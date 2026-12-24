@@ -37,7 +37,8 @@ case "$REQUEST_METHOD" in
             select((.enabled | type) == "boolean") |
             if (.primary | valid_name) and (.reserve | valid_name) and .primary != .reserve then .
             else select(.enabled == false) | .primary = "" | .reserve = "" end |
-            {enabled,primary,reserve}
+            select((has("autoReturn") | not) or (.autoReturn | type == "boolean")) |
+            {enabled,primary,reserve,autoReturn:(.enabled and .autoReturn == true)}
         ') || reply '400 Bad Request' 'Выберите два разных VPN-профиля'
 
         exec 9>>/opt/var/run/xkeen-manager.flock || reply '500 Internal Server Error' 'Ошибка блокировки'
@@ -52,6 +53,12 @@ case "$REQUEST_METHOD" in
             if cmp -s "/opt/etc/xray/04_outbounds_${primary}.bak" "/opt/etc/xray/04_outbounds_${reserve}.bak"; then
                 reply '400 Bad Request' 'Выберите два разных VPN-профиля'
             fi
+        fi
+        # A new pair must never inherit an automatic switch by the previous pair.
+        if ! jq -e --argjson new "$config" '
+            $new.enabled and .enabled and .primary == $new.primary and .reserve == $new.reserve
+        ' "$CONFIG" >/dev/null 2>&1; then
+            rm -f /opt/var/run/xkeen-manager-auto-reserve || reply '500 Internal Server Error' 'Ошибка сохранения файла'
         fi
         tmp=$(mktemp "$DIR/.failover.XXXXXX") || reply '500 Internal Server Error' 'Ошибка сохранения файла'
         trap 'rm -f "$tmp"' EXIT
@@ -73,4 +80,4 @@ if [ -f "$STATE" ]; then
     state=${state:-null}
 fi
 headers '200 OK'
-jq -n --argjson config "$config" --argjson status "$state" '{config:$config,status:$status}'
+jq -n --argjson config "$config" --argjson status "$state" '{config:($config + {autoReturn:($config.enabled == true and $config.autoReturn == true)}),status:$status}'

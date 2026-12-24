@@ -54,7 +54,8 @@
             Object.assign(config, submitted);
         }
         return {ok: true, json: async () => ({config, status: config.enabled ? {
-            code: 'reserve_active', lastSwitch: {primary: 'office', reserve: 'backup', at: 1800000000}
+            code: config.autoReturn ? 'recovering' : 'reserve_active', successes:3, recoveryLimit:6,
+            nextProbe:1800000120, lastSwitch: {primary: 'office', reserve: 'backup', at: 1800000000}
         } : null})};
     };
 </script>
@@ -75,6 +76,9 @@
         const toggle = panel.querySelector('.xkm-failover-toggle');
         check(!form.querySelector('fieldset').disabled && toggle.getAttribute('aria-pressed') === 'false' &&
             !panel.querySelector('input[type="checkbox"]'), 'The toggle replaces the checkbox');
+        const autoReturn = fields.namedItem('autoReturn');
+        check(autoReturn.disabled && autoReturn.getAttribute('aria-pressed') === 'false',
+            'Auto-return defaults to off and requires failover');
         const primaryBottom = fields.namedItem('primary').getBoundingClientRect().bottom;
         check(Math.abs(primaryBottom - toggle.getBoundingClientRect().bottom) < 1 &&
             Math.abs(primaryBottom - fields.namedItem('reserve').getBoundingClientRect().bottom) < 1,
@@ -96,6 +100,17 @@
         check(panel.querySelector('.failover-state').textContent.includes('Офис → Резерв') &&
             panel.querySelector('.failover-state').textContent.includes('Возврат вручную'),
             'The panel shows the last switch and manual return');
+        check(!autoReturn.disabled && !submitted.autoReturn, 'Auto-return is opt-in');
+        autoReturn.click();
+        await set();
+        check(submitted.autoReturn && submitted.enabled && submitted.primary === 'office' &&
+            submitted.reserve === 'backup' && autoReturn.getAttribute('aria-pressed') === 'true' &&
+            panel.querySelector('.failover-state').textContent.includes('3/6') &&
+            panel.querySelector('.failover-state').textContent.includes('Следующая проверка'),
+            'Auto-return preserves the VPN pair and shows the recovery count and next check');
+        autoReturn.click();
+        await set();
+        check(!submitted.autoReturn && submitted.enabled, 'Disabling auto-return keeps failover on');
         toggle.click();
         await set();
         check(!submitted.enabled && submitted.primary === 'office' && submitted.reserve === 'backup' &&

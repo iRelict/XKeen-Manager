@@ -38,7 +38,11 @@ esac
 file="/opt/etc/xray/04_outbounds_${name}.bak"
 
 exec 8>"$PROBE_LOCK" || reply "500 Internal Server Error" "Ошибка блокировки проверки"
-flock -n 8 || reply "409 Conflict" "Проверка VPN уже выполняется"
+# A scheduled failover tick may wait for one in-flight probe. Interactive requests stay nonblocking.
+if ! flock -n 8; then
+    [ "${XKM_PROBE_PRIORITY:-}" = failover ] && timeout 30 flock 8 ||
+        reply "409 Conflict" "Проверка VPN уже выполняется"
+fi
 
 dir=""
 probe_pid=""

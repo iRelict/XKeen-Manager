@@ -1,5 +1,10 @@
 # История изменений
 
+## 1.6.11
+
+- Add opt-in return to the primary VPN after six consecutive two-minute checks, with progress and notifications. Manual backup selection cancels return.
+- Stagger hourly probes and retry busy profiles once. Keep the 90-minute freshness threshold.
+
 ## 1.6.10
 
 - Show active SMTP uplinks with Keenetic labels and check the saved SMTP server over TLS without signing in or sending mail.
