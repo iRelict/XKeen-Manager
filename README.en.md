@@ -1,4 +1,4 @@
-# XKeen Manager v1.6.6
+# XKeen Manager v1.6.7
 
 [Русский README](README.md) · [Detailed guide in Russian](INSTALL.md) · [Changelog](CHANGELOG.md) · [Screenshots](#screenshots) · [MIT license](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md)
 

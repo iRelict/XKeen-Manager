@@ -8,7 +8,10 @@ CONFIG=$DIR/failover-notifications.json
 PENDING=$DIR/failover-delivery.json
 LIMIT=3
 
-[ -f "$CONFIG" ] || exit 0
+if [ ! -f "$CONFIG" ]; then
+    [ "${1:-}" != test ]
+    exit $?
+fi
 if [ "${1:-}" = drain ] && [ ! -f "$PENDING" ]; then exit 0; fi
 uid=$(id -u) || exit 1
 [ -n "$uid" ] && [ ! -L "$CONFIG" ] &&
@@ -40,28 +43,38 @@ case "${1:-}" in
         write_pending "$pending"
         exit $?
         ;;
-    drain) ;;
+    drain|test) ;;
     *) exit 1 ;;
 esac
 
-pending=$(jq -ce 'select(type == "object")' "$PENDING") || exit 1
-queued=$(printf '%s' "$pending" | jq -r '.channels | to_entries[] | select(.value.status == "pending") | .key') || exit 1
-[ -n "$queued" ] || exit 0
+if [ "$1" = drain ]; then
+    pending=$(jq -ce 'select(type == "object")' "$PENDING") || exit 1
+    queued=$(printf '%s' "$pending" | jq -r '.channels | to_entries[] | select(.value.status == "pending") | .key') || exit 1
+    [ -n "$queued" ] || exit 0
+else
+    case "${2:-}" in telegram|smtp) ;; *) exit 1 ;; esac
+fi
 work=$(mktemp -d /opt/tmp/xkm-notify.XXXXXX) || exit 1
 trap 'rm -rf "$work"' EXIT
 trap 'exit 1' HUP INT TERM
 
-event=$(printf '%s' "$pending" | jq -c '.event') || exit 1
-primary=$(printf '%s' "$event" | jq -r '.primary')
-reserve=$(printf '%s' "$event" | jq -r '.reserve')
-timestamp=$(printf '%s' "$event" | jq -r '.at')
 title() {
     jq -r --arg id "$1" '(.profiles[$id].title // $id) | tostring | .[:128]' "$DIR/meta.json" 2>/dev/null ||
         printf '%s\n' "$1"
 }
-time=$(date -u -d "@$timestamp" '+%Y-%m-%d %H:%M:%S UTC' 2>/dev/null) || time=$timestamp
-printf 'XKeen Manager · Переключение VPN\nУстройство: %s\nОсновной: %s\nРезервный: %s\nВремя: %s\n' \
-    "$(hostname)" "$(title "$primary")" "$(title "$reserve")" "$time" > "$work/message"
+subject='XKeen Manager VPN failover'
+if [ "$1" = test ]; then
+    subject='XKeen Manager test notification'
+    printf 'XKeen Manager · Тестовое уведомление\nУстройство: %s\n' "$(hostname)" > "$work/message" || exit 1
+else
+    event=$(printf '%s' "$pending" | jq -c '.event') || exit 1
+    primary=$(printf '%s' "$event" | jq -r '.primary')
+    reserve=$(printf '%s' "$event" | jq -r '.reserve')
+    timestamp=$(printf '%s' "$event" | jq -r '.at')
+    time=$(date -u -d "@$timestamp" '+%Y-%m-%d %H:%M:%S UTC' 2>/dev/null) || time=$timestamp
+    printf 'XKeen Manager · Переключение VPN\nУстройство: %s\nОсновной: %s\nРезервный: %s\nВремя: %s\n' \
+        "$(hostname)" "$(title "$primary")" "$(title "$reserve")" "$time" > "$work/message"
+fi
 
 send_telegram() {
     # Keep the bot token out of curl's process arguments and suppress raw provider errors.
@@ -101,7 +114,7 @@ send_smtp() {
     to=$(printf '%s' "$config" | jq -r '.smtp.to')
     base64 < "$work/message" > "$work/message.b64" || return 1
     {
-        printf 'From: <%s>\r\nTo: <%s>\r\nSubject: XKeen Manager VPN failover\r\n' "$from" "$to"
+        printf 'From: <%s>\r\nTo: <%s>\r\nSubject: %s\r\n' "$from" "$to" "$subject"
         printf 'Date: %s\r\n' "$(LC_ALL=C date -u '+%a, %d %b %Y %H:%M:%S +0000')"
         printf 'MIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n'
         awk '{for (i=1; i<=length($0); i+=76) printf "%s\r\n", substr($0,i,76)}' "$work/message.b64"
@@ -109,6 +122,11 @@ send_smtp() {
     curl -q --config "$work/curl.conf" --proto '=smtp,smtps' --ssl-reqd --silent \
         --connect-timeout 4 --max-time 10 --upload-file "$work/email.eml" >/dev/null 2>&1
 }
+
+if [ "$1" = test ]; then
+    "send_$2"
+    exit $?
+fi
 
 for channel in $queued; do
     case "$channel" in telegram|smtp) ;; *) continue ;; esac

@@ -47,13 +47,33 @@ case "${REQUEST_METHOD:-}" in
         [ "$CONTENT_LENGTH" -gt 0 ] && [ "$CONTENT_LENGTH" -le 4096 ] ||
             fail '400 Bad Request' notification_invalid
 
+        body=$(dd bs=1 count="$CONTENT_LENGTH" 2>/dev/null)
+        action=$(printf '%s' "$body" | jq -ers 'select(length == 1) | .[0] |
+            select(type == "object") | (.action // "save") | select(. == "save" or . == "test")' 2>/dev/null) ||
+            fail '400 Bad Request' notification_invalid
+        if [ "$action" = test ]; then
+            channel=$(printf '%s' "$body" | jq -er 'select(keys == ["action", "channel"]) |
+                .channel | select(. == "telegram" or . == "smtp")' 2>/dev/null) ||
+                fail '400 Bad Request' notification_invalid
+            read_config
+            [ "$source" = "$CONFIG" ] || fail '400 Bad Request' notification_test_unsaved
+            exec 8>>/opt/var/run/xkeen-manager-notification-test.flock ||
+                fail '500 Internal Server Error' notification_file_error
+            flock -n 8 || fail '409 Conflict' notification_busy
+            "$DIR/failover-notify.sh" test "$channel" >/dev/null 2>&1 ||
+                fail '502 Bad Gateway' notification_test_failed
+            headers '200 OK'
+            printf '{"code":"notification_test_sent"}\n'
+            exit 0
+        fi
+
         exec 9>>/opt/var/run/xkeen-manager.flock || fail '500 Internal Server Error' notification_file_error
         flock -n 9 || fail '409 Conflict' notification_busy
         read_config
         tmp=$(mktemp "$DIR/.failover-notifications.XXXXXX") || fail '500 Internal Server Error' notification_file_error
         trap 'rm -f "$tmp"' EXIT
         trap 'exit 1' HUP INT TERM
-        if ! dd bs=1 count="$CONTENT_LENGTH" 2>/dev/null | jq -ces --slurpfile stored "$source" '
+        if ! printf '%s' "$body" | jq -ces --slurpfile stored "$source" '
             def plain: type == "string" and length > 0 and length <= 256 and
                 all(explode[]; . >= 32 and . != 127);
             def digit: . >= 48 and . <= 57;
@@ -81,10 +101,10 @@ case "${REQUEST_METHOD:-}" in
             select(type == "object" and (.channel == "telegram" or .channel == "smtp") and
                 (.enabled | type == "boolean")) as $input |
             ($stored[0] // {}) |
-            if $input.enabled == false then
+            if $input.enabled == false and ($input | has("chat_id") or has("host") | not) then
                 .[$input.channel] = ((.[$input.channel] // {}) + {enabled:false})
             elif $input.channel == "telegram" then
-                .telegram = ({enabled:true, chat_id:$input.chat_id,
+                .telegram = ({enabled:$input.enabled, chat_id:$input.chat_id,
                     token:(if $input.token == "" then .telegram.token else $input.token end)} |
                     select(valid_telegram))
             else

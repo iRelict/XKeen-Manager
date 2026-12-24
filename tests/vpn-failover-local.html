@@ -13,6 +13,7 @@
 <script>
     let submitted;
     let notificationSubmitted;
+    let testChannel;
     const notifications = {
         writable: true,
         telegram: {enabled:true, chat_id:'-100123', hasSecret:true},
@@ -24,6 +25,10 @@
             if (options.method === 'POST') {
                 notificationSubmitted = JSON.parse(options.body);
                 const {channel, enabled} = notificationSubmitted;
+                if (notificationSubmitted.action === 'test') {
+                    testChannel = channel;
+                    return {ok:true, json:async () => ({code:'notification_test_sent'})};
+                }
                 notifications[channel].enabled = enabled;
                 if (channel === 'telegram' && enabled) notifications.telegram.chat_id = notificationSubmitted.chat_id;
             }
@@ -93,13 +98,28 @@
         check(token.type === 'password' && !token.value && token.placeholder &&
             email.elements.namedItem('port').value === '587', 'The form shows only nonsecret settings');
         if (location.protocol === 'https:') {
+            const notificationToggle = telegram.querySelector('.xkm-failover-toggle');
+            const testMessage = telegram.querySelector('.notification-test');
             check(!telegram.querySelector('fieldset').disabled, 'HTTPS permits editing');
+            check(!telegram.querySelector('input[type=checkbox]') && notificationToggle.getAttribute('aria-pressed') === 'true',
+                'The channel has the same state button as VPN failover');
+            testMessage.click();
+            await set();
+            check(testChannel === 'telegram' && Object.keys(notificationSubmitted).sort().join() === 'action,channel' &&
+                telegram.querySelector('[role=status]').textContent.includes('отправлено') &&
+                email.querySelector('.notification-test').disabled, 'Test sends only through the saved channel');
             telegram.elements.namedItem('chat_id').value = '-100456';
+            telegram.elements.namedItem('chat_id').dispatchEvent(new Event('input', {bubbles:true}));
+            check(testMessage.disabled, 'Save the draft before sending a test');
             telegram.requestSubmit();
             await set();
             check(notificationSubmitted.channel === 'telegram' && notificationSubmitted.token === '' &&
                 notificationSubmitted.chat_id === '-100456' && !token.value && !notifications.smtp.enabled &&
                 !config.enabled, 'Saving one channel preserves credentials, the other channel and the VPN pair');
+            notificationToggle.click();
+            await set();
+            check(!notificationSubmitted.enabled && notificationToggle.getAttribute('aria-pressed') === 'false' &&
+                !testMessage.disabled, 'Automatic notifications can be disabled while the saved channel remains testable');
         } else {
             check(settings.querySelector('.notification-load').textContent.includes('HTTPS') &&
                 telegram.querySelector('fieldset').disabled && email.querySelector('fieldset').disabled &&

@@ -19,9 +19,9 @@
         .notification-channels { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,21rem),1fr)); gap:12px; margin-top:12px; }
         .notification-channels fieldset { display:grid; gap:9px; min-width:0; border:1px solid #404750; border-radius:6px; padding:10px 12px; }
         .notification-channels label { display:grid; gap:4px; }
-        .notification-channels .notification-enabled { display:flex; align-items:center; gap:8px; }
-        .notification-channels input:not([type=checkbox]), .notification-channels select { box-sizing:border-box; width:100%; min-width:0; color-scheme:dark; }
-        .notification-channels button { justify-self:start; }
+        .notification-channels input, .notification-channels select { box-sizing:border-box; width:100%; min-width:0; color-scheme:dark; }
+        .notification-actions { display:flex; flex-wrap:wrap; gap:8px; }
+        .notification-actions button { min-height:40px; margin:0; }
         .notification-channels [data-error], .notification-load[data-error] { color:#ff7272; }
     `;
     document.head.append(style);
@@ -64,16 +64,20 @@
         form.innerHTML = `
             <fieldset disabled>
                 <legend>${t('notification_' + channel)}</legend>
-                <label class="notification-enabled">
-                    <input type="checkbox" name="enabled"> ${t('notification_enable')}
-                </label>
-                <button type="submit" class="primary">${t('save')}</button>
+                <div class="notification-actions">
+                    <button type="button" class="xkm-failover-toggle" aria-pressed="false"></button>
+                    <button type="submit" class="primary">${t('save')}</button>
+                    <button type="button" class="notification-test">${t('notification_test')}</button>
+                </div>
+                <p class="notification-test-hint">${t('notification_test_unsaved')}</p>
                 <p role="status"></p>
             </fieldset>
         `;
         const fieldset = form.querySelector('fieldset');
-        const enabled = form.elements.namedItem('enabled');
-        const button = form.querySelector('button');
+        const actions = form.querySelector('.notification-actions');
+        const toggle = form.querySelector('.xkm-failover-toggle');
+        const test = form.querySelector('.notification-test');
+        const testHint = form.querySelector('.notification-test-hint');
         const status = form.querySelector('[role=status]');
         const inputs = new Map();
         let current = initial;
@@ -93,56 +97,78 @@
             if (!type) input.add(new Option('STARTTLS', 'starttls'), null);
             if (!type) input.add(new Option('TLS', 'implicit'), null);
             label.append(input);
-            button.before(label);
+            actions.before(label);
             inputs.set(name, input);
         }
 
-        function setAvailability() {
-            for (const input of inputs.values()) {
-                input.disabled = !enabled.checked;
-                input.required = enabled.checked && (input.type !== 'password' || !current.hasSecret);
-            }
+        function editValues() {
+            return Object.fromEntries([...inputs].map(([name, input]) => [
+                name,
+                input.type === 'number' ? input.valueAsNumber :
+                    input.type === 'password' ? input.value : input.value.trim()
+            ]));
+        }
+
+        function updateControls() {
+            toggle.setAttribute('aria-pressed', String(current.enabled));
+            toggle.textContent = t(current.enabled ? 'failover_turn_off' : 'failover_turn_on');
+            const dirty = Object.entries(editValues()).some(([name, value]) =>
+                value !== (inputs.get(name).type === 'password' ? '' : current[name]));
+            test.disabled = !current.hasSecret || dirty;
+            testHint.hidden = !test.disabled;
         }
 
         function render(settings) {
             current = settings;
-            enabled.checked = settings.enabled;
             for (const [name, input] of inputs) {
                 input.value = input.type === 'password' ? '' : settings[name];
+                input.required = input.type !== 'password' || !settings.hasSecret;
                 if (input.type === 'password') {
                     input.placeholder = settings.hasSecret ? t('notification_keep_secret') : '';
                 }
             }
-            fieldset.disabled = !writable;
-            setAvailability();
+            updateControls();
         }
 
-        enabled.onchange = setAvailability;
-        form.onsubmit = async event => {
-            event.preventDefault();
+        async function submit(values, success, onSuccess) {
             if (!writable || fieldset.disabled) return;
-            const values = {channel, enabled:enabled.checked};
-            if (enabled.checked) {
-                for (const [name, input] of inputs) {
-                    values[name] = input.type === 'number' ? input.valueAsNumber :
-                        input.type === 'password' ? input.value : input.value.trim();
-                }
-            }
             fieldset.disabled = true;
             status.textContent = '';
             try {
-                const data = await request(values);
-                render(data[channel]);
+                const data = await request({channel, ...values});
+                onSuccess?.(data);
                 status.removeAttribute('data-error');
-                status.textContent = t('notification_saved');
+                status.textContent = t(success);
             } catch (error) {
                 status.dataset.error = '';
                 status.textContent = error.message || t('notification_file_error');
             } finally {
-                fieldset.disabled = false;
+                fieldset.disabled = !writable;
+            }
+        }
+
+        function save(enabled) {
+            submit({enabled, ...editValues()}, 'notification_saved', data => render(data[channel]));
+        }
+
+        form.addEventListener('input', updateControls);
+        form.onsubmit = event => {
+            event.preventDefault();
+            save(current.enabled);
+        };
+        toggle.onclick = () => {
+            if (current.enabled) {
+                submit({enabled:false}, 'notification_saved', data => {
+                    current = data[channel];
+                    updateControls();
+                });
+            } else if (form.reportValidity()) {
+                save(true);
             }
         };
+        test.onclick = () => submit({action:'test'}, 'notification_test_sent');
         render(initial);
+        fieldset.disabled = !writable;
         return form;
     }
 

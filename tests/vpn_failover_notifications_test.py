@@ -65,6 +65,7 @@ def check_settings(stand, config, settings):
     assert stored["telegram"]["token"] == settings["telegram"]["token"] and stored["smtp"] == settings["smtp"]
     config.unlink()
     print("PASS notification settings, HTTPS enforcement, channel isolation and credential redaction")
+    return api
 
 
 def main():
@@ -117,7 +118,7 @@ printf '%s\n' "$options" >> curl-args.log
             "smtp": {"host": "smtp.example", "port": 587, "tls": "starttls", "username": "test@example.org",
                      "password": 'app"\\password', "from": "sender@example.org", "to": "receiver@example.org"},
         }
-        check_settings(stand, config, settings)
+        api = check_settings(stand, config, settings)
         run(stand, "enqueue", event)
         assert not pending.exists()
         config.write_text(json.dumps(settings), encoding="utf-8")
@@ -159,6 +160,28 @@ printf '%s\n' "$options" >> curl-args.log
         assert (root / "transfers.log").read_text().splitlines() == ["telegram", "smtp", "telegram"]
         assert json.loads(pending.read_bytes())["channels"]["smtp"] == {"attempts": 3, "status": "failed"}
         print("PASS Telegram and SMTP payloads, private credentials, independent retry and header validation")
+
+        pending_before = pending.read_bytes()
+        api({"channel": "telegram", "action": "test"}, status=403, HTTPS="off")
+        api({"channel": "telegram", "action": "test"}, status=403, HTTP_X_XKEEN_MANAGER="")
+        api({"channel": "telegram", "action": "test", "chat_id": "changed"}, status=400)
+        api({"channel": "other", "action": "test"}, status=400)
+        api({"channel": "telegram", "enabled": False, "chat_id": "-900", "token": "000:TEST_TOKEN"})
+        smtp = {"host": "smtp.example", "port": 587, "tls": "starttls", "username": "fixture",
+                "password": "app-password", "from": "a@example.org", "to": "b@example.org"}
+        api({"channel": "smtp", "enabled": False, **smtp})
+        config_before = config.read_bytes()
+        assert api({"channel": "telegram", "action": "test"}) == {"code": "notification_test_sent"}
+        assert (root / "transfers.log").read_text().splitlines()[-1] == "telegram"
+        message = json.loads((root / "telegram.json").read_bytes())
+        assert message["chat_id"] == "-900" and "Тестовое уведомление" in message["text"]
+        assert api({"channel": "smtp", "action": "test"}) == {"code": "notification_test_sent"}
+        assert (root / "transfers.log").read_text().splitlines()[-2:] == ["telegram", "smtp"]
+        assert b"Subject: XKeen Manager test notification" in (root / "email.eml").read_bytes()
+        (root / "telegram-rejected").touch()
+        assert api({"channel": "telegram", "action": "test"}, status=502) == {"code": "notification_test_failed"}
+        assert config.read_bytes() == config_before and pending.read_bytes() == pending_before
+        print("PASS independent test sends, access checks, error feedback and untouched failover queue")
 
 
 if __name__ == "__main__":

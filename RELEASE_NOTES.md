@@ -1,4 +1,6 @@
-# XKeen Manager v1.6.6
+# XKeen Manager v1.6.7
+
+Telegram and SMTP now have individual notification toggles and a test message action.
 
 Блок ASN перенесён вниз вкладки «Маршрутизация». Переход из «Источников» открывает раздел категорий.
 
@@ -20,4 +22,4 @@ Manager проверяет резервный VPN после трёх после
 
 ## Сборка из тега
 
-В корне Git-репозитория выполните `python3 tools/build_release.py v1.6.6 dist`. Скрипт читает файлы из локального тега и создаёт установочный архив, архив исходников и их SHA‑256.
+В корне Git-репозитория выполните `python3 tools/build_release.py v1.6.7 dist`. Скрипт читает файлы из локального тега и создаёт установочный архив, архив исходников и их SHA‑256.

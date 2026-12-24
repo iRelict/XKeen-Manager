@@ -1,5 +1,9 @@
 # История изменений
 
+## 1.6.7
+
+- Toggle failover notifications and send a test message for each channel.
+
 ## 1.6.6
 
 - Validate notification settings with Entware jq builds without regex support.
