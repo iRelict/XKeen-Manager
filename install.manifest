@@ -101,6 +101,7 @@
 755 share/www/xkeen-manager/first-run.cgi
 755 share/www/xkeen-manager/certificate.cgi
 644 share/www/xkeen-manager/certificate.js
+644 share/www/xkeen-manager/updates.js
 644 share/www/xkeen-manager/first-run.html
 644 share/www/xkeen-manager/first-run.js
 644 share/www/xkeen-manager/first-run.css

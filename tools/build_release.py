@@ -47,6 +47,18 @@ def build(tag, output):
             if member.isfile():
                 buffers[member.name] = tree.extractfile(member).read()
 
+    # The panel must distinguish e.g. rc.10 from rc.2 and the stable release.
+    page = 'opt/share/www/xkeen-manager/index.html'
+    if 'opt/share/www/xkeen-manager/updates.js' in buffers:
+        version = tag.encode('ascii')
+        if not re.fullmatch(rb'v[0-9]+\.[0-9]+\.[0-9]+(?:-rc\.[0-9]+)?', version):
+            raise ValueError('Expected vMAJOR.MINOR.PATCH or vMAJOR.MINOR.PATCH-rc.N')
+        buffers[page], count = re.subn(
+            rb'(<span class="manager-version">)[^<]+(</span>)',
+            lambda m: m[1] + version + m[2], buffers[page])
+        if count != 1:
+            raise ValueError('Expected exactly one panel version')
+
     # Older release tags predate the optional HTTPS wizard.
     if b'tools/https.sh' in buffers['install.sh']:
         for path in ('tools/https.sh', 'Trust-XKeen.ps1', 'HTTPS.md'):

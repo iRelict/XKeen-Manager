@@ -6,9 +6,9 @@ XKeen Manager is a local web interface for an existing XKeen and Xray setup on K
 
 ## [One-command setup](INSTALL.md#мастер-установки-одной-командой)
 
-**[Pre-release v1.6.18-rc.3](https://github.com/iRelict/XKeen-Manager/releases/tag/v1.6.18-rc.3)** · [Download the SSH command](https://github.com/iRelict/XKeen-Manager/releases/download/v1.6.18-rc.3/xkeen-manager-v1.6.18-rc.3-command.txt)
+**[Pre-release v1.6.18-rc.4](https://github.com/iRelict/XKeen-Manager/releases/tag/v1.6.18-rc.4)** · [Download the SSH command](https://github.com/iRelict/XKeen-Manager/releases/download/v1.6.18-rc.4/xkeen-manager-v1.6.18-rc.4-command.txt)
 
-Back up your settings. Copy the one-line command from the release page into an Entware SSH session as `root`. The command verifies the setup script and the package using SHA-256. The panel displays version 1.6.18.
+Back up your settings. Copy the one-line command from the release page into an Entware SSH session as `root`. The command verifies the setup script and the package using SHA-256.
 
 Run `sh install.sh auto` in the extracted package. On a clean device the wizard offers installation. If Manager is installed, choose **1** to update, **2** to uninstall with a backup or **0** to exit. Removal requires typing `REMOVE`.
 
@@ -16,7 +16,7 @@ Leave the two original template files on a fresh XKeen + Xray installation. Past
 
 ## Quick start
 
-Download **`xkeen-manager-v1.6.18-rc.3.tar.gz`** and the matching `.sha256` file. Verify the archive with `sha256sum -c xkeen-manager-v1.6.18-rc.3.tar.gz.sha256`. Back up your configuration and follow the [installation checklist](INSTALL.md#перед-запуском). Run one command from the extracted directory:
+Download **`xkeen-manager-v1.6.18-rc.4.tar.gz`** and the matching `.sha256` file. Verify the archive with `sha256sum -c xkeen-manager-v1.6.18-rc.4.tar.gz.sha256`. Back up your configuration and follow the [installation checklist](INSTALL.md#перед-запуском). Run one command from the extracted directory:
 
 | Task | Command |
 | --- | --- |
@@ -62,6 +62,10 @@ Open **VPN profiles → VPN failover → VPN failover notifications** over HTTPS
 ## Verification
 
 The offline suite covers fresh installation, upgrades with existing HTTPS and custom cron intervals, repeated runs, and rollback on CGI or crontab failure. See the [test instructions](INSTALL.md#локальные-проверки).
+
+## Checking for updates
+
+Click the version **↻** next to XKeen Manager. Your browser checks GitHub only on request. Stable builds check stable releases. Preview builds also check new release candidates. If a newer version is available, open the release, paste its command into SSH and choose **1**. Checking does not install anything or restart your VPN.
 
 ## Screenshots
 
