@@ -23,12 +23,14 @@ def installer_command(tag, filename, digest):
         raise ValueError('Unsafe release version')
     url = f'https://github.com/iRelict/XKeen-Manager/releases/download/{tag}/{filename}'
     # The published command pins the setup script; it pins the package in turn.
-    script = ('set -eu; umask 077; export PATH=/opt/bin:/opt/sbin:$PATH; '
-              'd=$(mktemp -d /opt/tmp/xkm-start.XXXXXX); '
-              'trap "rm -f \\"$d/setup.sh\\"; rmdir \\"$d\\"" EXIT; '
-              f'if command -v curl >/dev/null; then curl -q -fsSL --connect-timeout 15 --max-time 120 --proto =https --proto-redir =https -o "$d/setup.sh" "{url}"; '
-              f'else wget -O "$d/setup.sh" "{url}"; fi; '
-              f'echo "{digest}  $d/setup.sh" | sha256sum -c - && sh "$d/setup.sh"')
+    # Keep one URL and one short temporary path: some router SSH consoles
+    # truncate interactive lines around 510 bytes, dropping the closing quote.
+    script = ('set -eu;umask 077;export PATH=/opt/bin:/opt/sbin:$PATH;'
+              'f=$(mktemp /opt/tmp/xkm.XXXXXX);trap "rm -f \\"$f\\"" EXIT;'
+              f'u={url};if command -v curl >/dev/null;then '
+              'curl -q -fSL --max-time 120 --proto =https --proto-redir =https -o "$f" "$u";'
+              'else wget -O "$f" "$u";fi;'
+              f'echo "{digest}  $f"|sha256sum -c - && sh "$f"')
     return 'sh -c ' + shlex.quote(script) + '\n'
 
 

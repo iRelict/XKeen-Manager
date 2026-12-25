@@ -32,6 +32,8 @@ def main(shell):
         setup = work / (prefix + '-setup.sh')
         package = work / (prefix + '.tar.gz')
         command = (work / (prefix + '-command.txt')).read_text('utf8').strip()
+        assert len(command.encode('ascii')) <= 480, 'SSH console truncation risk'
+        assert command.count('https://github.com/') == 1
         assert command.startswith('sh -c ') and '\n' not in command and tag in command
         for f, source in ((setup, command), (package, setup.read_text('utf8'))):
             assert hashlib.sha256(f.read_bytes()).hexdigest() in source
@@ -45,9 +47,10 @@ def main(shell):
             path = work / tool
             path.write_text('#!/bin/sh\nset -eu\n'+body+'\n', encoding='utf8', newline='\n')
             path.chmod(0o755)
-        mock('mktemp', """case "$2" in
-    /opt/tmp/xkm-package.*) exec /usr/bin/mktemp -d "$MIRROR/xkm-package.XXXXXX";;
-    ./xkm-start.*) exec /usr/bin/mktemp -d "$MIRROR/xkm-start.XXXXXX";;
+        mock('mktemp', """case "$1" in
+    ./xkm.??????) exec /usr/bin/mktemp "$MIRROR/xkm.XXXXXX";;
+    -d) test "$2" = /opt/tmp/xkm-package.XXXXXX
+        exec /usr/bin/mktemp -d "$MIRROR/xkm-package.XXXXXX";;
     *) exit 99;;
 esac""")
         mock('curl', r'''while [ "$1" != -o ]; do shift; done
@@ -79,7 +82,7 @@ fi''')
                 bad.write_bytes(orig+b'corrupted')
             proc = subprocess.run([shell, '-c',command], cwd=work,env=env,input=b'from-terminal\n',
                                   capture_output=True,timeout=45)
-            assert not list(work.glob('xkm-start.*')) and not list(work.glob('xkm-package.*'))
+            assert not list(work.glob('xkm.??????')) and not list(work.glob('xkm-package.*'))
             if bad:
                 assert proc.returncode and not (work/'ran').exists()
                 bad.write_bytes(orig)
