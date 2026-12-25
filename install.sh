@@ -237,11 +237,26 @@ jq --argjson catalog "$(cat "$work/catalog.json")" -e \
 . "$package/opt/$backend/xray-config-snapshot.sh"
 original_tail=$work/previous-tail
 package_tail=$package/opt/etc/xray/configs/$tail
-if [ -e "$conf/$tail" ] || [ -L "$conf/$tail" ]; then
-    cmp -s "$conf/$tail" "$package_tail" || fail "Conflicting Xray fragment: $tail"
-fi
+# Uninstall keeps this outbound because live rules may still refer to it.
+# Older Windows test packages used CRLF. Compare the snapshot that will be
+# validated, then leave a matching fragment out of the publish/rollback list.
+[ ! -L "$conf/$tail" ] && { [ ! -e "$conf/$tail" ] || [ -f "$conf/$tail" ]; } ||
+    fail "Проверьте тип файла Xray: $tail"
 copy_xray_config_snapshot "$conf" "$work/configs" "$tail" "$original_tail"
-cp "$package_tail" "$work/configs/$tail"
+if [ -f "$original_tail" ]; then
+    if ! cmp -s "$original_tail" "$package_tail"; then
+        # Generate the two exact encodings from the trusted package only.
+        awk '{sub(/\r$/, ""); print}' "$package_tail" > "$work/tail.lf"
+        awk '{printf "%s\r\n", $0}' "$work/tail.lf" > "$work/tail.crlf"
+        cmp -s "$original_tail" "$work/tail.lf" || cmp -s "$original_tail" "$work/tail.crlf" ||
+            fail "Файл $tail отличается от шаблона Manager. Действующие настройки Xray сохранены."
+    fi
+    cp "$original_tail" "$work/configs/$tail"
+    awk -v file="etc/xray/configs/$tail" '$2 != file' "$work/files" > "$work/keep-tail"
+    mv "$work/keep-tail" "$work/files"
+else
+    cp "$package_tail" "$work/configs/$tail"
+fi
 validate_xray() {
     XRAY_LOCATION_ASSET="$assets" "$prefix/sbin/xray" run -test -confdir "$work/configs" ||
         fail 'Xray validation failed'

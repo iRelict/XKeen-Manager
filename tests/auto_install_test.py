@@ -252,7 +252,20 @@ exec /usr/bin/mv "$@" """)
     saved, = (s.opt/'var/backups').glob('xkm-uninstall.*/etc/xkeen-manager/profiles-test.json')
     assert saved.read_bytes()==before[state]
     assert 'не обнаружена' in remove('REMOVE\n', direct=True)
+    # The local Windows build used CRLF, while the GitHub tarball uses LF.
+    # A changed outbound must still stop installation before any publication.
+    tail = s.work / LIVE.parent / "99_xkm-category-tail.json"
+    original = tail.read_bytes()
+    assert b'blackhole' in original
+    tail.write_bytes(original.replace(b'blackhole', b'freedom'))
+    s.xkeen[tail] = tail.read_bytes()
+    refused = run(s, 'auto', answers=READY, success=False)
+    assert tail.name in refused and not web.exists() and not manager.exists()
+    crlf = original.replace(b'\r\n', b'\n').replace(b'\n', b'\r\n')
+    tail.write_bytes(crlf)
+    s.xkeen[tail] = crlf
     run(s, 'auto', answers=READY)
+    assert tail.read_bytes() == crlf
     assert web.joinpath('index.html').is_file() and saved.read_bytes()==before[state]
     print('PASS empty retry, cancel, service and cron rollback, archive, removal and reinstall')
 

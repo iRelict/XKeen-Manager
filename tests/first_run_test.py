@@ -294,6 +294,8 @@ def reinstall_managed_routes(s, args):
         dest.parent.mkdir(parents=True, exist_ok=True)
         path.rename(dest)
 
+    tail = s.work / LIVE.parent / "99_xkm-category-tail.json"
+    tail.write_bytes(tail.read_bytes().replace(b'\r\n', b'\n').replace(b'\n', b'\r\n'))
     s.xkeen = snapshot(p for p in (s.opt / "etc/xray").rglob("*") if p.is_file())
     changed = json.loads(generated)
     changed["routing"]["rules"].insert(0, {
