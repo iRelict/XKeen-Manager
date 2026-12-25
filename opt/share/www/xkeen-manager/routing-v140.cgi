@@ -115,6 +115,9 @@ if [ "$REQUEST_METHOD" = POST ]; then
         printf '%s\n' "$result" > /opt/var/log/xkeen-manager-routing-api.log
 
         case "$result" in
+            *"WARN: XKM_STATS_UNREACHABLE"*)
+                reply "200 OK" "Маршрутизация применена. Статистика недоступна на 127.0.0.1:10085."
+                ;;
             *"No changes required"*)
                 reply "200 OK" "Нет изменений"
                 ;;
@@ -129,6 +132,18 @@ if [ "$REQUEST_METHOD" = POST ]; then
         printf '%s\n' "$result" > /opt/var/log/xkeen-manager-routing-api.log
 
         case "$result" in
+            *"Traffic snapshot failed"*)
+                reply "500 Internal Server Error" "Не удалось сохранить счётчики. Проверьте xkeen-manager-traffic.log. Правила сохранены в прежнем виде."
+                ;;
+            *"Xray changed before publication"*)
+                reply "409 Conflict" "Xray перезапустился во время проверки. Обновите страницу."
+                ;;
+            *"Xray validation failed"*)
+                reply "400 Bad Request" "Xray отклонил правила. Проверьте файлы GeoSite и GeoIP и выбранные категории."
+                ;;
+            *"Rollback restart failed"*|*"Rollback file restore failed"*|*"Assignment restore failed"*)
+                reply "500 Internal Server Error" "Откат не завершён. Проверьте состояние XKeen и журнал маршрутизации."
+                ;;
             *"Another operation is running"*)
                 reply "409 Conflict" "Другая операция уже выполняется"
                 ;;

@@ -26,6 +26,7 @@
 644 etc/xkeen-manager/v140/backend/routing-options.jq
 755 etc/xkeen-manager/v140/backend/routing-prepare.sh
 644 etc/xkeen-manager/v140/backend/xray-config-snapshot.sh
+644 etc/xkeen-manager/v140/backend/stats-setup.sh
 644 etc/xkeen-manager/v140/dat-categories-fast.sh
 644 etc/xkeen-manager/v140/dat-categories.awk
 755 etc/xkeen-manager/v140/dat-category-cache.sh
@@ -93,3 +94,15 @@
 755 share/www/xkeen-manager/traffic.cgi
 644 share/www/xkeen-manager/traffic.js
 755 share/www/xkeen-manager/user-lists-v140.cgi
+644 etc/xkeen-manager/v140/backend/first-run.sh
+644 etc/xkeen-manager/v140/backend/first-run.json
+644 etc/xkeen-manager/v140/backend/vpn-probe.sh
+644 etc/xkeen-manager/v140/backend/first-profile.jq
+755 share/www/xkeen-manager/first-run.cgi
+755 share/www/xkeen-manager/certificate.cgi
+644 share/www/xkeen-manager/certificate.js
+644 share/www/xkeen-manager/first-run.html
+644 share/www/xkeen-manager/first-run.js
+644 share/www/xkeen-manager/first-run.css
+644 etc/xkeen-manager/v140/backend/first-apply.sh
+644 etc/xkeen-manager/v140/backend/first-vless.jq

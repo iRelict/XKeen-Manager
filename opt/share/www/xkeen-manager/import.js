@@ -1,4 +1,4 @@
-function parseImport(text, importing) {
+function parseImport(text, importing, nameField = null) {
     text = text.trim();
 
     if (!importing) return JSON.parse(text);
@@ -73,8 +73,9 @@ function parseImport(text, importing) {
             }
         }
 
-        if (!newName.value.trim()) {
-            newName.value = decodeURIComponent(url.hash.slice(1)) || address;
+        if (nameField === null) nameField = newName;
+        if (!nameField.value.trim()) {
+            nameField.value = decodeURIComponent(url.hash.slice(1)) || address;
         }
 
         return {

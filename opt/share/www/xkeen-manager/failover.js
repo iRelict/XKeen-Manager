@@ -5,6 +5,10 @@
     const style = document.createElement('style');
     style.textContent = `
         .xkm-failover { background:#171717; border:1px solid #333; border-radius:8px; padding:14px 16px; margin-bottom:16px; }
+        .xkm-flags { color:#3be682; font-size:.91em; font-weight:500; margin-inline-start:.85em; }
+        .xkm-flags:empty {display:none}
+        .xkm-flags span {display:inline-block; margin-inline-end:1em}
+        @media(max-width:640px){.xkm-flags:not(:empty){display:block;margin:6px 0 0 1.1em}}
         .xkm-failover summary { cursor:pointer; font-weight:600; }
         .xkm-failover-fields { display:flex; flex-wrap:wrap; align-items:end; gap:12px; border:0; margin:14px 0 0; padding:0; min-width:0; }
         .xkm-failover-fields label { display:grid; gap:5px; min-width:0; max-width:100%; }
@@ -23,7 +27,7 @@
     const panel = document.createElement('details');
     panel.className = 'xkm-failover';
     panel.innerHTML = `
-        <summary>${xkmT('failover_title')}</summary>
+        <summary>${xkmT('failover_title')}<span class="xkm-flags" aria-live="polite"></span></summary>
         <form>
             <fieldset class="xkm-failover-fields" disabled>
                 <label>${xkmT('failover_primary')} <select name="primary"></select></label>
@@ -88,6 +92,15 @@
 
     function showStatus({config, status}) {
         saved = config;
+        const flags = panel.querySelector('summary .xkm-flags');
+        flags.replaceChildren();
+        if (config.enabled === true) {
+            for (const key of config.autoReturn === true ? ['failover_on_badge','return_badge'] : ['failover_on_badge']) {
+                const item = document.createElement('span');
+                item.textContent = xkmT(key);
+                flags.append(item);
+            }
+        }
         toggle.setAttribute('aria-pressed', String(config.enabled));
         toggle.textContent = xkmT(config.enabled ? 'failover_turn_off' : 'failover_turn_on');
         autoReturn.disabled = !config.enabled;

@@ -45,6 +45,7 @@ auth.require = ( "/xkeen-manager/" => ( "method" => "digest", "realm" => "XKeen 
             executable(tools / 'chmod', 'test -e "$2"')
         executable(tools / 'sleep', 'exit 0')
         executable(tools / 'netstat', """
+printf 'tcp6 0 0 :::8443 :::* LISTEN\\n'
 printf 'tcp 0 0 192.168.10.1:8444 0.0.0.0:* LISTEN\\n'
 if grep -q '^server.port = 8080' opt/etc/lighttpd/conf.d/99-xkeen-manager.conf; then
     echo 'tcp 0 0 192.168.10.1:8080 0.0.0.0:* LISTEN'
@@ -117,7 +118,7 @@ def tls_loopback(lab):
 
 def check(lab):
     initial = lab.panel.read_bytes()
-    lab.run(answers='8444\n', success=False)
+    lab.run(answers='8444\nN\n')
     lab.run(answers='8445\nn\n')
     # No setup for a wildcard bind or pre-existing manual TLS.
     lab.panel.write_bytes(initial.replace(IP.encode(), b'0.0.0.0'))
@@ -144,7 +145,7 @@ def check(lab):
     lab.panel.write_bytes(old)
     custom.unlink()
     assert lab.panel.read_bytes() == initial and not lab.db.exists()
-    result = lab.run(answers='\ny\n')
+    result = lab.run(answers='8444\n8445\ny\n')
     print('PASS setup and live certificate checks', flush=True)
     ca = lab.db / 'ca.pem'
     cert = lab.db / 'server.pem'

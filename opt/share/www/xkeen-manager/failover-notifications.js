@@ -6,7 +6,7 @@
     panel.className = 'xkm-notifications';
     const t = xkmT;
     panel.innerHTML = `
-        <summary>${t('notification_title')}</summary>
+        <summary>${t('notification_title')}<span class="xkm-flags" aria-live="polite"></span></summary>
         <p>${t('notification_help')}</p>
         <p class="notification-load" role="status"></p>
         <div class="notification-channels"></div>
@@ -57,11 +57,27 @@
             ['to', 'notification_to', 'email', 256]
         ]
     };
+    const flags = panel.querySelector('summary .xkm-flags');
+    let revision = 0;
+    function savedChannels(data) {
+        revision++;
+        flags.replaceChildren();
+        for (const [channel, key] of [['telegram','telegram_badge'], ['smtp','email_badge']]) {
+            if (data[channel]?.enabled !== true) continue;
+            const item = document.createElement('span');
+            item.textContent = t(key);
+            flags.append(item);
+        }
+    }
+    request(null, '?summary').then(data => {
+        if (revision === 0) savedChannels(data);
+    }).catch(() => { /* Opening the panel retries and reports configuration errors. */ });
+
     let loaded = false;
     let loading = false;
 
-    async function request(values) {
-        const response = await fetch('failover-notifications.cgi', {
+    async function request(values, suffix = '') {
+        const response = await fetch('failover-notifications.cgi' + suffix, {
             method: values ? 'POST' : 'GET', cache: 'no-store',
             headers: {'X-XKeen-Manager': '1', 'Content-Type': 'application/json'},
             body: values && JSON.stringify(values)
@@ -240,6 +256,7 @@
             status.textContent = values.action === 'lookup' ? t('loading') : '';
             try {
                 const data = await request({channel, ...values});
+                if (typeof values.enabled === 'boolean') savedChannels(data);
                 const message = onSuccess?.(data) || success;
                 status.removeAttribute('data-error');
                 status.textContent = t(message);
@@ -347,6 +364,7 @@
         loadStatus.textContent = t('loading');
         try {
             const data = await request();
+            savedChannels(data);
             const writable = data.writable && location.protocol === 'https:';
             for (const channel of Object.keys(fields)) {
                 container.append(channelForm(channel, data[channel], writable, data.interfaces || [], data.interfaceInfo || {}));

@@ -9,7 +9,7 @@ printf 'Content-Type: application/json\r\n'
 printf 'Cache-Control: no-store\r\n\r\n'
 
 for file in /opt/etc/xray/04_outbounds_*.bak; do
-    [ -f "$file" ] || continue
+    [ -f "$file" ] && [ ! -L "$file" ] || continue
 
     name="${file##*/}"
     name="${name#04_outbounds_}"

@@ -54,7 +54,14 @@ done
 
 raw=$(timeout 8 /opt/sbin/xray api statsquery \
     --server=127.0.0.1:10085 \
-    -pattern 'outbound>>>vless-reality>>>traffic>>>' 9>&-)
+    -pattern 'outbound>>>vless-reality>>>traffic>>>' 9>&- 2>&1) || {
+    case "$raw" in
+        *"failed to dial 127.0.0.1:10085"*)
+            echo "XKM_STATS_UNREACHABLE" >&2
+            exit 75 ;;
+        *) echo "Xray statsquery failed" >&2; exit 1 ;;
+    esac
+}
 
 sample=$(printf '%s' "$raw" | jq -ce '
     .stat as $s |

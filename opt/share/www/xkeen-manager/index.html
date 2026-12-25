@@ -65,22 +65,47 @@ input{width:100%;min-width:110px;background:#151515;color:#e5e9f0;border:1px sol
 .xkm-asn li.routing-draft-change select{color:#ffda69}
 .xkm-asn li.routing-draft-change select{border-color:#a98b43}
 @media(max-width:480px){.xkm-asn li{grid-template-columns:minmax(0,1fr) auto}.xkm-asn li select{grid-row:2;grid-column:1/-1}}
+.panel-tools{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-left:auto}
+#ca-open{font-size:14px;padding:8px 12px}
+#ca-info{box-sizing:border-box;width:min(560px,92vw);max-height:88vh;overflow:auto;padding:22px;border:1px solid #414a55;border-radius:12px;color:#e5edf5;background:#17191d;font-size:15px;line-height:1.45}
+#ca-info::backdrop{background:#000a}
+#ca-info h2{margin:0 0 10px;font-size:21px}
+#ca-info pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;background:#0b0c0f;padding:10px;border-radius:5px;user-select:all}
+#ca-info li{margin-block:9px}
+#ca-info ol{padding-left:22px}
+#ca-info form{display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap}
+#ca-info a{color:#7ac4ff}
 </style>
 </head>
 <body>
 
 <header>
 <div>
-<h1>XKeen Manager <span class="manager-version">v1.6.17</span></h1>
+<h1>XKeen Manager <span class="manager-version">v1.6.18</span></h1>
 <div id="status" data-i18n="loading">Загрузка...</div>
 </div>
+<div class="panel-tools">
+<button type="button" id="ca-open" data-i18n="ca_button" aria-haspopup="dialog">Сертификат HTTPS</button>
 <label class="language-picker" for="xkm-language"><span data-i18n="language">Язык</span> <select id="xkm-language"><option value="ru">RU</option><option value="en">EN</option></select></label>
+</div>
 <div class="toolbar">
 <button class="primary" disabled data-i18n="add_profile_2">＋ Добавить профиль</button>
 <button disabled data-i18n="check_all">Проверить все</button>
 <button onclick="loadProfiles()" data-i18n="refresh_list">⟳ Обновить список</button>
 </div>
 </header>
+<dialog id="ca-info" aria-labelledby="ca-title">
+<h2 id="ca-title"></h2>
+<p id="ca-intro"></p>
+<pre>openssl x509 -in /opt/etc/xkeen-manager-https/ca.pem -noout -fingerprint -sha256</pre>
+<div role="status" id="ca-status"></div>
+<pre id="ca-sha" hidden></pre>
+<ol id="ca-guide"></ol>
+<form method="dialog">
+<button type="button" id="ca-get" class="primary" disabled></button>
+<button id="ca-close"></button>
+</form>
+</dialog>
 
 <div class="table-wrap">
 <table>
@@ -102,17 +127,17 @@ input{width:100%;min-width:110px;background:#151515;color:#e5e9f0;border:1px sol
 </table>
 </div>
 
-<script src="locale-ru.js?v=1.6.17"></script>
-<script src="locale-en.js?v=1.6.17"></script>
+<script src="locale-ru.js?v=1.6.18-r4"></script>
+<script src="locale-en.js?v=1.6.18-r4"></script>
 <script src="dialogs.js?v=1.6.2"></script>
 <script src="locale-v140.js?v=1.6.2"></script>
 <script src="control.js?v=1.6.2"></script>
 <script src="metadata.js?v=1.6.2"></script>
 <script src="configs.js?v=1.6.2"></script>
-<script src="import.js"></script>
+<script src="import.js?v=1.6.18"></script>
 <script src="checks.js?v=1.6.2"></script>
 <script src="highlight.js"></script>
-<script src="traffic.js?v=1.6.17"></script>
+<script src="traffic.js?v=1.6.18-r4"></script>
 <script>
 const tbody = document.getElementById('profiles');
 const status = document.getElementById('status');
@@ -179,12 +204,13 @@ async function loadProfiles(){
 
 loadProfiles();
 </script>
-<script src="navigation-v140.js?v=1.6.17"></script>
-<script src="failover.js?v=1.6.13"></script>
-<script src="failover-notifications.js?v=1.6.17"></script>
+<script src="navigation-v140.js?v=1.6.18-r3"></script>
+<script src="certificate.js?v=1.6.18-r5"></script>
+<script src="failover.js?v=1.6.18-r4"></script>
+<script src="failover-notifications.js?v=1.6.18-r4"></script>
 <script src="category-status-v140.js"></script>
 <script src="dat-reference-v140.js"></script>
-<script src="routing-v140.js?v=1.6.17"></script>
-<script src="sources-v140.js?v=1.6.17"></script>
+<script src="routing-v140.js?v=1.6.18"></script>
+<script src="sources-v140.js?v=1.6.18"></script>
 </body>
 </html>

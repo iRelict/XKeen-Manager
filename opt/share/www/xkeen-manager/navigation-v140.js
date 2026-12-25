@@ -47,7 +47,7 @@
             font-size:13px;
             max-width:100%;
         }
-        .xkm-masthead .language-picker { justify-self:end; }
+        .xkm-masthead .panel-tools { justify-self:end; justify-content:flex-end; }
         .xkm-nav {
             align-self:end;
             display:flex;
@@ -76,29 +76,20 @@
             margin-bottom:18px;
         }
         @media(max-width:1120px) {
+            .xkm-masthead { grid-template-columns:minmax(0,1fr) auto; gap:4px 16px; --header-inset:6px; }
             .xkm-masthead h1 { font-size:19px; }
-            .xkm-nav button { padding:9px 12px; }
+            .xkm-nav { grid-column:1/-1; order:1; gap:0; }
+            .xkm-nav button { padding:8px 16px; }
         }
-        @media(max-width:1000px) {
-            .xkm-masthead { grid-template-columns:minmax(0,1fr) auto; gap:4px 8px; --header-inset:6px; }
-            .xkm-masthead > div:first-child { display:contents; }
-            .xkm-masthead .language-picker { grid-column:2; grid-row:1; }
+        @media(max-width:680px) {
+            .xkm-masthead { grid-template-columns:minmax(0,1fr); }
             .xkm-masthead h1 { font-size:18px; }
             .xkm-masthead #status { font-size:13px; overflow-wrap:anywhere; }
-            .xkm-masthead #status, .xkm-traffic, .xkm-nav { grid-column:1/-1; }
-            .xkm-nav { gap:0; }
             .xkm-nav button {
-                padding:8px 5px;
+                padding-inline:5px;
                 font-size:clamp(11px, 3.4vw, 14px);
                 white-space:normal;
             }
-        }
-        @media(min-width:600px) and (max-width:1000px) {
-            .xkm-masthead { grid-template-columns:auto minmax(0,1fr) auto; gap:4px 16px; }
-            .xkm-masthead .language-picker { grid-column:3; }
-            .xkm-masthead #status { grid-column:1; align-self:center; max-width:40vw; }
-            .xkm-masthead .xkm-traffic { grid-column:2/-1; }
-            .xkm-nav button { padding-inline:16px; }
         }
         @media(max-width:420px) {
             .xkm-masthead .language-picker span { display:none; }
@@ -128,7 +119,7 @@
     ];
 
     header.classList.add('xkm-masthead');
-    header.querySelector('.language-picker').before(nav);
+    header.querySelector('.panel-tools').before(nav);
 
     // Keep sticky controls and in-page links aligned after the status or language wraps.
     const measure = () => {

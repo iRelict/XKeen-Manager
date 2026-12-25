@@ -1,5 +1,6 @@
 (() => {
     let data = null;
+    let offline = false;
     let loading = false;
     let pending = false;
     let period = 'month';
@@ -58,8 +59,9 @@
     document.getElementById('status').after(panel);
 
     function renderCell(cell) {
-        if (!data) {
+        if (!data || (offline && !data[cell.dataset.trafficProfile])) {
             cell.textContent = '—';
+            cell.title = offline ? xkmT('traffic_missing') : '';
             return;
         }
 
@@ -89,6 +91,13 @@
         document.querySelectorAll('[data-traffic-profile]')
             .forEach(renderCell);
 
+        if (offline) {
+            summary.textContent = xkmT("traffic_missing") +
+                (data && Object.keys(data).length ? " · " + xkmT("traffic_saved") : "");
+            summary.title = xkmT("traffic_repair");
+            summary.style.color = "#ffc668";
+            return;
+        }
         if (!data) return;
 
         let up = 0, down = 0;
@@ -124,7 +133,13 @@
                 headers: {'X-XKeen-Manager': '1'}
             });
 
+            if (response.status === 503 && (await response.json()).error === 'stats_unreachable') {
+                offline = true;
+                render();
+                return;
+            }
             if (!response.ok) throw new Error(response.status);
+            offline = response.headers?.get?.('X-XKeen-Stats') === 'offline';
 
             data = (await response.json()).profiles;
             render();

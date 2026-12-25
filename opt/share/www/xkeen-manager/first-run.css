@@ -1,0 +1,35 @@
+*{box-sizing:border-box}
+body{margin:0 auto;padding:0 20px 36px;max-width:780px;background:#0a0a0a;color:#e5e9f0;font:16px/1.45 Arial,sans-serif;color-scheme:dark}
+header{display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #344050;padding:20px 0;font-size:21px}
+main{margin:28px 0;background:#141414;border:1px solid #343434;border-radius:12px;padding:clamp(16px,4vw,32px)}
+h1{font-size:clamp(22px,4vw,29px);line-height:1.2;margin:0}
+p,small,#filename{color:#aab5c4}
+small{display:block;font-size:14px;font-weight:400;margin-top:4px}
+header small{display:inline}
+label,legend{display:block;font-weight:bold}
+form>label{margin:19px 0 6px}
+button,input,.upload,a{font:inherit;border:1px solid #414a55;border-radius:6px;padding:10px 14px}
+input[type=text],input[type=password]{background:#090909;color:inherit;width:100%;min-width:0}
+button,.upload,a{color:inherit;background:#1a2027;cursor:pointer}
+button:hover,.upload:hover{border-color:#65baff}
+button:disabled{opacity:.55;cursor:wait}
+#start,a{font-weight:bold;background:#086fce;color:white;border-color:#2996f3;text-decoration:none}
+#start{width:100%;padding:12px}
+header button,.upload,#filename{font-size:14px}
+.upload{position:relative;display:inline-block;margin:10px 6px 6px 0}
+.upload input{position:absolute;inset:0;opacity:0;width:100%;cursor:pointer}
+.upload:focus-within,:focus-visible{outline:2px solid #79bdff;outline-offset:3px}
+#filename,#progress{overflow-wrap:anywhere}
+fieldset{border:0;margin:20px 0 0;padding:0;min-width:0}
+legend{padding:0}
+.choice{cursor:pointer;display:flex;align-items:flex-start;gap:10px;border:1px solid #414a55;border-radius:8px;margin:9px 0;padding:12px}
+.choice:has(:checked){background:#10263b;border-color:#58a3fb;color:#82bfff}
+input[type=radio]{flex:none;width:17px;height:17px;accent-color:#58a3fb}
+.notice{font-size:14px}
+#progress:empty{margin:0}
+#progress[data-state=error]{color:#ff9797}
+#progress[data-state=ok]{color:#53e89b}
+
+#library,#new-exit>label[for]{display:block;margin:18px 0 6px}
+#library[hidden],#new-exit[hidden]{display:none}
+#existing{width:100%;margin-top:7px;background:#090909;color:inherit;padding:10px;font:inherit;border:1px solid #414a55;border-radius:6px}

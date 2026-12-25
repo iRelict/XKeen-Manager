@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Первый VPN · XKeen Manager</title>
+<link rel="stylesheet" href="first-run.css?v=1.6.18">
+</head>
+<body>
+<header><strong>XKeen Manager <small>1.6.18</small></strong><button type="button" id="lang" lang="en">English</button></header>
+<main>
+<h1 data-en="Add your first VPN profile">Добавьте первый VPN-профиль</h1>
+<p data-en="XKeen has left two blank files. Manager will back them up, prepare Xray and start XKeen after your confirmation.">В XKeen пока две заготовки. Manager сохранит их копии, подготовит конфигурацию Xray и запустит XKeen после вашего подтверждения.</p>
+<p data-en="For traffic statistics, Manager adds 98_xkm-stats.json on first connection if needed.">При первом подключении Manager сам добавит файл 98_xkm-stats.json для статистики, если она ещё не включена.</p>
+<form id="wizard" autocomplete="off" action="about:blank" method="post">
+<div id="library" hidden>
+<label for="existing" data-en="Saved VPN profile">Сохранённый VPN-профиль</label>
+<select id="existing"></select>
+<small data-en="Check the selected profile before starting. The saved file is kept intact.">При запуске мастер проверит выбранный профиль. Исходный файл сохранится.</small>
+</div>
+<div id="new-exit">
+<label for="profile" data-en="Profile name">Имя профиля</label>
+<input id="profile" maxlength="48" type="text" value="VPN-1" required pattern="[a-zA-Z0-9_\-]{1,48}" aria-describedby="hint">
+<small id="hint" data-en="Latin letters, digits, hyphens and underscores.">Латинские буквы, цифры, дефис и подчёркивание.</small>
+<label for="link" data-en="VLESS link or outbound JSON">Ссылка VLESS или JSON с настройками подключения</label>
+<input id="link" type="password" maxlength="122880" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="vless://…" aria-describedby="formats">
+<label class="reveal"><input type="checkbox" id="reveal" aria-controls="link"> <span data-en="Show link or JSON on this screen">Показать ссылку или JSON на экране</span></label>
+<small id="summary" aria-live="polite"></small>
+<small id="formats" data-en="VLESS over TCP/RAW with REALITY or TLS. You can also load a JSON file with one VLESS outbound.">VLESS через TCP/RAW с REALITY или TLS. Можно открыть JSON-файл с одним выходом VLESS.</small>
+<label class="upload"><span data-en="Choose JSON file">Выбрать файл JSON</span><input id="file" type="file" accept=".json,application/json"></label>
+<span id="filename"></span>
+</div>
+<fieldset>
+<legend data-en="Which traffic should use the VPN?">Какой трафик направить через VPN?</legend>
+<label class="choice"><input type="radio" name="mode" value="selective"><span><b data-en="Selected sites and IPs">Выборочно</b><small data-en="Choose sites and IPs in the panel later. For now, only forced proxy traffic goes through VPN.">Сайты и IP выберете в панели. Пока через VPN идёт только трафик, принудительно направленный в прокси XKeen.</small></span></label>
+<label class="choice"><input type="radio" name="mode" value="foreign" checked><span><b data-en="All foreign traffic">Весь зарубежный трафик через VPN</b><small data-en="Local networks and Russian IPs connect directly. Other traffic handled by XKeen uses VPN.">Локальные сети и российские IP идут напрямую. Остальной трафик, который обрабатывает XKeen, пойдёт через VPN.</small></span></label>
+</fieldset>
+<p class="notice" data-en="Applying may briefly interrupt connections. Manager tests Xray and sends a request via the VPN to a public connectivity service. If it fails, you can correct the profile.">При запуске связь может ненадолго прерваться. Manager проверит Xray и отправит пробный запрос через VPN во внешний сервис. Если проверка не пройдёт, вы сможете исправить профиль.</p>
+<button type="submit" id="start" disabled data-en="Check and start">Проверить и запустить</button>
+</form>
+<p id="progress" role="status" aria-live="polite"></p>
+<a id="continue" href="./index.html" hidden data-en="Open Manager →">Открыть панель →</a>
+<noscript>Включите JavaScript для настройки VPN.</noscript>
+</main>
+<script src="locale-ru.js?v=1.6.18"></script>
+<script src="locale-en.js?v=1.6.18"></script>
+<script src="locale-v140.js?v=1.6.2"></script>
+<script src="import.js?v=1.6.18"></script>
+<script src="first-run.js?v=1.6.18-r6"></script>
+</body>
+</html>

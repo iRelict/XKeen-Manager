@@ -513,6 +513,85 @@ def verify_ad_block(fixture):
     print("PASS off, unsupported ad lists, and profile references")
 
 
+def verify_factory_switch(stand):
+    work = stand.work
+    sample = read(ROOT / BACKEND / "first-run.json")
+    catalog = [
+        {"ref": "ext:geosite_refilter.dat:refilter", "kind": "domain", "name": "refilter"},
+        {"ref": "ext:geoip_refilter.dat:refilter", "kind": "ip", "name": "refilter"},
+    ]
+    ads = ["ext:geosite_v2fly.dat:" + key for key in
+           ("category-ads","category-ads-all","category-ads-and-telemetry","category-ads-ir")]
+    catalog.extend({"ref": ref, "kind": "domain", "name": ref.split(":")[-1]} for ref in ads)
+    write_assets(work, sample, catalog)
+    write(work / BACKEND / "routing-catalog.json", catalog)
+    for old in (True, False):
+        base = deepcopy(sample)
+        rules = base["routing"]["rules"]
+        assert rules[1]["ip"] == [PRIVATE]
+        if old:
+            # Reproduce the exact original pre-release template.
+            rules.insert(3, rules.pop(1))
+        for path in (work / BACKEND / "routing-original.json", work / MANAGER / "routing-original.json"):
+            write(path, base)
+        current = deepcopy(sample)
+        current["routing"]["rules"] = [deepcopy(sample["routing"]["rules"][n]) for n in (0,1,4,5)]
+        current["routing"]["rules"][-1]["outboundTag"] = "vless-reality"
+        write(work / LIVE, current)
+        for file in (STATE, MANAGER / "routing-profiles.json"):
+            (work / file).unlink(missing_ok=True)
+        for blocked in (True, False):
+            for mode in ("selective", "foreign"):
+                chosen = {"vpn":[row["ref"] for row in catalog[:2]] if mode=="selective" else [],
+                          "direct":[], "block":[], "ads":ads if blocked else []}
+                stand.apply(chosen, options={"mode":mode,"asnEnabled":False})
+                live = read(work / LIVE)["routing"]["rules"]
+                assert live[0]==current["routing"]["rules"][0]
+                assert live[1]["ip"]==["ext:geoip_v2fly.dat:private"]
+                assert live[-1]["outboundTag"]==("direct" if mode=="selective" else "vless-reality")
+                for row in catalog[:2]:
+                    assert any(row["ref"] in rule.get(row["kind"],[]) for rule in live)==(mode=="selective")
+                assert any(rule.get("ruleTag")=="xkm-category-ads-domain" for rule in live)==blocked
+                assert stand.routing()["options"]["mode"]==mode
+        assert read(work / BACKEND / "routing-original.json")==base
+    # Running Xray without the optional statistics listener on fresh Entware.
+    (work / "test-pid").write_text("101\n", encoding="utf-8")
+    script(work / MANAGER / "traffic.sh", 'echo XKM_STATS_UNREACHABLE >&2; exit 75')
+    script(work / "opt/sbin/xray", 'echo "failed to dial 127.0.0.1:10085" >&2; exit 1')
+    payload = dict(vpn=[row["ref"] for row in catalog[:2]],direct=[],block=[],ads=ads)
+    answer = stand.apply(payload, options={"mode":"selective","asnEnabled":False})
+    assert "10085" in answer["message"] and stand.routing()["options"]["mode"]=="selective"
+    assert (work / "test-pid").read_text().strip()=="102"
+    # A missing replacement process, another collector error or newly broken API
+    # must still prevent a successful reply.
+    before = (work / LIVE).read_bytes()
+    target = {"mode":"foreign","asnEnabled":False}
+    script(work / MANAGER / "traffic.sh", 'exit 1')
+    stand.apply(dict(payload,vpn=[]),options=target,status=500)
+    assert (work / LIVE).read_bytes()==before
+    script(work / MANAGER / "traffic.sh", ':')
+    script(work / "opt/sbin/xkeen", 'echo 103 > test-pid')
+    stand.apply(dict(payload,vpn=[]),options=target,status=500)
+    assert (work / LIVE).read_bytes()==before
+    # No changes if the restart script returns success but does not replace Xray.
+    script(work / MANAGER / "traffic.sh", 'echo XKM_STATS_UNREACHABLE >&2; exit 75')
+    script(work / "opt/sbin/xkeen", ':')
+    stand.apply(dict(payload,vpn=[]),options=target,status=500)
+    assert (work / LIVE).read_bytes()==before
+    print("PASS offline stats permit a validated restart, other traffic and restart errors still abort")
+    # Leave unrelated operator rules in place for the normal priority checks.
+    custom = deepcopy(base)
+    original_rules = custom["routing"]["rules"]
+    original_rules.insert(3, original_rules.pop(1))
+    original_rules[0]["ruleTag"]="operator"
+    write(work / BACKEND / "routing-original.json", custom)
+    result = subprocess.run([str(stand.shell), "-c", 'bin/jq --argjson catalog "$(cat "$1")" -f "$2" "$3"',
+        "sh", BACKEND/"routing-catalog.json",BACKEND/"routing-catalog.jq",BACKEND/"routing-original.json"],
+        env=stand.env, cwd=work, capture_output=True, check=True, timeout=20)
+    assert json.loads(result.stdout)["routing"]["rules"][3]["ip"] == [PRIVATE]
+    print("PASS old and new first-run templates: foreign/selective with Re:filter and ads on/off")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--shell", default="sh")
@@ -530,7 +609,7 @@ def main():
         parser.error("Provide working sh and jq executables, and optionally Xray.")
     for model in ("KN-1011", "NC-1012"):
         print(model, flush=True)
-        checks = ("selective", "foreign", "catalog", "ads")
+        checks = ("selective", "foreign", "catalog", "ads", "wizard")
         if args.catalog_only:
             checks = ("catalog",)
         elif args.selective_only:
@@ -540,7 +619,9 @@ def main():
         for check in checks:
             with tempfile.TemporaryDirectory(prefix="xkeen-category-" + check + "-") as directory:
                 stand = Fixture(Path(directory), model, (Path(sh), Path(jq), xray, args.tools))
-                if check == "foreign":
+                if check == "wizard":
+                    verify_factory_switch(stand)
+                elif check == "foreign":
                     selected, manual = verify_priorities(stand, xray)
                     verify_api(stand, selected, manual)
                 elif check == "selective":

@@ -1,5 +1,13 @@
 window.xkmLocales = window.xkmLocales || {};
 window.xkmLocales.ru = Object.freeze({
+    "failover_on_badge": "Резервирование включено",
+    "return_badge": "Автовозврат",
+    "telegram_badge": "Телеграм",
+    "email_badge": "Е-маил",
+    "ca_button": "Сертификат HTTPS",
+    "traffic_missing": "Статистика Xray недоступна",
+    "traffic_saved": "Показаны сохранённые значения",
+    "traffic_repair": "Проверьте API 127.0.0.1:10085. В установщике выберите обновление и включите счётчики Xray.",
     "failover_title": "Резервирование VPN",
     "failover_turn_on": "Выключено · Включить",
     "failover_turn_off": "Включено · Выключить",

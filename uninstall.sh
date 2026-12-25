@@ -7,7 +7,10 @@ fail() {
     exit 1
 }
 
-[ "$#" -eq 0 ] || fail 'Usage: sh uninstall.sh'
+case "$#:${1:-}" in
+    0:|1:--auto) ;;
+    *) fail 'Usage: sh uninstall.sh [--auto]' ;;
+esac
 package=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
 prefix=$(CDPATH= cd -P -- "${XKM_OPT_DIR:-/opt}" && pwd -P) || fail 'Opt directory is missing'
 export PATH="$prefix/sbin:$prefix/bin:$PATH"
@@ -17,10 +20,38 @@ command -v flock >/dev/null || fail 'Missing dependency: flock'
 
 manager=etc/xkeen-manager
 web=share/www/xkeen-manager
+private=no
+if [ -e "$prefix/etc/xkm-web" ] || [ -L "$prefix/etc/xkm-web" ]; then
+    [ -f "$prefix/etc/xkm-web/managed" ] && [ ! -L "$prefix/etc/xkm-web" ] ||
+        fail 'Неизвестный каталог /opt/etc/xkm-web. Удаление остановлено.'
+    private=yes
+elif [ "${1:-}" = --auto ]; then
+    for name in "$prefix/$manager" "$prefix/$web"; do
+        [ ! -L "$name" ] || fail "Проверьте ссылку $name"
+        if [ -e "$name" ]; then
+            [ -d "$name" ] || fail "Проверьте файл $name"
+            contents=$(find "$name" -mindepth 1 ! -type d -print) || fail "Ошибка чтения $name"
+            [ -z "$contents" ] || fail "В $name найдены файлы без выделенной службы. Сохраните данные и проверьте установку вручную."
+        fi
+    done
+    [ ! -e "$prefix/etc/init.d/S89xkm-web" ] && [ ! -e "$prefix/etc/xkeen-manager-https" ] ||
+        fail 'Найдены настройки службы или HTTPS. Проверьте прежнюю установку.'
+    echo 'Установленная панель не обнаружена. Пустые каталоги не мешают установке. Запустите установщик заново.'
+    exit 0
+fi
 [ -d "$prefix/$manager" ] || [ -d "$prefix/$web" ] || {
     printf '%s\n' 'No manager installation found.'
     exit 0
 }
+
+if [ "$private" = yes ]; then
+    printf '%s\n' 'Удаление XKeen Manager: панель HTTPS, её автозапуск и задания cron с меткой # xkm-auto.' \
+        'Файлы Manager, включая данные и сертификаты, будут перенесены в /opt/var/backups/.' \
+        'XKeen, Xray, VPN-профили и правила останутся на месте.'
+    printf '%s ' 'Для удаления введите REMOVE и нажмите Enter. Enter без ввода — отмена:'
+    IFS= read -r answer || answer=''
+    [ "$answer" = REMOVE ] || { echo 'Удаление отменено.'; exit 0; }
+fi
 
 mkdir -p "$prefix/var/run" "$prefix/var/backups"
 exec 9>>"$prefix/var/run/xkeen-manager.flock"
@@ -33,6 +64,11 @@ if [ -d "$prefix/$manager/v140" ]; then
     exec 5>>"$prefix/$manager/v140/repository-download.lock"
     exec 4>>"$prefix/$manager/v140/user-lists.lock"
     flock -n 6 && flock -n 5 && flock -n 4 || fail 'Another manager operation is running'
+fi
+
+if [ "$private" = yes ]; then
+    . "$package/tools/uninstall-auto.sh"
+    fail 'Удаление не завершено.'
 fi
 
 backup=$(mktemp -d "$prefix/var/backups/xkm-uninstall.XXXXXX")

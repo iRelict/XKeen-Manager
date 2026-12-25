@@ -37,6 +37,18 @@ read_config() {
     fi
 }
 
+# Collapsed summary: read saved switches only. Do not query interfaces or
+# transmit account names, addresses, tokens or access confirmation codes.
+if [ "${REQUEST_METHOD:-}" = GET ] && [ "${QUERY_STRING:-}" = summary ]; then
+    read_config
+    headers '200 OK'
+    jq -cs '
+        def active: type=="object" and .enabled!=false;
+        (.[0] // {}) | {telegram:{enabled:(.telegram|active)},smtp:{enabled:(.smtp|active)}}
+    ' "$source"
+    exit 0
+fi
+
 # Enumerate kernel names locally; never take a device list from the browser.
 interfaces=$(
     for device in /sys/class/net/*; do

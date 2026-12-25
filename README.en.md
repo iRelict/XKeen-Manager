@@ -1,24 +1,33 @@
-# XKeen Manager v1.6.17
+# XKeen Manager v1.6.18
 
 [Русский README](README.md) · [Detailed guide in Russian](INSTALL.md) · [Changelog](CHANGELOG.md) · [Screenshots](#screenshots) · [MIT license](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md)
 
 XKeen Manager is a local web interface for an existing XKeen and Xray setup on Keenetic and Netcraze devices with Entware. The interface uses lighttpd and CGI. You can switch between Russian and English, and the browser remembers your choice.
 
+## [One-command setup](INSTALL.md#мастер-установки-одной-командой)
+
+**[Pre-release v1.6.18-rc.1](https://github.com/iRelict/XKeen-Manager/releases/tag/v1.6.18-rc.1)** · [Download the SSH command](https://github.com/iRelict/XKeen-Manager/releases/download/v1.6.18-rc.1/xkeen-manager-v1.6.18-rc.1-command.txt)
+
+Back up your settings. Copy the one-line command from the release page into an Entware SSH session as `root`. The command verifies the setup script and the package using SHA-256. The panel displays version 1.6.18.
+
+Run `sh install.sh auto` in the extracted package. On a clean device the wizard offers installation. If Manager is installed, choose **1** to update, **2** to uninstall with a backup or **0** to exit. Removal requires typing `REMOVE`.
+
+Leave the two original template files on a fresh XKeen + Xray installation. Paste one VLESS URI at the hidden SSH prompt (REALITY or TLS over TCP/RAW). Manager validates Xray, probes the VPN, starts XKeen and selects foreign routing. Press Enter without a link to finish in the HTTPS wizard instead. Run the same command and choose 1 to resume a pending setup.
+
 ## Quick start
 
-Download **`xkeen-manager-v1.6.17.tar.gz`** and the matching `.sha256` file. Verify the archive with `sha256sum -c xkeen-manager-v1.6.17.tar.gz.sha256`. Back up your configuration and follow the [installation checklist](INSTALL.md#перед-запуском). Run one command from the extracted directory:
+Download **`xkeen-manager-v1.6.18-rc.1.tar.gz`** and the matching `.sha256` file. Verify the archive with `sha256sum -c xkeen-manager-v1.6.18-rc.1.tar.gz.sha256`. Back up your configuration and follow the [installation checklist](INSTALL.md#перед-запуском). Run one command from the extracted directory:
 
 | Task | Command |
 | --- | --- |
 | First install on a working XKeen and Xray system | `sh install.sh install` |
 | Update an existing installation, including 1.6.16, or reinstall with retained state | `sh install.sh update` |
 | Configure HTTPS for an installed panel | `sh install.sh https` |
-| Remove program files and retain user data | `sh uninstall.sh` |
+| Uninstall Manager with a backup | `sh uninstall.sh` · [details](INSTALL.md#удаление-и-повторная-установка) |
 
-### What's new in 1.6.17
+### What's new in 1.6.18
 
-- **V2Fly GeoSite.** The installer verifies all four system categories using Xray and registers only missing entries. A complete database works offline. The source and system categories are protected against removal even when blocking is off. See the [backup and download requirements](#install-update-and-remove) before replacing an incomplete database.
-- **HTTPS for Telegram and email.** Use `sh install.sh https check` to verify existing TLS without replacing manually configured certificates. You can retire HTTP after verifying your login over HTTPS. [Illustrated guide in Russian](HTTPS.md) · [Windows helper](Trust-XKeen.ps1).
+The installer now provisions a dedicated HTTPS-only lighttpd on a fresh system. Upgrades check the existing TLS endpoint and preserve custom schedules with cron or crond.
 
 ## Features
 
@@ -52,23 +61,57 @@ Open **VPN profiles → VPN failover → VPN failover notifications** over HTTPS
 
 ## Verification
 
-On NC‑1012 hardware we checked the update from 1.6.16, protection of all four V2Fly categories and detection of a manually secured HTTPS panel. Both Telegram and SMTP test messages arrived. KN‑1011 hardware testing covered earlier versions. See the [local test instructions](INSTALL.md#локальные-проверки) and [release notes](RELEASE_NOTES.md).
+The offline suite covers fresh installation, upgrades with existing HTTPS and custom cron intervals, repeated runs, and rollback on CGI or crontab failure. See the [test instructions](INSTALL.md#локальные-проверки).
 
 ## Screenshots
 
-The screenshots show an earlier version of the interface with demo data.
+XKeen Manager 1.6.18 with the Russian interface. Click any screenshot to view it at full size.
 
 ### VPN profiles
 
-![VPN profiles with sample statuses, latency, and traffic statistics](docs/screenshots/en/vpn-profiles.png)
+![Active VPN, monthly traffic and latency for each profile](docs/screenshots/ru/vpn-profiles.png)
+
+<details>
+<summary>Adding a profile, failover and notifications</summary>
+
+**Add a VPN from a JSON file or a VLESS link**
+
+![Add a VPN from a JSON file or a VLESS link](docs/screenshots/ru/vpn-add.png)
+
+**Primary and backup VPN with automatic failback**
+
+![Primary and backup VPN with automatic failback](docs/screenshots/ru/vpn-failover.png)
+
+**VPN switch notifications via Telegram and email**
+
+![VPN switch notifications via Telegram and email](docs/screenshots/ru/vpn-notifications.png)
+
+</details>
 
 ### Routing
 
-![Routing editor with a saved profile, category assignments, and custom rules](docs/screenshots/en/routing.png)
+![Routing mode, ad blocking, GeoSite and GeoIP categories, and custom rules](docs/screenshots/ru/routing.png)
 
 ### Sources
 
-![DAT sources with category assignments and a sample custom list](docs/screenshots/en/sources.png)
+![Installed GeoIP and GeoSite databases and their categories](docs/screenshots/ru/sources.png)
+
+<details>
+<summary>Three ways to add a source</summary>
+
+**From a repository**
+
+![From a repository](docs/screenshots/ru/sources-repository.png)
+
+**From a local DAT file**
+
+![From a local DAT file](docs/screenshots/ru/sources-file.png)
+
+**From an HTTPS URL with optional SHA-256 verification**
+
+![From an HTTPS URL with optional SHA-256 verification](docs/screenshots/ru/sources-url.png)
+
+</details>
 
 ## License
 

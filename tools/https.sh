@@ -9,11 +9,16 @@ ask() {
     IFS= read -r answer || fail 'Ввод прерван.'
     answer=${answer:-${2:-}}
 }
-yes() { ask "$1 [y/N] "; case "$answer" in y|Y|да|Да) return 0;; *) return 1;; esac; }
+. "$(dirname "$0")/prompts.sh"
 
 root=$(CDPATH= cd -- "${XKM_OPT_DIR:-/opt}" && pwd)
 export PATH="$root/sbin:$root/bin:$PATH"
 dir=$root/etc/lighttpd
+private=no
+if [ -f "$root/etc/xkm-web/managed" ]; then
+    dir=$root/etc/xkm-web
+    private=yes
+fi
 main=$dir/lighttpd.conf
 panel=$dir/conf.d/99-xkeen-manager.conf
 tls=$dir/conf.d/zz-xkm-https.conf
@@ -23,13 +28,17 @@ set_service() {
     done
     fail 'Не найдена служба lighttpd в /opt/etc/init.d.'
 }
-set_service
+if [ "$private" = yes ]; then
+    service=$root/etc/init.d/S89xkm-web
+else
+    set_service
+fi
 state=$root/etc/xkeen-manager-https
 wrapper=$dir/xkm-https-cgi.sh
 challenge=$dir/xkm-https-confirm
 backup=$root/var/backups/xkm-https
 mode=${1:-setup}
-case "$mode" in setup|check|renew|close-http|rollback) ;; *) fail 'Допустимо: setup, check, renew, close-http, rollback.';; esac
+case "$mode" in bootstrap|setup|check|renew|close-http|rollback) ;; *) fail 'Допустимо: setup, check, renew, close-http, rollback.';; esac
 [ "$#" -le 1 ] || fail 'Укажите одно действие.'
 mkdir -p "$root/var/run"
 exec 8>>"$root/var/run/xkm-https.lock"
@@ -65,7 +74,15 @@ setting() {
 check_conf() { "$root/sbin/lighttpd" -tt -f "$main"; }
 # Never send credentials in this probe. Check both the page and the CGI.
 probe() {
-    for resource in '' failover-notifications.cgi; do
+    resources='failover-notifications.cgi'
+    if [ "$mode" = check ]; then
+        if [ -f "$root/etc/xkeen-manager/first-run.pending" ]; then
+            resources="$resources first-run.cgi"
+        else
+            resources="$resources index.html profiles.cgi routing-v140.cgi sources-v140.cgi routing-profiles-v140.cgi"
+        fi
+    fi
+    for resource in '' $resources; do
         status=$(curl -q --noproxy '*' -sS --connect-timeout 3 --max-time 8 -o /dev/null \
             -w '%{http_code}' "$@" "$url$resource") || return 1
         [ "$status" = 401 ] || return 1
@@ -83,7 +100,9 @@ show_info() {
     expires=$(openssl x509 -in "$state/server.pem" -noout -enddate)
     printf 'Сертификат панели действует до %s\n' "${expires#*=}"
     printf '%s\n' 'Войдите в панель и раскройте уведомления. Проверьте зелёную строку «HTTPS подтверждён».'
-    if [ "$kind" = dual ]; then
+    if [ "$private" = yes ]; then
+        echo 'Включён только HTTPS.'
+    elif [ "$kind" = dual ]; then
         printf 'После проверки входа: sh install.sh https close-http (HTTP %s)\n' "$old"
     else
         printf 'Прежний порт HTTP %s закрыт.\n' "$old"
@@ -92,7 +111,17 @@ show_info() {
 
 # Preserve externally managed TLS, including pre-wizard installations.
 printf '%s\n' 'XKeen Manager · HTTPS'
-if [ ! -f "$state/settings" ]; then
+if [ "$mode" = bootstrap ]; then
+    [ "$private" = yes ] && [ ! -e "$state/settings" ] && [ ! -e "$tls" ] ||
+        fail 'Нужна новая выделенная служба Manager.'
+    ip=$(setting server.bind)
+    port=$(setting server.port)
+    valid_ip "$ip" && valid_port "$port" && [ "$port" -ge 1024 ] || fail 'Проверьте адрес панели.'
+    old=$port
+    kind=only
+    mode=setup
+    url="https://$ip:$port/xkeen-manager/"
+elif [ ! -f "$state/settings" ]; then
     [ "$mode" = setup ] || [ "$mode" = check ] || fail 'Мастер ещё не настраивал HTTPS.'
     ip=$(setting server.bind 2>/dev/null || :)
     old=$(setting server.port 2>/dev/null || :)
@@ -128,22 +157,11 @@ if [ ! -f "$state/settings" ]; then
     url="http://$ip:$old/xkeen-manager/"
     probe || fail 'Проверьте адрес и аутентификацию панели (ожидается HTTP 401).'
     command -v netstat >/dev/null || fail 'Нужна утилита netstat.'
-    listeners=$(netstat -lnt) || fail 'Не удалось проверить занятые порты.'
-    suggested=8444
-    while printf '%s\n' "$listeners" | awk -v p="$suggested" '$4 ~ (":" p "$"){found=1} END{exit !found}'; do
-        suggested=$((suggested + 1))
-        [ "$suggested" -le 65535 ] || fail 'Нет свободного порта.'
-    done
-    printf 'Адрес локальной сети: %s (из lighttpd)\n' "$ip"
-    ask "Порт HTTPS [$suggested]: " "$suggested"; port=$answer
-    valid_port "$port" && [ "$port" -ge 1024 ] && [ "$port" != "$old" ] || fail 'Выберите другой порт 1024–65535.'
-    listeners=$(netstat -lnt) || fail 'Не удалось проверить порт.'
-    if printf '%s\n' "$listeners" | awk -v p="$port" '$4 ~ (":" p "$"){found=1} END{exit !found}'; then
-        fail 'Порт занят. Выберите другой.'
-    fi
+    printf 'Адрес домашней сети: %s (из lighttpd)\n' "$ip"
+    https_port "$old" || exit 0
     url="https://$ip:$port/xkeen-manager/"
     kind=dual
-    yes "Включить $url и перезапустить lighttpd? HTTP пока сохранится." || exit 0
+    confirm "Включить $url и перезапустить lighttpd? HTTP пока сохранится." || exit 0
 else
     require_openssl
     read -r ip port old kind < "$state/settings"
@@ -222,7 +240,9 @@ verify() {
     return 1
 }
 
-check_conf || fail 'Исправьте текущую конфигурацию lighttpd.'
+if [ "$private" = no ] || [ "$mode" != setup ]; then
+    check_conf || fail 'Исправьте текущую конфигурацию lighttpd.'
+fi
 mkdir -p "$backup"
 save=$(mktemp -d "$backup/backup.XXXXXX")
 snapshot "$save"
@@ -254,7 +274,8 @@ if [ "$mode" = rollback ]; then
     last=$(cat "$state/last")
     case "$last" in *[!A-Za-z0-9.]*) fail "Ошибка имени копии";; backup.??????) ;; *) fail 'Повреждён указатель копии.';; esac
     [ -s "$backup/$last/panel" ] || fail 'Нет резервной копии.'
-    yes 'Восстановить предыдущие настройки lighttpd и перезапустить службу?' || exit 0
+    [ "$private" = no ] || [ -s "$backup/$last/settings" ] || fail 'Нет предыдущего сертификата.'
+    confirm 'Восстановить предыдущие настройки lighttpd и перезапустить службу?' || exit 0
     rollback=yes
     restore "$backup/$last"
     restarted=yes
@@ -333,6 +354,12 @@ if [ "\${HTTPS:-}" != on ] || [ "\${HTTP_HOST:-}" != "$ip:$port" ] || [ "\${REMO
     printf 'Status: 403 Forbidden\\r\\nContent-Type: text/plain\\r\\n\\r\\nForbidden\\n'
     exit 0
 fi
+if [ -f "$root/etc/xkeen-manager/first-run.pending" ]; then
+    case "\${1##*/}:\${REQUEST_METHOD:-}" in
+        first-run.cgi:*|failover-notifications.cgi:GET) ;;
+        *) printf 'Status: 409 Conflict\\r\\nCache-Control: no-store\\r\\nContent-Type: text/plain\\r\\n\\r\\nComplete first VPN setup over HTTPS.\\n'; exit 0 ;;
+    esac
+fi
 export XKM_ALLOWED_HOST=$ip:$port
 if [ -r "$challenge" ]; then
     export XKM_HTTPS_CONFIRM="\$(cat "$challenge")"
@@ -366,8 +393,10 @@ rollback=yes
 if [ "$mode" = setup ]; then
     cp -p "$scratch/cgi.sh" "$wrapper"
     chmod 755 "$wrapper"
-    openssl rand -hex 3 > "$challenge"
-    chmod 644 "$challenge"
+    if [ "$kind" = dual ]; then
+        openssl rand -hex 3 > "$challenge"
+        chmod 644 "$challenge"
+    fi
 fi
 if [ "$mode" = close-http ]; then
     rm -f "$challenge"

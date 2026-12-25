@@ -1,30 +1,46 @@
 #!/bin/sh
 set -eu
 
-export PATH=/opt/sbin:/opt/bin:/opt/usr/sbin:/opt/usr/bin:/usr/sbin:/usr/bin:/sbin:/bin
-
 umask 077
+# The installer already holds the lock. Rebuild only in its private snapshot
+# with the packaged filters. Never source scripts from an uninstall archive.
+verify=no
+if [ "${1:-}" = --verify-template ]; then
+    verify=yes
+    DIR=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
+    ASSIGNMENT_DIR="$DIR"
+    tmp=$(mktemp -d "$2/verify.XXXXXX")
+    trap 'rm -rf "$tmp"' EXIT
+    BASE="$2/original.json"
+    CATALOG="$2/catalog.json"
+    cp "$2/live.json" "$tmp/live.json"
+    ENABLED='[]'
+    shift 2
+else
+    export PATH=/opt/sbin:/opt/bin:/opt/usr/sbin:/opt/usr/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
-DIR=/opt/etc/xkeen-manager/v140/backend
-ASSIGNMENT_DIR="$DIR"
+    DIR=/opt/etc/xkeen-manager/v140/backend
+    ASSIGNMENT_DIR="$DIR"
+    . "$DIR/xray-config-snapshot.sh"
+    CONF=/opt/etc/xray/configs
+    BASE="$DIR/routing-original.json"
+    LIVE="$CONF/05_routing.json"
+    ENABLED="${1:-[]}"
+
+    exec 9>/opt/var/run/xkeen-manager.flock
+    flock -n 9 || {
+        echo "Another operation is running"
+        exit 1
+    }
+
+    tmp=$(mktemp -d /opt/tmp/xkm-routing.XXXXXX)
+    trap 'rm -rf "$tmp"' EXIT
+
+    cp "$LIVE" "$tmp/live.json"
+    CATALOG="$DIR/routing-catalog.json"
+fi
 . "$DIR/routing-assignment-state.sh"
-. "$DIR/xray-config-snapshot.sh"
-CONF=/opt/etc/xray/configs
-BASE="$DIR/routing-original.json"
-LIVE="$CONF/05_routing.json"
-ENABLED="${1:-[]}"
-
-exec 9>/opt/var/run/xkeen-manager.flock
-flock -n 9 || {
-    echo "Another operation is running"
-    exit 1
-}
-
-tmp=$(mktemp -d /opt/tmp/xkm-routing.XXXXXX)
-trap 'rm -rf "$tmp"' EXIT
-
-cp "$LIVE" "$tmp/live.json"
-jq --argjson catalog "$(cat "$DIR/routing-catalog.json")" \
+jq --argjson catalog "$(cat "$CATALOG")" \
     -f "$DIR/routing-catalog.jq" "$BASE" > "$tmp/base.json"
 BASE="$tmp/base.json"
 
@@ -132,6 +148,8 @@ cmp -s "$tmp/expected.norm" "$tmp/live.norm" || {
     exit 1
 }
 
+[ "$verify" = no ] || exit 0
+
 mkdir "$tmp/configs"
 copy_xray_config_snapshot "$CONF" "$tmp/configs"
 
@@ -174,7 +192,10 @@ if jq -e 'any(.routing.rules[]; .outboundTag == "xkm-category-block")' \
 fi
 
 XRAY_LOCATION_ASSET=/opt/etc/xray/dat \
-    xray run -test -confdir "$tmp/configs"
+    xray run -test -confdir "$tmp/configs" || {
+        echo "ERROR: Xray validation failed"
+        exit 1
+    }
 
 echo "Sources:"
 jq -c -L "$DIR" 'include "routing-assignments"; vpn_refs' "$tmp/configs/05_routing.json"
@@ -224,17 +245,40 @@ restart_xkeen() {
     [ -n "$current" ] && [ "$current" != "$previous" ] ||
         return 1
 
-    timeout 5 /opt/sbin/xray api statsquery \
+    if stats_result=$(timeout 5 /opt/sbin/xray api statsquery \
         --server=127.0.0.1:10085 \
-        -pattern 'outbound>>>vless-reality>>>traffic>>>' \
-        >/dev/null 2>&1
+        -pattern 'outbound>>>vless-reality>>>traffic>>>' 2>&1); then
+        return 0
+    fi
+    # Keep the API health check mandatory if it was reachable before applying.
+    # An unconfigured StatsService must not veto an otherwise healthy restart.
+    [ "$stats_offline" = yes ] || return 1
+    case "$stats_result" in *'failed to dial 127.0.0.1:10085'*) ;; *) return 1 ;; esac
+    sleep 2
+    [ "$(pidof xray 2>/dev/null || :)" = "$current" ] || return 1
+    echo 'WARN: XKM_STATS_UNREACHABLE'
 }
 
+stats_offline=no
 old_pid=$(pidof xray 2>/dev/null || :)
 
 if [ -n "$old_pid" ]; then
-    "/opt/etc/xkeen-manager/traffic.sh" --locked \
-        >/opt/var/log/xkeen-manager-traffic.log 2>&1
+    if /opt/etc/xkeen-manager/traffic.sh --locked > "$tmp/traffic.log" 2>&1; then
+        :
+    else
+        code=$?
+        if [ "$code" = 75 ] && grep -qx 'XKM_STATS_UNREACHABLE' "$tmp/traffic.log"; then
+            stats_offline=yes
+        else
+            cat "$tmp/traffic.log" > /opt/var/log/xkeen-manager-traffic.log
+            echo "ERROR: Traffic snapshot failed"
+            exit 1
+        fi
+    fi
+    [ "$(pidof xray 2>/dev/null || :)" = "$old_pid" ] || {
+        echo "ERROR: Xray changed before publication"
+        exit 1
+    }
 fi
 
 require_validated_snapshot

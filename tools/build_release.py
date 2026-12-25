@@ -3,6 +3,7 @@
 import argparse
 import gzip
 import hashlib
+import shlex
 import io
 import re
 from pathlib import Path, PurePosixPath
@@ -15,6 +16,20 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def git(*args):
     return subprocess.check_output(('git', '-C', str(ROOT), *args))
+
+
+def installer_command(tag, filename, digest):
+    if not re.fullmatch(r'v[0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9.-]+)?', tag):
+        raise ValueError('Unsafe release version')
+    url = f'https://github.com/iRelict/XKeen-Manager/releases/download/{tag}/{filename}'
+    # The published command pins the setup script; it pins the package in turn.
+    script = ('set -eu; umask 077; export PATH=/opt/bin:/opt/sbin:$PATH; '
+              'd=$(mktemp -d /opt/tmp/xkm-start.XXXXXX); '
+              'trap "rm -f \\"$d/setup.sh\\"; rmdir \\"$d\\"" EXIT; '
+              f'if command -v curl >/dev/null; then curl -q -fsSL --connect-timeout 15 --max-time 120 --proto =https --proto-redir =https -o "$d/setup.sh" "{url}"; '
+              f'else wget -O "$d/setup.sh" "{url}"; fi; '
+              f'echo "{digest}  $d/setup.sh" | sha256sum -c - && sh "$d/setup.sh"')
+    return 'sh -c ' + shlex.quote(script) + '\n'
 
 
 def build(tag, output):
@@ -38,6 +53,12 @@ def build(tag, output):
         for link in re.findall(r'!\[[^\]]*\]\((docs/https/[^)]+)\)', buffers['HTTPS.md'].decode('utf-8')):
             if link not in buffers:
                 raise ValueError(f'Missing HTTPS screenshot: {link}')
+
+    auto = b'tools/auto.sh' in buffers['install.sh']
+    if auto:
+        for path in ('tools/auto.sh', 'tools/prompts.sh', 'tools/first-vpn.sh', 'tools/uninstall-auto.sh', 'tools/xkm-web.sh', 'tools/bootstrap.sh'):
+            if path not in buffers:
+                raise ValueError(f'Missing setup file: {path}')
 
     modes = {}
     for row in buffers['install.manifest'].decode('ascii').splitlines():
@@ -63,7 +84,18 @@ def build(tag, output):
 
     source_zip = output / f'{prefix}-source.zip'
     source_zip.write_bytes(git('archive', '--format=zip', f'--prefix={prefix}/', revision))
-    for asset in (install, source_zip):
+    assets = [install, source_zip]
+    if auto:
+        setup = output / f'{prefix}-setup.sh'
+        text = buffers['tools/bootstrap.sh'].decode('utf-8')
+        text = text.replace('@ARCHIVE@', install.name).replace('@SHA256@', hashlib.sha256(install.read_bytes()).hexdigest())
+        text = text.replace('@URL@', f'https://github.com/iRelict/XKeen-Manager/releases/download/{tag}/{install.name}')
+        digest = hashlib.sha256(text.encode('utf-8')).hexdigest()
+        command = installer_command(tag, setup.name, digest)
+        setup.write_bytes(text.encode('utf-8'))
+        (output / f'{prefix}-command.txt').write_bytes(command.encode('utf-8'))
+        assets.append(setup)
+    for asset in assets:
         checksum = hashlib.sha256(asset.read_bytes()).hexdigest()
         asset.with_name(asset.name + '.sha256').write_text(f'{checksum}  {asset.name}\n', encoding='ascii', newline='\n')
     print(f'{tag} -> {revision}')

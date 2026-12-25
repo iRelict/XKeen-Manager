@@ -86,18 +86,8 @@ fingerprint=$(md5sum "$file") ||
     reply "500 Internal Server Error" "Ошибка чтения профиля"
 fingerprint=${fingerprint%% *}
 
-jq '{
-    log:{loglevel:"warning"},
-    inbounds:[{
-        listen:"127.0.0.1",
-        port:18081,
-        protocol:"socks",
-        settings:{auth:"noauth"}
-    }],
-    outbounds:[
-        .outbounds[] | select(.tag=="vless-reality")
-    ]
-}' "$file" > "$dir/test.json" ||
+. /opt/etc/xkeen-manager/v140/backend/vpn-probe.sh
+probe_config "$file" ||
     reply "400 Bad Request" "Некорректный конфиг"
 
 # The independent probe must not block profile switching.
@@ -111,52 +101,7 @@ jq -e '
 ' "$dir/test.json" >/dev/null 2>&1 ||
     reply "400 Bad Request" "Независимая проверка не поддерживается"
 
-ln -s /opt/sbin/xray "$dir/xkm-probe" ||
-    reply "500 Internal Server Error" "Ошибка подготовки теста"
-
-XRAY_LOCATION_ASSET=/opt/etc/xray/dat \
-XRAY_LOCATION_CONFDIR="$dir" \
-"$dir/xkm-probe" run 8>&- > "$dir/probe.log" 2>&1 &
-
-probe_pid=$!
-
-sleep 2
-
-kill -0 "$probe_pid" 2>/dev/null ||
-    reply "500 Internal Server Error" "Тестовый Xray не запустился"
-
-available=false
-latency=null
-
-for url in \
-    https://www.gstatic.com/generate_204 \
-    https://api.ipify.org
-do
-    result=$(
-        exec 8>&-
-        curl --noproxy "" \
-            --socks5-hostname 127.0.0.1:18081 \
-            --connect-timeout 8 \
-            --max-time 12 \
-            -s -o /dev/null \
-            -w '%{http_code} %{time_total}' "$url"
-    )
-
-    code="${result%% *}"
-
-    case "$code" in
-        200|204)
-            available=true
-            latency=$(printf '%s\n' "$result" | awk '{printf "%.0f", $2*1000}')
-            break
-            ;;
-    esac
-done
-
-kill "$probe_pid" 2>/dev/null ||
-    reply "409 Conflict" "Проверка VPN прервана, результат пропущен"
-wait "$probe_pid" 2>/dev/null
-probe_pid=""
+probe_vpn || reply "500 Internal Server Error" "Не удалось выполнить проверку VPN"
 
 # Serialize the result update with profile changes and pruning.
 exec 9>"$LOCK" || reply "500 Internal Server Error" "Ошибка блокировки"

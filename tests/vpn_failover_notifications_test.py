@@ -67,6 +67,8 @@ def check_settings(stand, config, settings):
 
     legacy = {key: dict(value) for key, value in settings.items()}
     config.write_text(json.dumps(legacy), encoding="utf-8")
+    assert api(QUERY_STRING="summary")=={"telegram":{"enabled":True},"smtp":{"enabled":True}}
+    api(status=403, REMOTE_USER="", QUERY_STRING="summary")
     assert api()["smtp"]["enabled"]
     original = config.read_bytes()
     def message(number, kind="private"):
@@ -86,6 +88,7 @@ def check_settings(stand, config, settings):
     assert config.read_bytes() == original
     response = api({"channel": "telegram", "enabled": False})
     assert not response["telegram"]["enabled"] and response["smtp"]["enabled"]
+    assert api(QUERY_STRING="summary")=={"telegram":{"enabled":False},"smtp":{"enabled":True}}
     response = api({"channel": "telegram", "enabled": True, "chat_id": "-100456", "token": ""})
     assert response["telegram"]["chat_id"] == "-100456"
     stored = json.loads(config.read_bytes())

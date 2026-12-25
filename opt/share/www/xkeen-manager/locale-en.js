@@ -1,5 +1,13 @@
 window.xkmLocales = window.xkmLocales || {};
 window.xkmLocales.en = Object.freeze({
+    "failover_on_badge": "Failover enabled",
+    "return_badge": "Auto-return",
+    "telegram_badge": "Telegram",
+    "email_badge": "Email",
+    "ca_button": "HTTPS certificate",
+    "traffic_missing": "Xray statistics unavailable",
+    "traffic_saved": "Showing saved totals",
+    "traffic_repair": "Check 127.0.0.1:10085. Run setup, choose update, and enable Xray statistics.",
     "failover_title": "VPN failover",
     "failover_turn_on": "Off · Enable",
     "failover_turn_off": "On · Disable",

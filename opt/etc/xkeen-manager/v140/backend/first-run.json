@@ -1,0 +1,13 @@
+{
+  "routing": {
+    "domainStrategy": "AsIs",
+    "rules": [
+      {"type":"field","inboundTag":["force-proxy-redirect","force-proxy-tproxy"],"outboundTag":"vless-reality"},
+      {"type":"field","inboundTag":["redirect","tproxy"],"ip":["ext:geoip_v2fly.dat:private"],"outboundTag":"direct"},
+      {"type":"field","inboundTag":["redirect","tproxy"],"ruleTag":"template-empty-domain","outboundTag":"vless-reality","domain":[]},
+      {"type":"field","inboundTag":["redirect","tproxy"],"ruleTag":"template-empty-ip","outboundTag":"vless-reality","ip":[]},
+      {"type":"field","inboundTag":["redirect","tproxy"],"ip":["ext:geoip_v2fly.dat:ru"],"outboundTag":"direct"},
+      {"type":"field","inboundTag":["redirect","tproxy"],"outboundTag":"direct"}
+    ]
+  }
+}

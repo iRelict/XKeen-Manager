@@ -8,13 +8,18 @@ fail() {
 }
 
 usage() {
-    fail 'Usage: sh install.sh install [ROUTING_ORIGINAL.json] | sh install.sh update | sh install.sh https [check|renew|close-http|rollback]'
+    fail 'Usage: sh install.sh auto [ROUTING_ORIGINAL.json] | sh install.sh install [ROUTING_ORIGINAL.json] | sh install.sh update | sh install.sh uninstall | sh install.sh https [check|renew|close-http|rollback]'
 }
 
 action=${1:-}
 case "$action" in
+    auto) [ "$#" -le 2 ] || usage ;;
     install) [ "$#" -le 2 ] || usage ;;
     update) [ "$#" -eq 1 ] || usage ;;
+    uninstall)
+        shift
+        exec sh "$(dirname "$0")/uninstall.sh" "$@"
+        ;;
     https)
         shift
         exec sh "$(dirname "$0")/tools/https.sh" "$@"
@@ -32,6 +37,19 @@ conf=$prefix/etc/xray/configs
 assets=$prefix/etc/xray/dat
 tail=99_xkm-category-tail.json
 live=$conf/05_routing.json
+
+original=$backend/routing-original.json
+legacy_original=$manager/routing-original.json
+catalog=$backend/routing-catalog.json
+first_state=$manager/first-run.pending
+outbound=$conf/04_outbounds.json
+first_run=no
+automatic=no
+if [ "$action" = auto ]; then
+    automatic=yes
+    . "$package/tools/auto.sh"
+    prepare_auto "$@"
+fi
 
 for command in jq flock; do
     command -v "$command" >/dev/null || fail "Missing dependency: $command"
@@ -66,6 +84,7 @@ cleanup() {
     trap - EXIT
     trap '' HUP INT TERM
     [ -z "$pending" ] || rm -f "$pending"
+    if [ "$automatic" = yes ]; then auto_finish || rollback_failed=yes; fi
     if [ "$committed" = no ] && [ -s "$work/started" ]; then
         while IFS= read -r path; do
             if [ -f "$work/backup/$path" ]; then
@@ -87,21 +106,68 @@ trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
 
 manifest=$package/install.manifest
-original=$backend/routing-original.json
-legacy_original=$manager/routing-original.json
-catalog=$backend/routing-catalog.json
 [ -s "$manifest" ] || fail 'Package manifest is missing'
 cp "$manifest" "$work/files"
 mkdir "$work/configs"
 
+# Uninstall keeps generated rules in Xray. Only accept a base that can
+# reproduce the complete active routing configuration, including rule order.
+verify_template() {
+    sh "$package/opt/$backend/routing-prepare.sh" --verify-template "$work" >/dev/null 2>&1
+}
+
+recover_template() {
+    cp "$live" "$work/live.json" || fail 'Не удалось прочитать правила Xray.'
+    selected=''
+    for archive in "$prefix"/var/backups/xkm-uninstall.??????; do
+        [ -d "$archive" ] && [ ! -L "$archive" ] || continue
+        [ -f "$archive/moved" ] || [ -f "$archive/files" ] || continue
+        [ -z "$selected" ] || [ "$archive" -nt "$selected" ] || continue
+        saved=$archive/$backend
+        [ -d "$saved" ] && [ ! -L "$archive/etc" ] && [ ! -L "$archive/$manager" ] &&
+            [ ! -L "$archive/$manager/v140" ] && [ ! -L "$saved" ] || continue
+        [ -f "$saved/routing-original.json" ] && [ ! -L "$saved/routing-original.json" ] &&
+            [ -f "$saved/routing-catalog.json" ] && [ ! -L "$saved/routing-catalog.json" ] || continue
+        cp "$saved/routing-original.json" "$work/original.json" &&
+            cp "$saved/routing-catalog.json" "$work/catalog.json" &&
+            jq -e 'type == "array"' "$work/catalog.json" >/dev/null 2>&1 &&
+            verify_template || continue
+        selected=$archive
+        cp "$work/original.json" "$work/matched.json" && cp "$work/catalog.json" "$work/matched-catalog.json" ||
+            fail 'Не удалось сохранить проверенную копию правил.'
+    done
+    if [ -n "$selected" ]; then
+        echo "Найдены исходные правила и каталог источников: $selected"
+        template=$work/matched.json
+        cp "$work/matched-catalog.json" "$work/catalog.json"
+    else
+        # A first-run template must pass the same check after adding defaults.
+        template=$package/opt/$backend/first-run.json
+        printf '[]\n' > "$work/catalog.json"
+    fi
+}
+
+recovering=no
 if [ "$action" = install ]; then
     for path in "$web/index.html" "$original" "$legacy_original" "$catalog"; do
         [ ! -e "$prefix/$path" ] && [ ! -L "$prefix/$path" ] ||
             fail 'Existing manager detected. Use update.'
     done
     template=${2-$live}
+    if [ "$first_run" = yes ]; then
+        xkm_factory_pair "$conf" || fail 'Заготовки XKeen изменились.'
+        xkm_factory_hashes "$conf" > "$work/first-run.pending" || fail 'Cannot fingerprint Xray templates'
+        printf '600 %s\n' "$first_state" >> "$work/files"
+        template=$package/opt/$backend/first-run.json
+    fi
     [ -f "$template" ] || fail 'A compatible routing template is required'
-    printf '[]\n' > "$work/catalog.json"
+    if [ "$automatic" = yes ] && [ "$#" -eq 1 ] && [ "$first_run" = no ] &&
+        jq -e 'any(.routing.rules[]; (.ruleTag // "") | startswith("xkm-"))' "$live" >/dev/null; then
+        recover_template
+        recovering=yes
+    else
+        printf '[]\n' > "$work/catalog.json"
+    fi
     printf '600 %s\n' "$original" "$legacy_original" "$catalog" >> "$work/files"
 else
     [ -f "$prefix/$catalog" ] ||
@@ -150,12 +216,13 @@ for state in meta.json results.json routing-profiles.json v140/user-lists.json; 
 done
 
 jq -ce . "$template" > "$work/original.json" || fail 'Invalid routing template JSON'
-if [ "$action" = install ] && [ "$#" -eq 1 ]; then
+if [ "$action" = install ] && { [ "$#" -eq 1 ] || [ "$automatic" = yes ]; }; then
     jq -e 'all(.routing.rules[]; ((.ruleTag // "") | startswith("xkm-") | not))' \
         "$work/original.json" >/dev/null ||
         fail 'Cannot use current routing as a clean template. Supply the original routing JSON explicitly.'
 fi
 for path in "$live" "$work/original.json"; do
+    if [ "$first_run" = yes ] && [ "$path" = "$live" ]; then continue; fi
     jq -e -f "$package/opt/$backend/routing-options-read.jq" "$path" >/dev/null ||
         fail "Unsupported routing structure: $path"
 done
@@ -226,6 +293,36 @@ jq -ce -L "$package/opt/$backend" --arg file "$ad_file" --slurpfile base "$work/
     include "routing-ad-defaults";
     add_ad_defaults($file; $base[0]; ad_category_codes)
 ' "$work/catalog.json" > "$work/ad-catalog.json" || fail 'Cannot register V2Fly categories'
+# Register each installed Re:filter list independently on a new installation.
+# The shared catalog filter checks template slots and duplicate references.
+# Probe just the new list, never add a test rule to a live configuration.
+if [ "$action" = install ]; then
+    for kind in domain ip; do
+        case "$kind" in
+            domain) file=geosite_refilter.dat ;;
+            ip) file=geoip_refilter.dat ;;
+        esac
+        [ -s "$assets/$file" ] || continue
+        ref=ext:$file:refilter
+        jq -e --arg ref "$ref" 'any(.routing.rules[]; any((.domain[]?,.ip[]?); .==$ref))' \
+            "$work/original.json" >/dev/null && continue
+        jq -ne --arg ref "$ref" --arg kind "$kind" '
+            {outbounds:[{protocol:"freedom",tag:"direct"}],
+             routing:{rules:[{type:"field",outboundTag:"direct",($kind):[$ref]}]}}
+        ' > "$work/probe/test.json" || fail 'Ошибка подготовки проверки Re:filter.'
+        if XRAY_LOCATION_ASSET="$assets" "$prefix/sbin/xray" run -test -confdir "$work/probe" > "$work/refilter.log" 2>&1 &&
+            jq -ce --arg ref "$ref" --arg kind "$kind" '
+                . + [{kind:$kind, ref:$ref, name:"refilter", description:"Категория Re:filter"}]
+            ' "$work/ad-catalog.json" > "$work/next-catalog.json" &&
+            jq -e --argjson catalog "$(cat "$work/next-catalog.json")" \
+                -f "$package/opt/$backend/routing-catalog.jq" "$work/original.json" >/dev/null 2>&1; then
+            mv "$work/next-catalog.json" "$work/ad-catalog.json"
+            echo "Добавлена категория Re:filter: $file"
+        else
+            echo "Пропускаю $file. Проверьте категорию refilter в базе и шаблон маршрутизации."
+        fi
+    done
+fi
 if [ "$(jq -Sc . "$work/catalog.json")" != "$(jq -Sc . "$work/ad-catalog.json")" ]; then
     mv "$work/ad-catalog.json" "$work/catalog.json"
     if [ "$action" = update ]; then
@@ -236,20 +333,67 @@ if [ "$(jq -Sc . "$work/catalog.json")" != "$(jq -Sc . "$work/ad-catalog.json")"
         fail 'Cannot validate the V2Fly catalog'
 fi
 
+if [ "$first_run" = yes ]; then
+    # Test the route with a direct exit only in the isolated snapshot.
+    # No substitute VPN is installed. The CGI tests the real user profile again.
+    datafile=geoip_v2fly.dat
+    if [ ! -s "$assets/$datafile" ]; then
+        [ ! -L "$assets/$datafile" ] || fail 'Проверьте ссылку geoip_v2fly.dat'
+        if [ "$assets" != "$work/assets" ]; then
+            mkdir "$work/assets"
+            for asset in "$assets"/*.dat; do
+                [ -f "$asset" ] || continue
+                [ "${asset##*/}" != "$datafile" ] || continue
+                ln -s "$asset" "$work/assets/${asset##*/}" || cp "$asset" "$work/assets/${asset##*/}"
+            done
+            assets=$work/assets
+        fi
+        sh "$ad_dir/dat-repository-install.sh" fetch v2fly-geoip "$assets/$datafile" > "$work/geoip-download.json" ||
+            fail 'Нужна полная база geoip_v2fly.dat. Проверьте доступ к V2Fly.'
+        printf '644 %s\n' "etc/xray/dat/$datafile" >> "$work/files"
+    fi
+    mv "$work/configs/04_outbounds.json" "$work/previous-outbounds"
+    echo '{"outbounds":[{"protocol":"freedom","tag":"direct"}]}' > "$work/configs/04_outbounds.json"
+fi
 cp "$work/effective.json" "$work/configs/05_routing.json"
 validate_xray
+if [ "$recovering" = yes ]; then
+    cmp -s "$work/live.json" "$work/previous-routing" || fail 'Маршрутизация изменилась. Запустите мастер повторно.'
+    verify_template || fail 'Шаблон не совпадает с действующими правилами. Файлы Xray сохранены. Укажите исходный файл 05_routing.json до настройки Manager: sh install.sh auto /путь/к/оригиналу.json'
+    echo 'Шаблон проверен. Все правила маршрутизации совпадают с настройками Xray.'
+fi
 mv -f "$work/previous-routing" "$work/configs/05_routing.json"
+if [ "$first_run" = yes ]; then
+    mv "$work/previous-outbounds" "$work/configs/04_outbounds.json"
+    (cd "$work/configs" && sha256sum -c "$work/first-run.pending" >/dev/null) ||
+        fail 'Файлы Xray изменились. Повторите установку.'
+fi
+
+# Read the password before creating Manager directories. A cancelled
+# first launch must be retryable even with a clean-install guard.
+if [ "$automatic" = yes ] && [ "$new_web" = yes ]; then choose_listener; fi
+
+# During initial setup even a request for index.html must show the wizard.
+# The authenticated transaction restores the actual panel after VPN verification.
+if [ "$first_run" = yes ]; then
+    [ ! -e "$prefix/$web/panel-ready.html" ] || fail 'Проверьте файлы первого запуска.'
+    printf '644 %s\n' "$web/panel-ready.html" >> "$work/files"
+fi
 
 # Stage the explicit list and back up every existing destination before publishing.
 while read -r mode path; do
     case "$path" in
         *../*|*//*|*' '*|*\\*) fail "Invalid package path: $path" ;;
-        "$manager/"*|"$web/"*|etc/xray/configs/"$tail"|"$ad_path") ;;
+        "$manager/"*|"$web/"*|etc/xray/configs/"$tail"|"$ad_path"|etc/xray/dat/geoip_v2fly.dat) ;;
         *) fail "Unexpected package path: $path" ;;
     esac
     destination=$prefix/$path
     source=$package/opt/$path
     case "$mode:$path" in
+        644:"$web/panel-ready.html") source=$package/opt/$web/index.html ;;
+        644:"$web/index.html") if [ "$first_run" = yes ]; then source=$package/opt/$web/first-run.html; fi ;;
+        600:"$first_state") source=$work/first-run.pending ;;
+        644:etc/xray/dat/geoip_v2fly.dat) source=$work/assets/geoip_v2fly.dat ;;
         644:"$ad_path") source=$work/assets/geosite_v2fly.dat ;;
         600:"$original"|600:"$legacy_original") source=$work/original.json ;;
         600:"$catalog") source=$work/catalog.json ;;
@@ -274,23 +418,74 @@ done < "$work/files"
 xray_config_snapshot_matches "$conf" "$work/configs" "$tail" "$original_tail" ||
     fail 'Xray configuration changed during validation'
 
+if [ "$automatic" = yes ]; then
+    prepare_schedule
+    mkdir -p "$prefix/var/backups"
+    saved=$(mktemp -d "$prefix/var/backups/xkm-auto.XXXXXX")
+    printf 'Резервная копия: %s\n' "$saved"
+    cp -p "$work/root.before" "$saved/crontab"
+    if [ -d "$work/backup" ]; then cp -Rp "$work/backup" "$saved/files"; fi
+fi
+
+# User prompts and backups can take time. Revalidate immediately before publishing.
+if [ "$automatic" = yes ]; then
+    xray_config_snapshot_matches "$conf" "$work/configs" "$tail" "$original_tail" ||
+        fail 'Xray configuration changed while waiting for confirmation'
+fi
+
 while read -r mode path; do
     printf '%s\n' "$path" >> "$work/started"
     publish "$work/staged/$path" "$prefix/$path" "$mode" ||
         fail "Failed to publish: $path"
 done < "$work/files"
+if [ "$automatic" = yes ]; then
+    if [ "$new_web" = yes ]; then
+        create_web
+    else
+        sh "$package/tools/https.sh" check 9>&- 7>&-
+    fi
+    activate_schedule
+    echo 'Вход: admin. HTTPS и расписание проверены.'
+fi
+# The setup wizard owns a separate rollback for Xray. Never roll back the
+# working HTTPS panel when the user skips a link, retries or loses SSH.
 committed=yes
-printf 'XKeen Manager v1.6.17 %s completed. XKeen was not restarted.\n' "$action"
+if [ "$automatic" = yes ]; then
+    if [ "$first_run" = no ] && [ "$action" = install ]; then
+        . "$package/opt/$backend/first-run.sh"
+        xkm_remember_active "$prefix/etc/xray" || echo 'Проверьте права на папку профилей. Копия активного выхода не создана.'
+    fi
+    exec 9>&- 7>&- 6>&-
+    if [ "$first_run" = yes ]; then
+        . "$package/tools/first-vpn.sh"
+        finish_first_vpn
+    else
+        echo 'Настройки VPN и маршрутизации сохранены.'
+        if [ -s "$web_state/settings" ]; then
+            read -r address port rest < "$web_state/settings" || fail 'Проверьте адрес панели.'
+            valid_ip "$address" || fail 'Проверьте адрес панели.'
+            case "$port" in ''|*[!0-9]*) fail 'Проверьте порт HTTPS.' ;; esac
+            url="https://$address:$port/xkeen-manager/"
+        fi
+    fi
+    if [ "$action" = install ] && [ -n "${url:-}" ]; then
+        check_panel || fail 'Manager установлен. Проверка панели не прошла. Повторите запуск мастера.'
+    fi
+    unset password
+    if [ ! -f "$prefix/$first_state" ]; then
+        configure_local_stats || echo 'Панель установлена. Проверьте сообщения о настройке статистики.'
+        if [ -n "${url:-}" ]; then printf 'Откройте панель: %s?ready=%s\n' "$url" "$(date +%s)"; fi
+    fi
+else
+    echo 'XKeen Manager v1.6.18 установлен. Служба XKeen продолжает работу в прежнем состоянии.'
+fi
 
 # Run the optional wizard only after the Manager transaction is committed.
 # Scheduled and piped installs must never wait for a prompt or restart lighttpd.
-if [ -t 0 ] && [ -t 1 ]; then
-    printf 'Проверить и настроить HTTPS для уведомлений? [y/N] '
-    IFS= read -r choice || choice=''
-    case "$choice" in
-        y|Y|да|Да)
-            sh "$package/tools/https.sh" 9>&- 7>&- ||
-                fail 'Manager установлен. Повторите настройку отдельно: sh install.sh https'
-            ;;
-    esac
+if [ "$automatic" = no ] && [ -t 0 ] && [ -t 1 ]; then
+    . "$package/tools/prompts.sh"
+    if confirm 'Проверить и настроить HTTPS для уведомлений? Enter — пропустить.'; then
+        sh "$package/tools/https.sh" 9>&- 7>&- ||
+            fail 'Manager установлен. Повторите настройку отдельно: sh install.sh https'
+    fi
 fi
