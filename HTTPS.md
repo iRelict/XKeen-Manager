@@ -117,14 +117,20 @@ Manager создаёт локальный центр сертификации и
 openssl x509 -in /opt/etc/xkeen-manager-https/ca.pem -noout -fingerprint -sha256
 ```
 
-В папке с загруженным файлом откройте PowerShell:
+Откройте PowerShell на компьютере. Если при скачивании браузер добавил к имени файла номер или вы выбрали другую папку, укажите путь к одному и тому же файлу в обеих командах.
 
 ```powershell
-Get-FileHash .\XKeen-Manager-CA.cer -Algorithm SHA256 | Select-Object -ExpandProperty Hash
+Get-FileHash -LiteralPath "$env:USERPROFILE\Downloads\XKeen-Manager-CA.cer" -Algorithm SHA256 | Select-Object -ExpandProperty Hash
 ```
 
-Сверьте все цифры с отпечатком в SSH-терминале, пропуская двоеточия. При несовпадении остановитесь.
+Сравните SHA-256 с отпечатком из SSH, пропуская двоеточия и не учитывая регистр букв. Если отпечатки отличаются, остановитесь.
 
-В Windows дважды щёлкните файл и выберите «Установить сертификат» → «Текущий пользователь» → «Поместить все сертификаты в следующее хранилище» → «Доверенные корневые центры сертификации» → «Готово». Браузеры и приложения, которые используют это хранилище, будут доверять сайтам, подписанным данным центром.
+Только при совпадении выполните в PowerShell и подтвердите установку:
+
+```powershell
+certutil.exe -user -addstore Root "$env:USERPROFILE\Downloads\XKeen-Manager-CA.cer"
+```
+
+Команда добавит сертификат в «Доверенные корневые центры сертификации» текущего пользователя. Браузеры и приложения, которые используют это хранилище, будут доверять сайтам, подписанным этим центром. Если сертификат оказался только в «Промежуточных центрах сертификации», Windows по-прежнему может предупреждать об ошибке доверия.
 
 Перезапустите браузер и откройте панель по HTTPS. Для Chrome и Firefox 120+ на Windows обычно достаточно одного импорта. Если предупреждение осталось, проверьте [доверие Chrome к локальным сертификатам Windows](https://chromium.googlesource.com/chromium/src/+/main/net/data/ssl/chrome_root_store/faq.md) и [настройку доверия Firefox](https://support.mozilla.org/ru/kb/automatically-trust-third-party-certificates).

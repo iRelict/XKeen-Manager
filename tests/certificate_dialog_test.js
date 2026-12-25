@@ -47,7 +47,13 @@ class Element {
         assert.equal(ids['ca-get'].disabled,false);
         ids['ca-get'].onclick();
         assert.equal(anchor.download,'XKeen-Manager-CA.cer');
-        assert(guide.children[0].children[0].textContent.includes(anchor.download));
+        const hashCmd = guide.children[0].children[0].textContent;
+        const importCmd = guide.children[1].children[0].textContent;
+        const file = '"$env:USERPROFILE\\Downloads\\XKeen-Manager-CA.cer"';
+        assert(file.endsWith(anchor.download + '"'));
+        assert.equal(hashCmd, 'Get-FileHash -LiteralPath ' + file + ' -Algorithm SHA256 | Select-Object -ExpandProperty Hash');
+        assert.equal(importCmd, 'certutil.exe -user -addstore Root ' + file);
+        assert.match(guide.children[1].textContent, /Только если отпечатки совпали|Only if the fingerprints match/);
         ids['ca-info'].onclose();
         assert.equal(ids['ca-get'].disabled,true);
     }

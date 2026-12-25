@@ -24,13 +24,17 @@
         return item;
     }
     const compare = step(t(
-        'Скачайте файл .cer и откройте PowerShell в папке загрузок. Сравните результат команды ниже с SHA-256 в SSH-терминале, пропуская двоеточия. Если отпечатки отличаются, остановитесь.',
-        'Download the .cer file, then open PowerShell in Downloads. Compare the result below with the SHA-256 in the SSH terminal, ignoring colons. Stop if they differ.'));
+        'Скачайте файл .cer и выполните команду в PowerShell на компьютере. Сравните результат с отпечатком из SSH, игнорируя двоеточия и регистр букв. Если отпечатки отличаются, остановитесь.',
+        'Download the .cer file and run this command in PowerShell on your PC. Compare it with the fingerprint from SSH, ignoring colons and letter case. Stop if they differ.'));
     const cmd = document.createElement('pre');
-    cmd.textContent = 'Get-FileHash .\\XKeen-Manager-CA.cer -Algorithm SHA256 | Select-Object -ExpandProperty Hash';
+    cmd.textContent = 'Get-FileHash -LiteralPath "$env:USERPROFILE\\Downloads\\XKeen-Manager-CA.cer" -Algorithm SHA256 | Select-Object -ExpandProperty Hash';
     compare.append(cmd);
-    step(t('Откройте файл → «Установить сертификат» → «Текущий пользователь» → «Поместить все сертификаты в следующее хранилище» → «Доверенные корневые центры сертификации» → «Готово». Это даст доверие сайтам, которые подписывает этот центр.',
-           'Open the file → Install Certificate → Current User → Place all certificates in the following store → Trusted Root Certification Authorities → Finish. This trusts websites signed by this authority.'));
+    const install = step(t(
+        'Только если отпечатки совпали, выполните в PowerShell вторую команду и подтвердите установку. Она добавит сертификат в «Доверенные корневые центры сертификации» текущего пользователя Windows. Это даст доверие сайтам, подписанным этим центром.',
+        'Only if the fingerprints match, run this second command in PowerShell and confirm the import. It adds the certificate to Trusted Root Certification Authorities for the current Windows user. This trusts sites signed by this authority.'));
+    const importCmd = document.createElement('pre');
+    importCmd.textContent = 'certutil.exe -user -addstore Root "$env:USERPROFILE\\Downloads\\XKeen-Manager-CA.cer"';
+    install.append(importCmd);
     step(t('Перезапустите браузер и откройте панель по HTTPS. Если предупреждение исчезло, всё готово.',
            'Restart your browser and open the panel via HTTPS. If the warning is gone, you’re done.'));
     const help = document.createElement('p');

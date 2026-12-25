@@ -6,7 +6,7 @@ XKeen Manager is a local web interface for an existing XKeen and Xray setup on K
 
 ## [One-command setup](INSTALL.md#мастер-установки-одной-командой)
 
-**[Pre-release v1.6.18-rc.2](https://github.com/iRelict/XKeen-Manager/releases/tag/v1.6.18-rc.2)** · [Download the SSH command](https://github.com/iRelict/XKeen-Manager/releases/download/v1.6.18-rc.2/xkeen-manager-v1.6.18-rc.2-command.txt)
+**[Pre-release v1.6.18-rc.3](https://github.com/iRelict/XKeen-Manager/releases/tag/v1.6.18-rc.3)** · [Download the SSH command](https://github.com/iRelict/XKeen-Manager/releases/download/v1.6.18-rc.3/xkeen-manager-v1.6.18-rc.3-command.txt)
 
 Back up your settings. Copy the one-line command from the release page into an Entware SSH session as `root`. The command verifies the setup script and the package using SHA-256. The panel displays version 1.6.18.
 
@@ -16,7 +16,7 @@ Leave the two original template files on a fresh XKeen + Xray installation. Past
 
 ## Quick start
 
-Download **`xkeen-manager-v1.6.18-rc.2.tar.gz`** and the matching `.sha256` file. Verify the archive with `sha256sum -c xkeen-manager-v1.6.18-rc.2.tar.gz.sha256`. Back up your configuration and follow the [installation checklist](INSTALL.md#перед-запуском). Run one command from the extracted directory:
+Download **`xkeen-manager-v1.6.18-rc.3.tar.gz`** and the matching `.sha256` file. Verify the archive with `sha256sum -c xkeen-manager-v1.6.18-rc.3.tar.gz.sha256`. Back up your configuration and follow the [installation checklist](INSTALL.md#перед-запуском). Run one command from the extracted directory:
 
 | Task | Command |
 | --- | --- |
