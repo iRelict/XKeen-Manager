@@ -10,6 +10,7 @@
 644 etc/xkeen-manager/routing-options.jq
 755 etc/xkeen-manager/routing-prepare.sh
 755 etc/xkeen-manager/traffic.sh
+755 etc/xkeen-manager/v140/backend/ad-stats.sh
 644 etc/xkeen-manager/v140/backend/routing-assignment-state.sh
 644 etc/xkeen-manager/v140/backend/routing-ad-defaults.jq
 644 etc/xkeen-manager/v140/backend/routing-assignments.jq
@@ -48,6 +49,7 @@
 644 etc/xkeen-manager/v140/jsonc-strip.awk
 755 etc/xkeen-manager/v140/user-lists.sh
 644 etc/xray/configs/99_xkm-category-tail.json
+755 share/www/xkeen-manager/ad-stats.cgi
 755 share/www/xkeen-manager/autocheck.cgi
 755 share/www/xkeen-manager/category-edit-v140.cgi
 755 share/www/xkeen-manager/category-list-v140.cgi

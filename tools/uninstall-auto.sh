@@ -119,6 +119,7 @@ for name in "$service" "$web" "$manager" "$webdir" "$tlsdir"; do
     printf '%s\n' "$name" >> "$moved"
     mv "$prefix/$name" "$backup/$name" || fail "Ошибка переноса: $name"
 done
+detach_ad_stats
 done_ok=yes
 echo 'XKeen Manager удалён. Настройки панели и сертификаты перенесены в резервную копию.'
 echo 'Правила, профили, базы Xray и пакеты Entware сохранены. XKeen не перезапускался.'

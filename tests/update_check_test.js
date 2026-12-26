@@ -57,7 +57,9 @@ function entry(tag_name,draft=false,prerelease=tag_name.includes('-rc.')) {
     const shipped = entry('v1.6.18-rc.6', false, false);
     const candidate = panel(shipped.tag_name, 'en');
     assert.equal((await check([shipped]))[1], base+'/tag/'+shipped.tag_name);
-    assert.match((await candidate([shipped,entry('v1.6.18-rc.7')]))[0], /No newer/);
+    assert.match((await candidate([shipped,entry('v1.6.18-rc.8')]))[0], /No newer/);
+    const adCounter=entry('v1.6.18-rc.8');
+    assert.equal((await panel('v1.6.18-rc.7')([adCounter]))[1],base+'/tag/'+adCounter.tag_name);
     assert.equal((await candidate([shipped,entry('v1.6.18')]))[1], base+'/tag/v1.6.18');
     const ignore=[entry('v2.0.0',true),entry('v1.6.19-rand'),entry('v3.0.0',false,true),entry('v1.6.18-rc.4/../../'),entry('v1.6.17')];
     assert.match((await check([...ignore,entry('v1.6.18-rc.3')]))[0],/Новых версий нет/);

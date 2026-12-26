@@ -1571,6 +1571,106 @@
     const adsHeading = document.createElement('h3');
     adsHeading.textContent = xkmT('ad_and_tracker_blocking');
     adsCard.append(adsHeading, adsChoices, adsLabel, adsSources, adsHint);
+    const adStats = document.createElement('div');
+    adStats.className = 'xkm-ad-stats';
+    adStats.hidden = true;
+    adStats.style.cssText = 'align-items:baseline;gap:8px;flex-wrap:wrap;margin:12px 0';
+    const hits = document.createElement('strong');
+    hits.style.cssText = 'color:#ff8585;font-size:22px;font-variant-numeric:tabular-nums';
+    const since = document.createElement('span');
+    since.style.cssText = 'font-size:13px;color:#ababab';
+    const resetHits = document.createElement('button');
+    resetHits.type = 'button';
+    resetHits.textContent = xkmT('ad_stats_reset');
+    resetHits.style.cssText = 'font-size:13px;padding:5px 10px;margin-left:auto';
+    const statsMessage = document.createElement('span');
+    statsMessage.setAttribute('role', 'status');
+    statsMessage.style.cssText = 'flex-basis:100%;font-size:13px';
+    statsMessage.hidden = true;
+    let statsSince;
+    let confirmingReset = false;
+    resetHits.onclick = async () => {
+        if (statsBusy || confirmingReset || !statsSince) return;
+        const epoch = statsSince;
+        confirmingReset = true;
+        resetHits.disabled = true;
+        clearTimeout(statsTimer);
+        try {
+            if (await xkmDialog.confirm(xkmT('ad_stats_confirm'))) {
+                await refreshAdStats(epoch);
+            }
+        } finally {
+            confirmingReset = false;
+            resetHits.disabled = false;
+            scheduleStats();
+        }
+    };
+    adStats.append(hits, document.createTextNode(xkmT('ad_stats_hits')), since, resetHits, statsMessage);
+    adStats.title = xkmT('ad_stats_info');
+    adsCard.append(adStats);
+
+    // Poll only while the card is visible. An unavailable collector is not a zero.
+    let statsVisible = false;
+    let statsBusy = false;
+    let statsTimer;
+    function scheduleStats() {
+        clearTimeout(statsTimer);
+        if (statsVisible && !document.hidden && !adStats.hidden && !confirmingReset) {
+            statsTimer = setTimeout(refreshAdStats, 15000);
+        }
+    }
+    async function refreshAdStats(epoch) {
+        const reset = Number.isSafeInteger(epoch);
+        clearTimeout(statsTimer);
+        if (statsBusy || (!reset && (!statsVisible || document.hidden || confirmingReset))) return;
+        resetHits.disabled = true;
+        statsBusy = true;
+        const controller = new AbortController();
+        const limit = setTimeout(() => controller.abort(), 5000);
+        try {
+            const request = {cache: 'no-store', signal: controller.signal};
+            if (reset) {
+                request.method = 'POST';
+                request.headers = {'Content-Type':'application/json', 'X-XKeen-Manager':'1'};
+                request.body = JSON.stringify({reset:true, since:epoch});
+            }
+            const response = await fetch('ad-stats.cgi', request);
+            if (!response.ok) throw new Error('ad stats');
+            const data = await response.json();
+            if (typeof data.active === 'boolean' && Number.isSafeInteger(data.hits) && data.hits >= 0 &&
+                    Number.isSafeInteger(data.since) && data.since > 0) {
+                statsSince = data.since;
+                statsMessage.hidden = true;
+                hits.textContent = data.hits.toLocaleString();
+                since.textContent = xkmT(data.active ? 'ad_stats_since' : 'ad_stats_paused') + new Date(data.since * 1000).toLocaleString();
+                adStats.hidden = false;
+            } else {
+                if (reset) throw new Error('ad stats reset');
+                adStats.hidden = true;
+            }
+        } catch {
+            if (reset) {
+                statsMessage.textContent = xkmT('ad_stats_failed');
+                statsMessage.hidden = false;
+            } else {
+                adStats.hidden = true;
+            }
+        } finally {
+            clearTimeout(limit);
+            statsBusy = false;
+            resetHits.disabled = confirmingReset;
+            scheduleStats();
+        }
+    }
+    if (window.IntersectionObserver) {
+        const observer = new IntersectionObserver(([entry]) => {
+            statsVisible = entry.isIntersecting;
+            refreshAdStats();
+        });
+        observer.observe(adsCard);
+        document.addEventListener('visibilitychange', refreshAdStats);
+    }
+
     const modeColumns = document.createElement('div');
     modeColumns.className = 'xkm-routing-columns xkm-mode-columns';
     const selectors = document.createElement('section');

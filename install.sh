@@ -514,6 +514,14 @@ fi
 # The setup wizard owns a separate rollback for Xray. Never roll back the
 # working HTTPS panel when the user skips a link, retries or loses SSH.
 committed=yes
+# Use only the known Entware service layout. Unknown launchers keep their original config.
+if [ "$prefix" = /opt ] && [ -f "$prefix/etc/init.d/S05xkeen" ]; then
+    if sh "$prefix/$backend/ad-stats.sh" enable; then
+        echo 'Счётчик блокировок подключён. Сбор начнётся при следующем запуске Xray с включённой блокировкой.'
+    else
+        echo 'Не удалось подключить счётчик к службе XKeen. Проверьте раздел «Счётчик блокировок» в INSTALL.md.' >&2
+    fi
+fi
 if [ "$automatic" = yes ]; then
     if [ "$first_run" = no ] && [ "$action" = install ]; then
         . "$package/opt/$backend/first-run.sh"
