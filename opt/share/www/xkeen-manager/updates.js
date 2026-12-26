@@ -29,27 +29,57 @@
     }
 
     const current = version(installed);
-    const preview = current && Number.isFinite(current[3]);
+    // GitHub published this numbered candidate on the stable channel.
+    function isPreview(tag, parts) {
+        return tag !== 'v1.6.18-rc.6' && Number.isFinite(parts[3]);
+    }
+    const preview = current && isPreview(installed, current);
     const action = t('Проверить обновления', 'Check for updates');
     const all = t('Все выпуски на GitHub', 'All releases on GitHub');
-    button.title = action;
-    button.setAttribute('aria-label', installed + ' · ' + action);
+    const automatic = get('auto');
+    const day = 24 * 60 * 60 * 1000;
+    const cacheKey = 'xkm.release.last';
+    const preference = 'xkm.release.auto';
+    get('auto-label').textContent = t('Проверять обновления на GitHub раз в сутки при открытии панели',
+                                     'Check GitHub for updates once a day when opening the panel');
+
+    function indicate(tag) {
+        const label = tag ? t('Доступно обновление ', 'Update available: ') + tag : action;
+        get('icon').textContent = tag ? '↑' : '↻';
+        button.classList.toggle('available', Boolean(tag));
+        button.title = label;
+        button.setAttribute('aria-label', installed + ' · ' + label);
+    }
+
+    function remember(key, value) {
+        try {
+            localStorage.setItem(key, value);
+        } catch {
+            automatic.checked = false;
+            automatic.disabled = true;
+        }
+    }
+
+    indicate(null);
     get('title').textContent = t('Обновления XKeen Manager', 'XKeen Manager updates');
     get('close').textContent = t('Закрыть', 'Close');
     get('mode').textContent = t('Установлена ', 'Installed: ') + installed +
         (preview ? t('. Проверяем стабильные и предварительные версии.', '. Checking stable and preview releases.')
                  : t('. Проверяем стабильные версии.', '. Checking stable releases.'));
 
-    button.onclick = async () => {
-        if (button.disabled) return;
+    let pending;
+    function check() {
+        if (!pending) pending = requestReleases().finally(() => { pending = null; });
+        return pending;
+    }
+
+    async function requestReleases() {
         link.href = releases;
         link.textContent = all;
-        dialog.showModal();
         if (!current) {
             result.textContent = t('Не удалось определить установленную версию.', 'Could not identify the installed version.');
             return;
         }
-        button.disabled = true;
         result.textContent = t('Проверяю выпуски на GitHub…', 'Checking GitHub releases…');
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), 10000);
@@ -68,14 +98,17 @@
             for (const release of list) {
                 if (!release || release.draft !== false || typeof release.tag_name !== 'string') continue;
                 const parts = version(release.tag_name);
-                if (!parts || release.prerelease !== Number.isFinite(parts[3])) continue;
+                if (!parts || release.prerelease !== isPreview(release.tag_name, parts)) continue;
                 if (release.prerelease && !preview) continue;
                 if (!best || newer(parts, best.parts)) best = {parts, tag: release.tag_name};
             }
+            const available = best && newer(best.parts, current) ? best.tag : null;
+            indicate(available);
+            remember(cacheKey, JSON.stringify({time: Date.now(), installed, available}));
             if (!best) {
                 result.textContent = t('Подходящих выпусков на GitHub пока нет.', 'No matching releases on GitHub yet.');
-            } else if (newer(best.parts, current)) {
-                result.textContent = (best.parts[3] === Infinity
+            } else if (available) {
+                result.textContent = (!isPreview(best.tag, best.parts)
                     ? t('Доступна стабильная версия ', 'Stable release available: ')
                     : t('Доступна предварительная версия ', 'Preview release available: ')) + best.tag;
                 link.href = releases + '/tag/' + best.tag;
@@ -88,7 +121,37 @@
                                    'Update check failed. Check your connection or open the release list.');
         } finally {
             clearTimeout(timer);
-            button.disabled = false;
         }
+    }
+
+    button.onclick = () => {
+        if (!dialog.open) dialog.showModal();
+        return check();
     };
+    automatic.onchange = () => remember(preference, automatic.checked ? 'on' : 'off');
+
+    function checkOnOpen() {
+        if (!current || document.hidden || pending) return;
+        let last;
+        try {
+            automatic.checked = localStorage.getItem(preference) !== 'off';
+            if (!automatic.checked) return;
+            last = JSON.parse(localStorage.getItem(cacheKey));
+        } catch {
+            automatic.checked = false;
+            automatic.disabled = true;
+            return;
+        }
+        const age = last && Date.now() - last.time;
+        if (last && last.installed === installed && age >= 0 && age < day) {
+            const parts = typeof last.available === 'string' && version(last.available);
+            if (parts && (preview || !isPreview(last.available, parts)) && newer(parts, current)) indicate(last.available);
+            return;
+        }
+        remember(cacheKey, JSON.stringify({time: Date.now(), installed}));
+        if (automatic.checked) check();
+    }
+
+    checkOnOpen();
+    document.addEventListener('visibilitychange', checkOnOpen);
 })();

@@ -308,49 +308,19 @@ jq -ce -L "$package/opt/$backend" --arg file "$ad_file" --slurpfile base "$work/
     include "routing-ad-defaults";
     add_ad_defaults($file; $base[0]; ad_category_codes)
 ' "$work/catalog.json" > "$work/ad-catalog.json" || fail 'Cannot register V2Fly categories'
-# Register each installed Re:filter list independently on a new installation.
-# The shared catalog filter checks template slots and duplicate references.
-# Probe just the new list, never add a test rule to a live configuration.
-if [ "$action" = install ]; then
-    for kind in domain ip; do
-        case "$kind" in
-            domain) file=geosite_refilter.dat ;;
-            ip) file=geoip_refilter.dat ;;
-        esac
-        [ -s "$assets/$file" ] || continue
-        ref=ext:$file:refilter
-        jq -e --arg ref "$ref" 'any(.routing.rules[]; any((.domain[]?,.ip[]?); .==$ref))' \
-            "$work/original.json" >/dev/null && continue
-        jq -ne --arg ref "$ref" --arg kind "$kind" '
-            {outbounds:[{protocol:"freedom",tag:"direct"}],
-             routing:{rules:[{type:"field",outboundTag:"direct",($kind):[$ref]}]}}
-        ' > "$work/probe/test.json" || fail 'Ошибка подготовки проверки Re:filter.'
-        if XRAY_LOCATION_ASSET="$assets" "$prefix/sbin/xray" run -test -confdir "$work/probe" > "$work/refilter.log" 2>&1 &&
-            jq -ce --arg ref "$ref" --arg kind "$kind" '
-                . + [{kind:$kind, ref:$ref, name:"refilter", description:"Категория Re:filter"}]
-            ' "$work/ad-catalog.json" > "$work/next-catalog.json" &&
-            jq -e --argjson catalog "$(cat "$work/next-catalog.json")" \
-                -f "$package/opt/$backend/routing-catalog.jq" "$work/original.json" >/dev/null 2>&1; then
-            mv "$work/next-catalog.json" "$work/ad-catalog.json"
-            echo "Добавлена категория Re:filter: $file"
-        else
-            echo "Пропускаю $file. Проверьте категорию refilter в базе и шаблон маршрутизации."
+# A rule mismatch affects the whole catalog, not each individual DAT.
+# Detect it before starting a separate Xray process per optional category.
+if ! cmp -s "$work/catalog.json" "$work/ad-catalog.json"; then
+    if ! jq --argjson catalog "$(cat "$work/ad-catalog.json")" -e \
+        -f "$package/opt/$backend/routing-catalog.jq" "$work/original.json" > "$work/effective.json" 2>"$work/catalog-error"; then
+        if grep -Fq 'Unknown domain rule structure' "$work/catalog-error"; then
+            fail 'В 05_routing.json не удалось определить одно правило для доменных категорий. Проверьте исходные правила Xray. Для первого запуска нужны обе исходные заготовки XKeen: 04_outbounds.json и 05_routing.json. Файлы Xray сохранены.'
         fi
-    done
-fi
-if [ "$(jq -Sc . "$work/catalog.json")" != "$(jq -Sc . "$work/ad-catalog.json")" ]; then
-    mv "$work/ad-catalog.json" "$work/catalog.json"
-    if [ "$action" = update ]; then
-        printf '600 %s\n' "$catalog" >> "$work/files"
+        fail 'Каталог источников несовместим с исходными правилами Xray. Проверьте 05_routing.json. Файлы Xray сохранены.'
     fi
-    jq --argjson catalog "$(cat "$work/catalog.json")" -e \
-        -f "$package/opt/$backend/routing-catalog.jq" "$work/original.json" > "$work/effective.json" ||
-        fail 'Cannot validate the V2Fly catalog'
 fi
-
+# Stage the wizard's GeoIP database before checking optional categories.
 if [ "$first_run" = yes ]; then
-    # Test the route with a direct exit only in the isolated snapshot.
-    # No substitute VPN is installed. The CGI tests the real user profile again.
     datafile=geoip_v2fly.dat
     if [ ! -s "$assets/$datafile" ]; then
         [ ! -L "$assets/$datafile" ] || fail 'Проверьте ссылку geoip_v2fly.dat'
@@ -367,6 +337,65 @@ if [ "$first_run" = yes ]; then
             fail 'Нужна полная база geoip_v2fly.dat. Проверьте доступ к V2Fly.'
         printf '644 %s\n' "etc/xray/dat/$datafile" >> "$work/files"
     fi
+fi
+
+# Register only categories present in installed DAT files. The first VPN
+# wizard independently selects the two Re:filter entries for routing.
+if [ "$action" = install ] && [ "$recovering" = no ]; then
+    site=geosite_zkeen.dat
+    z_ip=geoip_zkeenip.dat
+    [ -s "$assets/$site" ] || site=zkeen.dat
+    [ -s "$assets/$z_ip" ] || z_ip=zkeenip.dat
+    while read -r kind file code; do
+        [ -s "$assets/$file" ] || continue
+        ref=ext:$file:$code
+        jq -e --arg ref "$ref" 'any(.routing.rules[]; any((.domain[]?,.ip[]?); .==$ref))' \
+            "$work/original.json" >/dev/null && continue
+        jq -ne --arg ref "$ref" --arg kind "$kind" '
+            {outbounds:[{protocol:"freedom",tag:"direct"}],
+             routing:{rules:[{type:"field",outboundTag:"direct",($kind):[$ref]}]}}
+        ' > "$work/probe/test.json" || fail 'Ошибка подготовки проверки категории.'
+        if XRAY_LOCATION_ASSET="$assets" "$prefix/sbin/xray" run -test -confdir "$work/probe" > "$work/refilter.log" 2>&1 &&
+            jq -ce --arg ref "$ref" --arg kind "$kind" '
+                . + [{kind:$kind, ref:$ref, name:($ref|split(":")[2]), description:(if $ref|endswith(":refilter") then "Категория Re:filter" else "" end)}]
+            ' "$work/ad-catalog.json" > "$work/next-catalog.json" &&
+            jq -e --argjson catalog "$(cat "$work/next-catalog.json")" \
+                -f "$package/opt/$backend/routing-catalog.jq" "$work/original.json" >/dev/null 2>&1; then
+            mv "$work/next-catalog.json" "$work/ad-catalog.json"
+            echo "Добавлена категория: $file / $code"
+        else
+            echo "Пропускаю $file. Проверьте категорию $code в базе и шаблон маршрутизации."
+        fi
+    done <<EOF
+domain geosite_refilter.dat refilter
+ip geoip_refilter.dat refilter
+domain $ad_file whatsapp
+domain $site domains
+domain $site youtube
+domain $site politic
+domain $site other
+ip $z_ip cdn77
+ip $z_ip youtube
+ip $z_ip cloudflare
+ip $z_ip discord
+ip $z_ip meta
+ip $z_ip telegram
+ip geoip_v2fly.dat google
+EOF
+fi
+if [ "$(jq -Sc . "$work/catalog.json")" != "$(jq -Sc . "$work/ad-catalog.json")" ]; then
+    mv "$work/ad-catalog.json" "$work/catalog.json"
+    if [ "$action" = update ]; then
+        printf '600 %s\n' "$catalog" >> "$work/files"
+    fi
+    jq --argjson catalog "$(cat "$work/catalog.json")" -e \
+        -f "$package/opt/$backend/routing-catalog.jq" "$work/original.json" > "$work/effective.json" ||
+        fail 'Каталог источников несовместим с исходными правилами Xray. Проверьте 05_routing.json.'
+fi
+
+if [ "$first_run" = yes ]; then
+    # Test the route with a direct exit only in the isolated snapshot.
+    # No substitute VPN is installed. The CGI tests the real user profile again.
     mv "$work/configs/04_outbounds.json" "$work/previous-outbounds"
     echo '{"outbounds":[{"protocol":"freedom","tag":"direct"}]}' > "$work/configs/04_outbounds.json"
 fi

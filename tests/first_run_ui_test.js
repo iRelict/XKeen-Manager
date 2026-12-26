@@ -47,6 +47,17 @@ async function submit(){await ui.wizard.onsubmit({preventDefault(){}});}
  assert.equal(sent[0].config.outbounds[1].settings.address,'vpn.invalid');
  assert.equal(ui.start.disabled,false);
  assert.equal(ui.progress.textContent,'offline');
+ const savedFetch=context.fetch;
+ const originalInput=ui.link.value;
+ for (const [status,hint] of [[401,/HTTPS/],[403,/HTTPS/],[413,/размер|большой/]]) {
+    context.fetch=async()=>({ok:false,status,json:async()=>{throw Error('private.invalid')}});
+    await submit();
+    assert.match(ui.progress.textContent,hint);
+    assert.equal(ui.link.value,originalInput);
+    assert.equal(ui.start.disabled,false);
+    assert.doesNotMatch(ui.progress.textContent,/secret-|private\.invalid/);
+ }
+ context.fetch=savedFetch;
  ui.file.files=[{size:1024,text:async()=>JSON.stringify(sent[0].config.outbounds[1])}];
  ui.file.onchange();
  await submit();

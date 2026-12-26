@@ -12,7 +12,6 @@ from manager_install_test import Stand, ROOT, LIVE, WEB, MANAGER, script, snapsh
 IP = "192.168.10.1"
 URL = f"https://{IP}:8443/xkeen-manager/"
 READY = '\n\ny\n'
-YES = 'y\n' + READY
 
 
 def fixture(s):
@@ -136,16 +135,25 @@ def run(s, *args, answers='y\n', success=True, package=ROOT):
 
 def fresh(s):
     cron = fixture(s)
-    for answer in ('N\n', 'n\n', '', 'ошибка\nда\nN\n'):
-        prompt = run(s, 'auto', answers=answer, success=False)
-        assert 'Установить недостающие пакеты Entware?' in prompt
-        assert 'Чтобы продолжить, нажмите Enter. Для отмены введите N и нажмите Enter.' in prompt
-        if answer.startswith('ошибка'):
-            assert 'Ответ не распознан' in prompt
-    assert not (s.work / 'packages').exists()
-    cancelled = run(s, 'auto', answers='\n\nN\n', success=False)
-    assert 'Установка отменена' in cancelled and not (s.opt / 'etc/xkm-web').exists()
-    # Previously the local guard refused even empty Manager directories.
+    # A non-managed domain rule must fail before probing all the optional DATs.
+    route = s.work / LIVE
+    original = route.read_bytes()
+    import json
+    rules = json.loads(original)
+    for rule in rules["routing"]["rules"]:
+        if rule.get("domain"):
+            rule["domain"] = ["domain:example.org"]
+    route.write_bytes(json.dumps(rules).encode())
+    s.xkeen[route] = route.read_bytes()
+    log = run(s, 'auto', answers=READY, success=False)
+    assert '05_routing.json' in log and 'доменных категорий' in log and 'Пропускаю ' not in log, log[-350:]
+    route.write_bytes(original)
+    s.xkeen[route] = original
+    cancelled = run(s, 'auto', answers='\nN\n', success=False)
+    assert 'Установить недостающие пакеты Entware?' not in cancelled
+    assert 'Порт HTTPS' in cancelled and 'Установка отменена' in cancelled
+    assert (s.work / 'packages').read_text().splitlines() == ['update', 'install lighttpd']
+    assert not (s.opt / 'etc/xkm-web').exists()
     declined = run(s, 'auto', answers='\n\nN\n', success=False)
     assert 'Пароль сохранён?' in declined and 'Подтвердить адрес панели?' not in declined
     assert not (s.work / WEB).exists() and not (s.work / MANAGER).exists()
@@ -213,12 +221,12 @@ def remove_auto(s):
     web.mkdir(parents=True)
     assert 'Пустые каталоги' in remove('', direct=True)
     (manager/'.user-data').write_bytes(b'preserve me')
-    run(s, 'auto', answers=YES, success=False)
+    run(s, 'auto', answers=READY, success=False)
     assert (manager/'.user-data').read_bytes() == b'preserve me'
     (manager/'.user-data').unlink()
-    run(s, 'auto', answers=YES)
+    run(s, 'auto', answers=READY)
     unit = s.opt / 'etc/init.d/S89xkm-web'
-    script(unit, 'case "$1" in status) exit 0;; stop|start) echo "$1" >> calls;; *) exit 88;; esac')
+    script(unit, 'case "$1" in status) exit 0;; stop|start) echo "$1" >> calls; [ "$1" != stop ] || [ ! -f stop-fail ];; *) exit 88;; esac')
     shutil.copyfile(unit, package / 'tools/xkm-web.sh')
     state = manager / 'profiles-test.json'
     state.write_bytes(b'local profile state\n')
@@ -232,8 +240,15 @@ def remove_auto(s):
     assert 'отменено' in remove('2\n\n')
     assert 'отменено' in remove('2\nY\n')
     assert snapshot(before)==before and not (s.work/'calls').exists()
+    hint = 'Закройте панель XKeen Manager во всех вкладках браузера и повторите удаление.'
+    (s.work/'stop-fail').touch()
+    stopped = remove('2\nREMOVE\n',1)
+    assert hint in stopped and 'Проверьте состояние панели' not in stopped
+    assert snapshot(before)==before and (s.work/'calls').read_text().split()==['stop','start']
+    (s.work/'stop-fail').unlink()
+    (s.work/'calls').unlink()
     (s.work/'cron-fail').touch()
-    remove('2\nREMOVE\n',1)
+    assert hint not in remove('2\nREMOVE\n',1)
     assert snapshot(before)==before and (s.work/'calls').read_text().split()==['stop','start']
     (s.work/'cron-fail').unlink()
     script(s.opt/'bin/mv', """case "$1" in */share/www/xkeen-manager) exit 5;; esac
@@ -346,7 +361,7 @@ def rollback(s):
     cron = fixture(s)
     cron.write_bytes(b'0 0 * * * /opt/bin/other\n')
     (s.work/'cron-fail').touch()
-    run(s, 'auto', answers=YES, success=False)
+    run(s, 'auto', answers=READY, success=False)
     assert cron.read_bytes() == b'0 0 * * * /opt/bin/other\n'
     for f in ('etc/xkm-web','etc/xkeen-manager-https','etc/init.d/S89xkm-web','share/www/xkeen-manager/index.html'):
         assert not (s.opt/f).exists(),f
@@ -357,14 +372,14 @@ def conflict(s):
     shared = s.opt/'etc/lighttpd/lighttpd.conf'
     shared.parent.mkdir(exist_ok=True, parents=True)
     shared.write_bytes(b'# unrelated service\n')
-    run(s,'auto',answers=YES,success=False)
+    run(s,'auto',answers=READY,success=False)
     assert shared.read_bytes() == b'# unrelated service\n'
     assert not (s.work/'packages').exists() and not cron.exists()
     assert not (s.work/WEB/'index.html').exists()
     shared.unlink()
     # Abort after startup if a credentialed CGI probe fails, then retry.
     (s.work/'bad-cgi').touch()
-    run(s,'auto',answers=YES,success=False)
+    run(s,'auto',answers=READY,success=False)
     assert not cron.exists() and not (s.opt/'etc/xkm-web').exists()
     assert not (s.work/WEB/'index.html').exists()
     (s.work/'bad-cgi').unlink()

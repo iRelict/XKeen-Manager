@@ -15,6 +15,7 @@ probe_config() {
 }
 
 probe_vpn() {
+    probe_reason=start
     ln -s /opt/sbin/xray "$dir/xkm-probe" ||
         return 1
 
@@ -32,10 +33,12 @@ probe_vpn() {
     available=false
     latency=null
 
+    probe_reason=''
     for url in \
         https://www.gstatic.com/generate_204 \
         https://api.ipify.org
     do
+        probe_rc=0
         result=$(
             exec 8>&-
             curl --noproxy "" \
@@ -44,10 +47,24 @@ probe_vpn() {
                 --max-time 12 \
                 -s -o /dev/null \
                 -w '%{http_code} %{time_total}' "$url"
-        )
+        ) || probe_rc=$?
 
+        # Only report a common, observed failure. Never forward curl/Xray logs.
         code="${result%% *}"
-
+        case "$probe_rc" in
+            0) issue=http ;;
+            7) issue=local ;;
+            28) issue=timeout ;;
+            35|60) issue=tls ;;
+            97) issue=socks ;;
+            *) issue=unreachable ;;
+        esac
+        if [ -z "$probe_reason" ]; then
+            probe_reason=$issue
+        elif [ "$probe_reason" != "$issue" ]; then
+            probe_reason=unreachable
+        fi
+        [ "$probe_rc" -eq 0 ] || continue
         case "$code" in
             200|204)
                 available=true

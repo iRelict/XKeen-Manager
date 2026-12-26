@@ -29,6 +29,10 @@
             if (options.method === 'POST') {
                 notificationSubmitted = JSON.parse(options.body);
                 const {channel, enabled} = notificationSubmitted;
+                if (channel === 'router') {
+                    notifications.routerName = notificationSubmitted.routerName;
+                    return {ok:true, json:async () => structuredClone(notifications)};
+                }
                 if (notificationSubmitted.action === 'probe') {
                     probes.push(notificationSubmitted.interface);
                     return {ok:true, json:async () => ({result:notificationSubmitted.interface === 'cdc_br0' ? 'ok' : 'timeout'})};
@@ -120,11 +124,17 @@
         const settings = panel.querySelector('.xkm-notifications');
         settings.querySelector('summary').click();
         await set();
-        const [telegram, email] = settings.querySelectorAll('form');
+        const [telegram, email] = settings.querySelectorAll('.notification-channels form');
         const token = telegram.elements.namedItem('token');
         check(token.type === 'password' && !token.value && token.placeholder &&
             email.elements.namedItem('port').value === '587', 'The form shows only nonsecret settings');
         if (location.protocol === 'https:') {
+            const router = settings.querySelector('#notification-router-name');
+            router.value = ' Дом ';
+            router.form.requestSubmit();
+            await set();
+            check(router.value === 'Дом' && Object.keys(notificationSubmitted).sort().join() === 'channel,routerName',
+                  'Router name is saved independently of channel credentials');
             const device = email.elements.namedItem('interface');
             check(device.value === '' && device.options.length === 3 && !device.required &&
                 !telegram.elements.namedItem('interface'), 'Device choice is SMTP-specific and defaults to automatic');

@@ -152,8 +152,18 @@ XRAY_LOCATION_ASSET="$X/dat" "$optroot"/sbin/xray run -test -confdir "$tmp/confi
 file=$tmp/out
 . "$B/vpn-probe.sh"
 if netstat -lnt | grep -q ':18081[[:space:]]'; then fail 'Порт проверки занят.'; fi
-probe_config "$file" && probe_vpn || fail 'Не удалось запустить независимую проверку VPN.'
-[ "$available" = true ] || fail 'VPN не отвечает. Проверьте сервер, порт и параметры подключения.'
+probe_config "$file" || fail 'Не удалось подготовить профиль для проверки VPN.'
+probe_vpn || fail 'Не удалось запустить проверочный процесс Xray. Проверьте установку Xray и порт 18081.'
+if [ "$available" != true ]; then
+    case "${probe_reason:-}" in
+        timeout) fail 'Истекло время ожидания ответа через VPN. Проверьте интернет на роутере, адрес и порт VPN-сервера.' ;;
+        local) fail 'Нет подключения к локальному прокси Xray на порту 18081. Повторите проверку.' ;;
+        tls) fail 'Не удалось установить защищённое соединение с проверочными сайтами. Проверьте дату и время на роутере и сертификаты Entware.' ;;
+        socks) fail 'Прокси Xray не смог открыть соединение. Проверьте доступность VPN-сервера и параметры VLESS, включая SNI.' ;;
+        http) fail 'Проверочные сайты ответили через VPN неожиданным кодом HTTP. Повторите проверку позже.' ;;
+        *) fail 'Не удалось получить ответ от проверочных сайтов через VPN. Проверьте интернет на роутере, адрес сервера, порт и параметры VLESS.' ;;
+    esac
+fi
 # Refuse to overwrite edits made while the user was filling out the form.
 stats_ready=no
 stats_helper=${first_stats_helper:-$B/stats-setup.sh}

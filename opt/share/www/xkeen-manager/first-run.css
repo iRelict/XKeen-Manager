@@ -33,3 +33,7 @@ input[type=radio]{flex:none;width:17px;height:17px;accent-color:#58a3fb}
 #library,#new-exit>label[for]{display:block;margin:18px 0 6px}
 #library[hidden],#new-exit[hidden]{display:none}
 #existing{width:100%;margin-top:7px;background:#090909;color:inherit;padding:10px;font:inherit;border:1px solid #414a55;border-radius:6px}
+.requirement{border-left:4px solid #ffd26b;background:#2c2415;color:#ffe4a3;padding:12px 15px;border-radius:6px;font-size:clamp(16px,2.4vw,19px);font-weight:600}
+#new-exit label[for=link]{color:#ffda69;font-size:clamp(17px,2.6vw,21px)}
+#progress{overflow-wrap:anywhere;scroll-margin:20px}
+#progress[data-state=error]{padding:12px 15px;background:#351c20;border-left:4px solid #ff8080;border-radius:6px}

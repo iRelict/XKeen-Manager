@@ -12,6 +12,9 @@ header{display:flex;justify-content:space-between;align-items:center;gap:20px;fl
 h1{margin:0 0 8px;font-size:30px}
 #release-check{padding:3px 6px;background:transparent;color:#aab5c4;border-color:#404653;vertical-align:middle;white-space:nowrap;font-size:13px}
 #release-check:hover,#release-check:focus-visible{color:#85caff;border-color:#2996f3}
+#release-check.available{color:#52e893;border-color:#25945d;background:#123825}
+#release-info label{display:flex;align-items:center;gap:8px;cursor:pointer}
+#release-auto{width:17px;min-width:17px;height:17px;margin:0;accent-color:#2996f3}
 #release-info{box-sizing:border-box;width:min(470px,92vw);padding:22px;border:1px solid #414a55;border-radius:10px;background:#17191d;color:#e5e9f0}
 #release-info::backdrop{background:#000a}
 #release-info h2{margin:0;font-size:21px}
@@ -88,7 +91,7 @@ input{width:100%;min-width:110px;background:#151515;color:#e5e9f0;border:1px sol
 
 <header>
 <div>
-<h1>XKeen Manager <button id="release-check" type="button" aria-haspopup="dialog" title="Проверить обновления"><span class="manager-version">v1.6.18-rc.4</span> ↻</button></h1>
+<h1>XKeen Manager <button id="release-check" type="button" aria-haspopup="dialog" title="Проверить обновления"><span class="manager-version">v1.6.18-rc.6</span> <span id="release-icon" aria-hidden="true">↻</span></button></h1>
 <div id="status" data-i18n="loading">Загрузка...</div>
 </div>
 <div class="panel-tools">
@@ -106,6 +109,7 @@ input{width:100%;min-width:110px;background:#151515;color:#e5e9f0;border:1px sol
 <p id="release-mode"></p>
 <p id="release-result" role="status"></p>
 <p><a id="release-link" href="https://github.com/iRelict/XKeen-Manager/releases" target="_blank" rel="noopener noreferrer">Все выпуски на GitHub</a></p>
+<label><input id="release-auto" type="checkbox"><span id="release-auto-label">Проверять обновления на GitHub раз в сутки при открытии панели</span></label>
 <form method="dialog"><button id="release-close" type="submit">Закрыть</button></form>
 </dialog>
 <dialog id="ca-info" aria-labelledby="ca-title">
@@ -141,13 +145,13 @@ input{width:100%;min-width:110px;background:#151515;color:#e5e9f0;border:1px sol
 </table>
 </div>
 
-<script src="locale-ru.js?v=1.6.18-r4"></script>
-<script src="locale-en.js?v=1.6.18-r4"></script>
+<script src="locale-ru.js?v=1.6.18-r5c"></script>
+<script src="locale-en.js?v=1.6.18-r5b"></script>
 <script src="dialogs.js?v=1.6.2"></script>
 <script src="locale-v140.js?v=1.6.2"></script>
 <script src="control.js?v=1.6.2"></script>
 <script src="metadata.js?v=1.6.2"></script>
-<script src="configs.js?v=1.6.2"></script>
+<script src="configs.js?v=1.6.18-r5"></script>
 <script src="import.js?v=1.6.18"></script>
 <script src="checks.js?v=1.6.2"></script>
 <script src="highlight.js"></script>
@@ -219,13 +223,13 @@ async function loadProfiles(){
 loadProfiles();
 </script>
 <script src="navigation-v140.js?v=1.6.18-r3"></script>
-<script src="updates.js?v=1"></script>
+<script src="updates.js?v=3"></script>
 <script src="certificate.js?v=1.6.18-r6"></script>
 <script src="failover.js?v=1.6.18-r4"></script>
-<script src="failover-notifications.js?v=1.6.18-r4"></script>
+<script src="failover-notifications.js?v=1.6.18-r5"></script>
 <script src="category-status-v140.js"></script>
 <script src="dat-reference-v140.js"></script>
-<script src="routing-v140.js?v=1.6.18"></script>
-<script src="sources-v140.js?v=1.6.18"></script>
+<script src="routing-v140.js?v=1.6.18-r5b"></script>
+<script src="sources-v140.js?v=1.6.18-r5b"></script>
 </body>
 </html>

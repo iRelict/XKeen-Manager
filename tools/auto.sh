@@ -69,7 +69,7 @@ validate_input() {
                 if [ -n "$(xkm_saved "$prefix/etc/xray")" ]; then
                     echo 'Найдены сохранённые VPN в /opt/etc/xray. После настройки HTTPS выберите профиль.'
                 else
-                    echo 'После настройки HTTPS добавьте первый VPN по ссылке VLESS.'
+                    echo 'После настройки HTTPS откройте мастер первого VPN в браузере.'
                 fi
                 echo 'До выбора профиля файлы 04_outbounds.json и 05_routing.json сохраняются без изменений.'
             fi
@@ -107,7 +107,7 @@ select_action() {
         echo 'XKeen Manager уже установлен.'
         while :; do
             if [ -f "$prefix/$first_state" ]; then
-                echo '1. Настройка первого VPN: выбрать сохранённый профиль или вставить VLESS'
+                echo '1. Настройка первого VPN в браузере'
             else
                 echo '1. Обновить XKeen Manager с сохранением настроек'
             fi
@@ -123,9 +123,7 @@ select_action() {
                         finish_first_vpn
                         sh "$package/tools/https.sh" check 9>&- 7>&- ||
                             fail 'Не прошла проверка панели. Данные VPN сохранены.'
-                        if [ ! -f "$prefix/$first_state" ]; then
-                            printf 'Откройте панель: %s?ready=%s\n' "$url" "$(date +%s)"
-                        fi
+                        first_vpn_https_hint
                         exit 0
                     fi
                     action=update
@@ -198,8 +196,7 @@ prepare_auto() {
     printf 'XKeen Manager: %s. Свободно %s КиБ.\n' "$action" "$free"
     printf 'Недостающие пакеты Entware:%s\n' "${missing:- нет}"
     if [ -n "$missing" ]; then
-        echo 'При откате установленные пакеты Entware сохранятся.'
-        confirm 'Установить недостающие пакеты Entware?' yes || fail 'Отменено.'
+        echo 'Устанавливаю недостающие пакеты автоматически. При откате они сохранятся.'
         "$prefix/bin/opkg" update || fail 'Ошибка обновления списков Entware.'
         if [ "$new_web" = yes ] && [ ! -x "$prefix/sbin/lighttpd" ]; then
             # Disable only the vendor unit delivered by this invocation. Do not
@@ -468,17 +465,11 @@ check_panel() (
             routing-profiles-v140.cgi) jq -e '.profiles|type=="array"' "$report" >/dev/null ;;
             sources-v140.cgi) jq -e '.installed | type=="array" and length>0' "$report" >/dev/null ;;
         esac || { echo "Панель: $target не вернул ожидаемые данные. Проверьте журнал lighttpd." >&2; return 1; }
-        if [ "${vpn_activated:-no}" = yes ]; then
-            case "$target" in
-                profiles.cgi) jq -e 'any(.[]; .active==true)' "$report" >/dev/null ;;
-                routing-v140.cgi) jq -e '.options.mode=="foreign" and (.activeProfile|type=="string")' "$report" >/dev/null ;;
-                sources-v140.cgi) jq -e '[.installed[].categories[]? | select(.adDefault)] | unique_by(.ref) | length==4' "$report" >/dev/null ;;
-                routing-profiles-v140.cgi) jq -e 'any(.profiles[];.options.mode=="foreign")' "$report" >/dev/null ;;
-            esac || { echo "Панель: проверьте результаты первого запуска в $target." >&2; return 1; }
-        fi
+
     done
     if [ -f "$prefix/$first_state" ]; then
         echo 'Мастер первого подключения отвечает по HTTPS.'
+        first_vpn_https_hint
     else
         echo 'Панель проверена по HTTPS: VPN-профили, маршрутизация, источники и профили маршрутизации.'
     fi

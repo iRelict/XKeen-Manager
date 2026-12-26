@@ -17,12 +17,14 @@ running() {
 }
 stop() {
     if running; then
-        kill -TERM "$pid"
+        # Ownership was verified before TERM. Once the process starts exiting,
+        # cmdline may disappear while tr is still reading it (ESRCH).
+        kill -TERM "$pid" || [ ! -e "/proc/$pid" ] || return 1
         for n in 1 2 3 4 5; do
-            running || return 0
+            kill -0 "$pid" 2>/dev/null || return 0
             sleep 1
         done
-        return 1
+        ! kill -0 "$pid" 2>/dev/null
     fi
 }
 start() {

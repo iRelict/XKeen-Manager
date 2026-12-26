@@ -9,6 +9,16 @@
         <summary>${t('notification_title')}<span class="xkm-flags" aria-live="polite"></span></summary>
         <p>${t('notification_help')}</p>
         <p class="notification-load" role="status"></p>
+        <form class="notification-router">
+            <label for="notification-router-name">${t('notification_router')}</label>
+            <div class="notification-device-row">
+                <input id="notification-router-name" maxlength="64" autocomplete="off" disabled
+                    aria-describedby="notification-router-help" placeholder="${t('notification_router_example')}">
+                <button type="submit" class="primary" disabled>${t('save')}</button>
+                <span role="status"></span>
+            </div>
+            <small id="notification-router-help">${t('notification_router_help')}</small>
+        </form>
         <div class="notification-channels"></div>
     `;
     failover.append(panel);
@@ -16,6 +26,10 @@
     const style = document.createElement('style');
     style.textContent = `
         .xkm-notifications { margin-top:14px; padding-top:14px; border-top:1px solid #363636; }
+        .notification-router { display:grid; gap:6px; margin:14px 0; }
+        .notification-router input { flex:0 1 24rem; width:100%; min-width:0; }
+        .notification-router small { color:#abbacb; }
+        .notification-router [data-error] { color:#ff7272; }
         .notification-channels { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,21rem),1fr)); gap:12px; margin-top:12px; }
         .notification-channels fieldset { display:grid; gap:9px; min-width:0; border:1px solid #404750; border-radius:6px; padding:10px 12px; }
         .notification-channels label { display:grid; gap:4px; }
@@ -85,6 +99,33 @@
         const data = await response.json();
         if (!response.ok) throw new Error(t(data.code || 'notification_file_error'));
         return data;
+    }
+
+    function setupRouterName(initial, writable) {
+        const form = panel.querySelector('.notification-router');
+        const input = form.querySelector('input');
+        const save = form.querySelector('button');
+        const status = form.querySelector('[role=status]');
+        input.value = initial || '';
+        input.disabled = save.disabled = !writable;
+        input.oninput = () => { status.textContent = ''; };
+        form.onsubmit = async event => {
+            event.preventDefault();
+            if (!writable || save.disabled) return;
+            input.disabled = save.disabled = true;
+            status.removeAttribute('data-error');
+            status.textContent = t('loading');
+            try {
+                const data = await request({channel:'router', routerName:input.value.trim()});
+                input.value = data.routerName;
+                status.textContent = t('notification_saved');
+            } catch (error) {
+                status.dataset.error = '';
+                status.textContent = error.message;
+            } finally {
+                input.disabled = save.disabled = false;
+            }
+        };
     }
 
     function channelForm(channel, initial, writable, interfaces, info) {
@@ -366,6 +407,7 @@
             const data = await request();
             savedChannels(data);
             const writable = data.writable && location.protocol === 'https:';
+            setupRouterName(data.routerName, writable);
             for (const channel of Object.keys(fields)) {
                 container.append(channelForm(channel, data[channel], writable, data.interfaces || [], data.interfaceInfo || {}));
             }

@@ -25,6 +25,7 @@
     function show(state, text) {
         progress.dataset.state = state;
         progress.textContent = text;
+        if (state === 'error') progress.scrollIntoView?.({block:'nearest'});
     }
     const reveal = byId('reveal');
     const summary = byId('summary');
@@ -126,8 +127,8 @@
                 library.hidden = false;
                 changeSource();
             })
-            .catch(() => show('error', en ? 'Cannot list saved profiles. Retry or use SSH.' :
-                'Не удалось прочитать список сохранённых профилей. Обновите страницу или используйте SSH.'))
+            .catch(() => show('error', en ? 'Cannot list saved profiles. Reload the page or add a new VPN.' :
+                'Не удалось прочитать список сохранённых профилей. Обновите страницу или добавьте новый VPN.'))
             .finally(() => { start.disabled = false; });
     } else start.disabled = false;
     form.onsubmit = async event => {
@@ -178,6 +179,16 @@
                 headers:{'Content-Type':'application/json','X-XKeen-Manager':'1'},
                 body:JSON.stringify(saved ? {saved,mode} : {name:profile, mode, config})
             });
+            if (response.status === 401 || response.status === 403) {
+                show('error', en ? 'Access denied. Sign in again over HTTPS as admin.' :
+                    'Нет доступа. Войдите в панель по HTTPS под именем admin ещё раз.');
+                return;
+            }
+            if (response.status === 413) {
+                show('error', en ? 'The profile is too large. Use a smaller file.' :
+                    'Профиль слишком большой. Загрузите файл меньшего размера.');
+                return;
+            }
             const result = await response.json();
             if (!response.ok || result.ok !== true) {
                 show('error', result.message || (en ? 'Check the settings.' : 'Проверьте параметры.'));
@@ -191,8 +202,8 @@
             byId('continue').hidden = false;
             byId('continue').focus();
         } catch {
-            show('error', en ? 'The panel did not respond. Reload this HTTPS address or run the same installer in SSH and choose 1.' :
-                'Нет ответа от панели. Обновите страницу по HTTPS или запустите ту же команду в SSH-терминале и выберите 1.');
+            show('error', en ? 'No response from Manager. Reload the page to check whether the VPN started before retrying.' :
+                'Панель не ответила. Обновите страницу и проверьте, запустился ли VPN, прежде чем повторить попытку.');
         } finally {
             if (!form.hidden) {
                 start.disabled = existing.disabled = false;

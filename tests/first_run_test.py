@@ -48,7 +48,17 @@ def test(work, args, cli=False, reuse=False):
     panel_curl = (s.opt / "bin/curl").read_bytes()
     from routing_foreign_categories_test import write_assets
     defaults = {"ext:geosite_refilter.dat:refilter", "ext:geoip_refilter.dat:refilter"}
-    write_assets(work, {"routing":{"rules":[]}}, [{"ref": ref} for ref in defaults])
+    optional = set()
+    if not cli and not reuse:
+        for file, codes in {
+            "geosite_v2fly": "whatsapp category-ads category-ads-all category-ads-and-telemetry category-ads-ir",
+            "geosite_zkeen": "domains youtube politic other",
+            "geoip_zkeenip": "cdn77 youtube cloudflare discord meta telegram",
+            "geoip_v2fly": "google ru private",
+        }.items():
+            optional.update(f"ext:{file}.dat:{code}" for code in codes.split())
+        # Preserve the selected assets in the fixture, including the system categories.
+    write_assets(work, {"routing":{"rules":[]}}, [{"ref": ref} for ref in sorted(defaults | optional)])
     (s.opt / 'etc/xray/04_outbounds_local.bak').unlink()
     out = work / LIVE.parent / "04_outbounds.json"
     route = work / LIVE
@@ -88,9 +98,18 @@ def test(work, args, cli=False, reuse=False):
     log = run(s, "auto", answers=READY)
     manager = work / MANAGER
     pending = manager / "first-run.pending"
-    assert pending.exists() and "VPN" in log
+    assert pending.exists() and "first-run.cgi" in log and "в браузере" in log
+    assert log.index("first-run.cgi") < log.index("При первом входе браузер") < log.index("«Сертификат HTTPS»")
+    assert "vless://" not in log and "Вставьте одну" not in log
     sources = json.loads((manager/"v140/backend/routing-catalog.json").read_bytes())
     assert {r["ref"] for r in sources if r["name"]=="refilter"} == defaults
+    extras = {r["ref"] for r in sources if not r["ref"].split(":")[-1].startswith("category-ads")}
+    if optional:
+        assert extras == defaults | {ref for ref in optional if ref.split(":")[-1] not in ("private", "ru")
+                                     and not ref.split(":")[-1].startswith("category-ads")}, extras
+    else:
+        assert defaults.issubset(extras)
+
     assert (work / WEB / "index.html").read_bytes()==(work / WEB / "first-run.html").read_bytes()
     assert (work / WEB / "panel-ready.html").read_bytes() != (work / WEB / "index.html").read_bytes()
     assert "первого VPN" in run(s, "auto", answers="1\n")
@@ -114,6 +133,9 @@ esac''')
 esac''')
     script(s.opt / 'bin/curl', '''case "$*" in *--socks5-hostname*) :;; *) exit 2;; esac
 if [ -e offline ]; then exit 7; fi
+if [ -e timeout-probe ]; then exit 28; fi
+if [ -e tls-probe ]; then exit 60; fi
+if [ -e http-probe ]; then echo '503 0.112'; exit 0; fi
 echo '204 0.225' ''')
     (work / "current-pid").write_text("15179\n")
     profile = s.opt / "etc/xray/04_outbounds_VPN-1.bak"
@@ -141,40 +163,24 @@ echo '204 0.225' ''')
     assert route.read_bytes() == original+b'\n'
     route.write_bytes(original)
     assert not (work / 'calls').exists()
+    for flag, detail in [('timeout-probe','время ожидания'),('tls-probe','дату и время'),('http-probe','HTTP')]:
+        (work / flag).touch()
+        assert detail in post(s, body, 500)
+        (work / flag).unlink()
+        assert pending.exists() and not profile.exists() and snapshot(s.xkeen) == s.xkeen
     for flag in ('offline','start-error'):
         (work / flag).touch()
-        post(s, body, 500)
+        message = post(s, body, 500)
         if flag == "offline":
+            assert "18081" in message
             assert not (work / "calls").exists()
         (work / flag).unlink(missing_ok=True)
         assert pending.exists() and not profile.exists() and snapshot(s.xkeen) == s.xkeen
         assert not stats.exists()
-    # Exercise both entry points on separate clean installations.
-    if reuse and not cli:
-        (work / "offline").touch()
-        post(s,dict(saved="saved-test",mode="foreign"),500)
-        (work / "offline").unlink()
-        assert pending.exists() and existing.read_bytes()==original_profile and snapshot(s.xkeen)==s.xkeen
-        for bad in ("../a","before_1","missing","saved-test\\n"):
-            post(s,dict(saved=bad,mode="foreign"),409)
-        post(s,dict(saved="saved-test",mode="foreign"),200)
-        assert not profile.exists() and existing.read_bytes()==original_profile
-        profile=existing
-    elif not cli:
-        post(s, dict(body,mode="selective"), 200)
-    else:
-        # Exercise the actual retry menu and terminal input on the stand.
-        # stdin is a pipe in CI. Only replace terminal presence and stty.
-        # Reproduce the earlier build on the user's fresh installation:
-        # normal cached dashboard, pending CGI gate, no new SSH backend installed.
-        ready = work / WEB / "panel-ready.html"
-        ready.replace(work / WEB / "index.html")
-        for leaf in ("first-apply.sh","first-vless.jq"):
-            (manager/"v140/backend"/leaf).unlink()
+    if cli:
         admin_before = snapshot([s.opt/"etc/xkm-web/users",s.opt/"etc/xkeen-manager-https/settings",
                                  s.opt/"etc/xkeen-manager-https/ca.pem",s.opt/"var/spool/cron/crontabs/root"])
         root = Path(__file__).resolve().parents[1]
-        link = "vless://12345678-1234-4234-8234-0123456789ab@vpn.invalid:443?security=tls&sni=vpn.invalid&type=tcp&alpn=h2%2Chttp%2F1.1#Demo"
         package = work / 'stand-package'
         (package/'tools').mkdir(parents=True)
         for f in ('install.sh','tools/auto.sh','tools/prompts.sh','tools/first-vpn.sh','tools/https.sh',
@@ -191,6 +197,7 @@ echo '204 0.225' ''')
             target.write_bytes(data.encode())
         script(s.opt / 'bin/stty', 'if [ "$1" = -g ]; then echo fixture; fi')
         # Retry must only make unauthenticated HTTPS probes.
+        probe_curl = (s.opt / 'bin/curl').read_bytes()
         script(s.opt/'bin/curl', """case "$*" in
     *--socks5-hostname*) echo '204 0.125'; exit 0;;
     *--config*|*--digest*|*--user*) exit 92;;
@@ -199,21 +206,28 @@ echo '204 0.225' ''')
     *) exit 5;;
 esac""")
         shcmd=[s.shell,package/"install.sh","auto"]
-        result=subprocess.run(shcmd,env=s.env,cwd=work,input=("\n".join(("1","1","") if reuse else ("1","invalid","","V",link,""))).encode(),
+        result=subprocess.run(shcmd,env=s.env,cwd=work,input=b"1\n",
                               capture_output=True,timeout=85)
         log=(result.stdout+result.stderr).decode("utf8","replace")
-        assert "vpn.invalid" not in log and "12345678-1234" not in log and "test-pass" not in log
-        assert not result.returncode and (work/"profile-probe").exists() and "?ready=" in log, log[-581:]
-        assert "Пароль admin" not in log
-        if reuse:
-            assert "saved-test" in log and "Ссылка (ввод скрыт)" not in log
-            assert not profile.exists() and existing.read_bytes()==original_profile
-            profile=existing
-        else:
-            assert "Повторить ввод ссылки?" in log and "Ожидается одна ссылка" in log and "ввод виден" in log
-        assert not list((s.opt/'tmp').glob('xkm-vless.*'))
+        assert result.returncode == 0 and "first-run.cgi" in log, log[-520:]
+        assert log.index("first-run.cgi") < log.index("При первом входе браузер") < log.index("«Сертификат HTTPS»")
+        assert "Ссылка (ввод скрыт)" not in log and "vless://" not in log and "saved-test" not in log
+        assert pending.exists() and not profile.exists() and snapshot(s.xkeen)==s.xkeen
         assert snapshot(admin_before)==admin_before
-        print("PASS SSH menu, hidden input, invalid link retry, API checks and final URL")
+        print("PASS interactive SSH retry: browser URL only, no profile prompts or changes")
+        (s.opt / 'bin/curl').write_bytes(probe_curl)
+    if reuse:
+        (work / "offline").touch()
+        post(s,dict(saved="saved-test",mode="foreign"),500)
+        (work / "offline").unlink()
+        assert pending.exists() and existing.read_bytes()==original_profile and snapshot(s.xkeen)==s.xkeen
+        for bad in ("../a","before_1","missing","saved-test\\n"):
+            post(s,dict(saved=bad,mode="foreign"),409)
+        post(s,dict(saved="saved-test",mode="foreign"),200)
+        assert not profile.exists() and existing.read_bytes()==original_profile
+        profile=existing
+    else:
+        post(s, dict(body, mode="foreign" if cli else "selective"), 200)
     assert (work / WEB / "index.html").read_bytes() == (Path(__file__).resolve().parents[1]/WEB/"index.html").read_bytes()
     assert not (work / WEB / "panel-ready.html").exists()
     db = json.loads((manager/'routing-profiles.json').read_bytes())['profiles']

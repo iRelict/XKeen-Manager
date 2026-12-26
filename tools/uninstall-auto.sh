@@ -9,6 +9,14 @@ unit=$prefix/$service
 cron=$prefix/bin/crontab
 tab=$prefix/var/spool/cron/crontabs/root
 
+# rc.4 and early rc.5 poll cmdline after TERM. Accept exactly the shipped
+# unit when uninstalling those builds and stop it with the current helper.
+known_unit() {
+    cmp -s "$unit" "$package/tools/xkm-web.sh" && return 0
+    sum=$(sha256sum "$unit") || return 1
+    [ "${sum%% *}" = "b02b91436a4a3f0e546bc08d999055e511ad621167b0682aa52c5330e5445c04" ]
+}
+
 check_owned() {
     for name in "$webdir" "$tlsdir" "$manager" "$web"; do
         [ -d "$prefix/$name" ] && [ ! -L "$prefix/$name" ] &&
@@ -18,7 +26,7 @@ check_owned() {
     [ -f "$prefix/$webdir/managed" ] && [ ! -L "$prefix/$webdir/managed" ] &&
         [ -f "$config" ] && [ ! -L "$config" ] && grep -Fq '/share/www/xkeen-manager/' "$config" &&
         [ -s "$prefix/$web/index.html" ] && [ -f "$prefix/$tlsdir/settings" ] &&
-        [ -x "$unit" ] && [ ! -L "$unit" ] && cmp -s "$unit" "$package/tools/xkm-web.sh" ||
+        [ -x "$unit" ] && [ ! -L "$unit" ] && known_unit ||
         fail 'Не удалось подтвердить принадлежность службы Manager. Проверьте конфигурацию панели.'
     [ ! -e "$prefix/etc/lighttpd/conf.d/99-xkeen-manager.conf" ] ||
         fail 'Найдена отдельная конфигурация общего lighttpd. Проверьте её вручную.'
@@ -37,6 +45,7 @@ moved=$backup/moved
 : > "$moved"
 changed=no
 restart=no
+abort_message='Удаление прервано. Проверьте состояние панели.'
 done_ok=no
 
 read_root() {
@@ -69,7 +78,7 @@ undo_removal() {
             printf 'Откат неполный. Проверьте копию: %s\n' "$backup" >&2
             exit 2
         fi
-        echo 'Удаление прервано. Проверьте состояние панели.' >&2
+        echo "$abort_message" >&2
     fi
     exit "$status"
 }
@@ -89,7 +98,10 @@ done
 printf 'Резервная копия: %s\n' "$backup"
 if "$unit" status >/dev/null 2>&1; then
     restart=yes
-    "$unit" stop || fail 'Не удалось остановить службу Manager.'
+    if ! sh "$package/tools/xkm-web.sh" stop; then
+        abort_message='Удаление прервано. Закройте панель XKeen Manager во всех вкладках браузера и повторите удаление.'
+        fail 'Не удалось остановить службу Manager.'
+    fi
 elif [ -s "$prefix/var/run/xkm-web.pid" ]; then
     IFS= read -r oldpid < "$prefix/var/run/xkm-web.pid" || fail 'Проверьте PID панели.'
     case "$oldpid" in ''|*[!0-9]*) fail 'Проверьте PID панели.' ;; esac

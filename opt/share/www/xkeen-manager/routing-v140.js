@@ -115,7 +115,7 @@
         </div>
 
         <div class="routing-fixed"
-             style="color:#ababab;font-size:13px;line-height:1.9"></div>
+             style="color:#c3cedb;font-size:14px;line-height:1.35;margin-top:4px"></div>
 
         <div class="xkm-routing-actions">
             <div class="routing-context">
@@ -963,6 +963,59 @@
         parent.appendChild(row);
     }
 
+    // Keep the DOM in rule order: readCategoryChoices uses it when saving.
+    function arrangeSources(column, primary) {
+        const cards = Array.from(column.children).filter(card => !card.hidden);
+        const key = 'xkm.source-order.' + primary;
+        const names = cards.map(card => card.dataset.file);
+        let saved;
+        try { saved = JSON.parse(localStorage.getItem(key)); } catch (_) {}
+        const order = Array.isArray(saved) ? saved.filter(name => names.includes(name)) : [];
+        const rank = name => {
+            const index = order.indexOf(name);
+            return index >= 0 ? index : (name === primary ? order.length : order.length + 1);
+        };
+        cards.sort((a,b) => rank(a.dataset.file) - rank(b.dataset.file));
+
+        function refreshOrder() {
+            cards.forEach((card, index) => {
+                card.style.order = index;
+                card.querySelector('.source-up').disabled = index === 0;
+                card.querySelector('.source-down').disabled = index === cards.length - 1;
+            });
+        }
+        for (const card of cards) {
+            const heading = card.querySelector('h4');
+            const title = card.dataset.file;
+            const controls = document.createElement('span');
+            controls.className = 'routing-source-move';
+            for (const direction of [-1, 1]) {
+                const up = direction < 0;
+                const move = document.createElement('button');
+                move.type = 'button';
+                move.className = up ? 'source-up' : 'source-down';
+                move.textContent = up ? '↑' : '↓';
+                move.title = xkmT(up ? 'source_move_up' : 'source_move_down') + ' · ' + title;
+                move.setAttribute('aria-label', move.title);
+                move.onclick = () => {
+                    const index = cards.indexOf(card);
+                    const next = index + direction;
+                    if (index < 0 || !cards[next]) return;
+                    [cards[index], cards[next]] = [cards[next], card];
+                    refreshOrder();
+                    try {
+                        localStorage.setItem(key, JSON.stringify(cards.map(c => c.dataset.file)));
+                    } catch (_) {}
+                    if (move.disabled) controls.querySelector('button:enabled').focus({preventScroll:true});
+                    card.scrollIntoView({block:'nearest'});
+                };
+                controls.append(move);
+            }
+            heading.before(controls);
+        }
+        refreshOrder();
+    }
+
     let availableAdRefs = [];
     let selectedAdRefs = [];
 
@@ -1028,6 +1081,7 @@
             if (!groups.has(key)) {
                 const group = document.createElement('section');
                 group.className = 'routing-source-group';
+                group.dataset.file = filename;
                 const heading = document.createElement('h4');
                 heading.textContent = filename;
                 group.appendChild(heading);
@@ -1040,6 +1094,8 @@
         for (const group of groups.values()) {
             group.hidden = !group.querySelector('.routing-option:not([hidden])');
         }
+        arrangeSources(domains, 'geosite_refilter.dat');
+        arrangeSources(ips, 'geoip_refilter.dat');
 
         const asn = data.rules.find(r => r.tag === 'custom-asn-vpn');
         legacyAsnRow.hidden = !asn;
@@ -1240,14 +1296,30 @@
             display:flex; justify-content:flex-end; gap:8px; margin-top:16px;
         }
         .routing-rename-dialog button.primary { background:#17653d; border-color:#49d68a; }
+        .routing-domains, .routing-ips {
+            display:flex;
+            flex-direction:column;
+            gap:10px;
+            min-width:0;
+        }
         .routing-source-group {
+            min-width:0;
             border:1px solid #434343;
             border-radius:7px;
             padding:10px 12px;
-            margin-bottom:10px;
         }
+        .routing-source-move { float:right; display:flex; gap:5px; margin-left:6px; }
+        .routing-source-move button {
+            padding:0; width:30px; height:29px; font-size:17px;
+            line-height:1; color:#8dceff; border:1px solid #53799c;
+        }
+        .routing-source-move button:disabled { opacity:.3; }
+        .routing-source-move button:enabled:hover { background:#20456a; }
+        .routing-source-group .routing-option { clear:both; }
         .routing-source-group h4 {
             margin:0 0 4px;
+            min-height:29px;
+            line-height:29px;
             color:#c8c8c8;
             font-size:13px;
             overflow-wrap:anywhere;
@@ -1300,12 +1372,12 @@
             color:#95aec4;
         }
         .routing-profiles {
-            justify-content:space-between;
+            justify-content:flex-start;
             gap:10px 20px;
             padding:12px 15px;
             margin:0 0 14px;
         }
-        .routing-profile-info { min-width:0; overflow-wrap:anywhere; }
+        .routing-profile-info { min-width:0; max-width:100%; overflow-wrap:anywhere; }
         .routing-profiles h3 { margin:0 0 4px; }
         .routing-profile-actions { min-width:0; max-width:100%; }
         .routing-profile-description { color:#ababab; }
@@ -1654,11 +1726,10 @@
         profilePanel,
         modeCard,
         columns,
-        fixed,
         asnPanel
     );
 
-    fixed.style.marginTop = '14px';
+    actions.querySelector('.routing-context').append(fixed);
 
     async function openRoutingPage() {
         if (busy) return;

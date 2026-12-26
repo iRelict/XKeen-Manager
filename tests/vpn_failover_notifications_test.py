@@ -70,6 +70,15 @@ def check_settings(stand, config, settings):
     assert api(QUERY_STRING="summary")=={"telegram":{"enabled":True},"smtp":{"enabled":True}}
     api(status=403, REMOTE_USER="", QUERY_STRING="summary")
     assert api()["smtp"]["enabled"]
+    router = {"channel":"router", "routerName":"Дом · Giga 1"}
+    assert api()["routerName"] == ""
+    api(router, status=403, HTTPS="off")
+    for bad in (None, 42, "a"*65, "name\nline"):
+        api({**router, "routerName":bad}, status=400)
+    assert api(router)["routerName"] == router["routerName"]
+    assert api()["routerName"] == router["routerName"]
+    assert api({**router, "routerName":" "})["routerName"] == ""
+    assert json.loads(config.read_bytes()) == legacy
     original = config.read_bytes()
     def message(number, kind="private"):
         return {"message":{"text":"fixture only","chat":{"id":number,"type":kind,"first_name":"Demo"}}}
@@ -298,6 +307,7 @@ printf '%s\n' "$options" >> curl-args.log
         assert all(not any(x in cmd for x in ["--user","--config","--mail","--upload","password","fixture","@","--insecure"]) for cmd in calls)
         api({"channel":"smtp", "enabled":False, **smtp})
         print("PASS SMTP probe checks saved routes without credentials, messages or state changes")
+        api({"channel":"router","routerName":"Дом · Giga 1"})
         config_before = config.read_bytes()
         for rc, reason in ((6, "network"), (7, "network"), (28, "network"), (60, "network"), (22, "api")):
             (root / "telegram-error").write_text(str(rc))
@@ -309,6 +319,8 @@ printf '%s\n' "$options" >> curl-args.log
         assert message["chat_id"] == "-900" and "Тестовое уведомление" in message["text"]
         assert api({"channel": "smtp", "action": "test"}) == {"code": "notification_test_sent"}
         assert (root / "transfers.log").read_text().splitlines()[-2:] == ["telegram", "smtp"]
+        assert "Устройство: Дом · Giga 1" in message["text"]
+        assert "Устройство: Дом · Giga 1" in base64.b64decode((root / "email.eml").read_bytes().split(b"\r\n\r\n",1)[1]).decode()
         assert b"Subject: XKeen Manager test notification" in (root / "email.eml").read_bytes()
         (root / "telegram-rejected").touch()
         assert api({"channel": "telegram", "action": "test"}, status=502) == {"code": "notification_test_failed"}

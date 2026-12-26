@@ -6,17 +6,17 @@ XKeen Manager is a local web interface for an existing XKeen and Xray setup on K
 
 ## [One-command setup](INSTALL.md#мастер-установки-одной-командой)
 
-**[Pre-release v1.6.18-rc.4](https://github.com/iRelict/XKeen-Manager/releases/tag/v1.6.18-rc.4)** · [Download the SSH command](https://github.com/iRelict/XKeen-Manager/releases/download/v1.6.18-rc.4/xkeen-manager-v1.6.18-rc.4-command.txt)
+**[Stable release v1.6.18-rc.6](https://github.com/iRelict/XKeen-Manager/releases/tag/v1.6.18-rc.6)** · [Download the SSH command](https://github.com/iRelict/XKeen-Manager/releases/download/v1.6.18-rc.6/xkeen-manager-v1.6.18-rc.6-command.txt)
 
 Back up your settings. Copy the one-line command from the release page into an Entware SSH session as `root`. The command verifies the setup script and the package using SHA-256.
 
 Run `sh install.sh auto` in the extracted package. On a clean device the wizard offers installation. If Manager is installed, choose **1** to update, **2** to uninstall with a backup or **0** to exit. Removal requires typing `REMOVE`.
 
-Leave the two original template files on a fresh XKeen + Xray installation. Paste one VLESS URI at the hidden SSH prompt (REALITY or TLS over TCP/RAW). Manager validates Xray, probes the VPN, starts XKeen and selects foreign routing. Press Enter without a link to finish in the HTTPS wizard instead. Run the same command and choose 1 to resume a pending setup.
+Leave the original XKeen templates in place on a clean installation. Open the HTTPS address printed in SSH. Manager requires at least one working VPN. Add a VLESS link, import JSON or select a saved profile in the browser.
 
 ## Quick start
 
-Download **`xkeen-manager-v1.6.18-rc.4.tar.gz`** and the matching `.sha256` file. Verify the archive with `sha256sum -c xkeen-manager-v1.6.18-rc.4.tar.gz.sha256`. Back up your configuration and follow the [installation checklist](INSTALL.md#перед-запуском). Run one command from the extracted directory:
+Download **`xkeen-manager-v1.6.18-rc.6.tar.gz`** and the matching `.sha256` file. Verify the archive with `sha256sum -c xkeen-manager-v1.6.18-rc.6.tar.gz.sha256`. Back up your configuration and follow the [installation checklist](INSTALL.md#перед-запуском). Run one command from the extracted directory:
 
 | Task | Command |
 | --- | --- |
@@ -65,7 +65,9 @@ The offline suite covers fresh installation, upgrades with existing HTTPS and cu
 
 ## Checking for updates
 
-Click the version **↻** next to XKeen Manager. Your browser checks GitHub only on request. Stable builds check stable releases. Preview builds also check new release candidates. If a newer version is available, open the release, paste its command into SSH and choose **1**. Checking does not install anything or restart your VPN.
+When you open the panel or return to its tab, your browser checks GitHub for releases once a day. If an update is available, the version turns green and shows **↑**. Click the version to check manually or turn off automatic checks in this browser.
+
+Stable builds show only stable releases. Preview builds also show newer release candidates. To update, open the release, paste its command into SSH and choose **1**.
 
 ## Screenshots
 

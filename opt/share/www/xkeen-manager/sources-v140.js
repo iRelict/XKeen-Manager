@@ -28,6 +28,19 @@
             border:1px solid #344658;
             border-radius:6px;
         }
+        #xkm-sources .country-toggle {
+            color:#95d4ff;
+            background:#183753;
+            border:1px solid #5eb4ff;
+            font-weight:600;
+        }
+        #xkm-sources .country-toggle[aria-pressed=true] {
+            color:#8fc9fa;
+            background:#101f30;
+            border-color:#427cac;
+        }
+        #xkm-sources .country-toggle:enabled:hover { border-color:#a1dbff; }
+        #xkm-sources .country-toggle:enabled:active { background:#081421; }
         #xkm-sources .source-routing-link {
             padding:3px 8px;
             color:#85caff;
@@ -539,6 +552,7 @@
 
     const hideCountries = document.createElement('button');
     hideCountries.type = 'button';
+    hideCountries.className = 'country-toggle';
     hideCountries.hidden = true;
     categoryCancel.before(hideCountries);
 
@@ -565,6 +579,7 @@
         const query = datReference.searchKey(searchInput.value);
         const visible = countriesHidden ? categoryChoices.filter(item => !item.country) : categoryChoices;
         const filtered = visible.filter(item => item.search.includes(query));
+        hideCountries.setAttribute('aria-pressed', String(countriesHidden));
         hideCountries.textContent = xkmT(countriesHidden ? "show_geoip_countries" : "hide_geoip_countries");
         const selected = categoryCode.value;
 
