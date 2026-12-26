@@ -813,7 +813,9 @@
         adsSources.replaceChildren(...affected.map(ref => {
             const row = document.createElement('li');
             const [, file, code] = ref.split(':');
-            row.textContent = code || ref;
+            row.textContent = code === 'category-ads-all' && file
+                ? code + ' (' + (state?.sourceAliases?.[file] || file) + ')'
+                : code || ref;
             if (file) {
                 const link = document.createElement('a');
                 link.href = '#xkm-sources';
@@ -915,7 +917,7 @@
     function option(source, action, liveAction, parent, kind, metadata) {
         const row = document.createElement('div');
         row.className = 'routing-option';
-        row.hidden = availableAdRefs.includes(source);
+        row.hidden = (availableAdRefs.includes(source) || selectedAdRefs.includes(source)) && !action;
         row.title = source;
 
         const title = document.createElement('div');
@@ -1016,18 +1018,30 @@
         refreshOrder();
     }
 
+    // Domain list snapshots overlap, but Loyalsoldier does not cover all V2Fly entries.
+    // V2Fly ads and ads-ir are already covered by its all + telemetry lists.
+    function defaultAdRefs(available) {
+        const loyal = available.find(ref =>
+            /^ext:geosite_(?:xkm_loyalsoldier-geosite|loyalsoldier)\.dat:category-ads-all$/i.test(ref));
+        const codes = ['category-ads', 'category-ads-all', 'category-ads-and-telemetry', 'category-ads-ir'];
+        const defaults = codes.flatMap(code => {
+            const matching = available.filter(ref => ref.split(':').at(-1).toLowerCase() === code);
+            const ref = matching.find(item => item.startsWith('ext:geosite_v2fly.dat:')) ||
+                matching.find(item => item.startsWith('ext:geosite_xkm_v2fly-geosite.dat:')) || matching[0];
+            return ref ? [ref] : [];
+        });
+        if (!loyal) return defaults;
+        const v2fly = defaults.filter(ref => /^ext:geosite_(?:v2fly|xkm_v2fly-geosite)\.dat:/i.test(ref));
+        const supplement = v2fly.filter(ref => /:category-ads-(?:all|and-telemetry)$/i.test(ref));
+        return [loyal, ...(supplement.length === 2 ? supplement : defaults.filter(ref => ref !== loyal))];
+    }
+
     let availableAdRefs = [];
     let selectedAdRefs = [];
 
     function renderAdCategories(data, choices) {
-        const available = data.adCategories || [];
-        const codes = ['category-ads', 'category-ads-all', 'category-ads-and-telemetry', 'category-ads-ir'];
-        availableAdRefs = codes.flatMap(code => {
-            const matching = available.filter(ref => ref.split(':').at(-1).toLowerCase() === code);
-            const ref = matching.find(item => item.startsWith('ext:geosite_v2fly.dat:')) || matching[0];
-            return ref ? [ref] : [];
-        });
-        // Preserve the exact list saved by older profiles until the switch is changed.
+        availableAdRefs = defaultAdRefs(data.adCategories || []);
+        // Keep saved profiles intact until the user toggles ad blocking.
         selectedAdRefs = [...(choices.ads || [])];
         adsSelect.value = selectedAdRefs.length ? 'yes' : '';
     }

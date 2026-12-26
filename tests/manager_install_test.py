@@ -176,6 +176,10 @@ AD_CODES = ("category-ads", "category-ads-all", "category-ads-and-telemetry", "c
 AD_REFS = {f"ext:{AD_FILE}:{code}" for code in AD_CODES}
 
 
+LOYAL_FILE = "geosite_xkm_loyalsoldier-geosite.dat"
+LOYAL_REF = f"ext:{LOYAL_FILE}:category-ads-all"
+
+
 def ad_fixture(stand):
     # Exercise repository checksum checks with an offline curl stub.
     remote = stand.work / "repository"
@@ -193,9 +197,28 @@ echo called >> downloads
 case "$3" in
     https://github.com/v2fly/domain-list-community/releases/latest/download/dlc.dat.sha256sum) cp dlc.sha256sum "$2" ;;
     https://github.com/v2fly/domain-list-community/releases/latest/download/dlc.dat) cp repository/{ASSETS.as_posix()}/{AD_FILE} "$2" ;;
+    https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geosite.dat.sha256sum) cp loyal.sha256sum "$2" ;;
+    https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geosite.dat) cp repository/{ASSETS.as_posix()}/{LOYAL_FILE} "$2" ;;
     *) exit 5 ;;
 esac""")
     return db
+
+
+def loyal_ad_categories(stand):
+    ad_fixture(stand)
+    remote = stand.work / "repository"
+    write_assets(remote, read(stand.template), [{"ref": LOYAL_REF}])
+    contents = (remote / ASSETS / LOYAL_FILE).read_bytes()
+    (stand.work / "loyal.sha256sum").write_text(hashlib.sha256(contents).hexdigest() + "  geosite.dat\n", encoding="ascii")
+    stand.run("install", stand.template)
+    assert (stand.work / ASSETS / LOYAL_FILE).read_bytes() == contents
+    catalog = stand.work / BACKEND / "routing-catalog.json"
+    assert {item["ref"] for item in read(catalog)} == AD_REFS | {LOYAL_REF}
+    assert LOYAL_REF in stand.cgi("routing-v140.cgi")["adCategories"]
+    (stand.work / "downloads").unlink()
+    stand.run("update")
+    assert not (stand.work / "downloads").exists()
+    assert [item["ref"] for item in read(catalog)].count(LOYAL_REF) == 1
 
 
 def missing_ad_source(stand):
@@ -223,13 +246,13 @@ def missing_ad_source(stand):
 def existing_managed_source(stand):
     alias = "geosite_xkm_v2fly-geosite.dat"
     refs = {f"ext:{alias}:{code}" for code in AD_CODES}
-    write_assets(stand.work, read(stand.template), stand.catalog + [{"ref": ref} for ref in sorted(refs)])
+    write_assets(stand.work, read(stand.template), stand.catalog + [{"ref": ref} for ref in sorted(refs | {LOYAL_REF})])
     stand.xkeen = snapshot(stand.xkeen)
     script(stand.opt / "bin/curl", "touch unwanted-download; exit 1")
     stand.run("install", stand.template)
     assert not (stand.work / ASSETS / AD_FILE).exists()
     assert not (stand.work / "unwanted-download").exists()
-    assert {e["ref"] for e in read(stand.work / BACKEND / "routing-catalog.json")} == refs
+    assert {e["ref"] for e in read(stand.work / BACKEND / "routing-catalog.json")} == refs | {LOYAL_REF}
 
 
 def default_ad_categories(stand):
@@ -248,6 +271,8 @@ def default_ad_categories(stand):
     (stand.work / "downloads").unlink()
     stand.run("install", stand.template)
     catalog = stand.work / BACKEND / "routing-catalog.json"
+    assert (stand.work / "downloads").exists()
+    (stand.work / "downloads").unlink()
     assert {entry["ref"] for entry in read(catalog)} == AD_REFS
     entries = [entry for entry in read(catalog) if entry["ref"] in core]
     entries[0]["description"] = "existing"
@@ -282,7 +307,7 @@ def main():
     parser.add_argument("--tools", type=Path, action="append", default=[])
     models = ("KN-1011", "NC-1012")
     parser.add_argument("--model", choices=models)
-    cases = (clean_install, update, default_ad_categories, missing_ad_source, existing_managed_source)
+    cases = (clean_install, update, default_ad_categories, missing_ad_source, existing_managed_source, loyal_ad_categories)
     parser.add_argument("--case", choices=[case.__name__ for case in cases])
     args = parser.parse_args()
     for model in (args.model,) if args.model else models:

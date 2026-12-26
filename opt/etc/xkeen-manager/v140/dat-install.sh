@@ -167,10 +167,10 @@ if [ -e "$dest" ] || [ -L "$dest" ]; then
 fi
 
 backend=$DIR/backend
-if [ "$repository_id" = v2fly-geosite ] &&
-   jq -e -L "$backend" 'include "routing-ad-defaults";
+if { [ "$repository_id" = v2fly-geosite ] || [ "$repository_id" = loyalsoldier-geosite ]; } &&
+   jq -e -L "$backend" --arg file "$filename" 'include "routing-ad-defaults";
        (.categories | map(ascii_downcase)) as $codes |
-       all(ad_core_codes[]; . as $code | $codes | index($code) != null)' \
+       all((if loyal_geosite($file) then ad_codes_for($file) else ad_core_codes end)[]; . as $code | $codes | index($code) != null)' \
        "$work/validation.json" >/dev/null
 then
     catalog=$backend/routing-catalog.json
