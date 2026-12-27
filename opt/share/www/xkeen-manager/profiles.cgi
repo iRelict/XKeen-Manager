@@ -8,10 +8,12 @@ RESULTS=/opt/etc/xkeen-manager/results.json
 printf 'Content-Type: application/json\r\n'
 printf 'Cache-Control: no-store\r\n\r\n'
 
-# The dashboard may initiate probes only when failover is explicitly off.
-failover=false
+# Failover monitors the primary, even when the reserve is in use.
+primary=''
 if [ -f /opt/etc/xkeen-manager/failover.json ]; then
-    jq -e '.enabled == false' /opt/etc/xkeen-manager/failover.json >/dev/null 2>&1 || failover=true
+    primary=$(jq -er 'if .enabled == false then ""
+        elif .enabled == true and (.primary | type == "string") and .primary != ""
+        then .primary else error("invalid failover") end' /opt/etc/xkeen-manager/failover.json 2>/dev/null) || primary='*'
 fi
 
 for file in /opt/etc/xray/04_outbounds_*.bak; do
@@ -39,7 +41,7 @@ for file in /opt/etc/xray/04_outbounds_*.bak; do
         --arg fingerprint "$fingerprint" \
         '{name:$name,active:$active,fingerprint:$fingerprint}'
 
-done | jq -s --argjson failover "$failover" --slurpfile meta "$META" --slurpfile results "$RESULTS" '
+done | jq -s --arg primary "$primary" --slurpfile meta "$META" --slurpfile results "$RESULTS" '
     $meta[0] as $m |
     $results[0] as $r |
     map(. as $p | . + {
@@ -52,7 +54,7 @@ done | jq -s --argjson failover "$failover" --slurpfile meta "$META" --slurpfile
             end
         )
     } | del(.fingerprint, .check.fingerprint) |
-    if .active then . + {failoverEnabled:$failover, serverTime:(now | floor)} else . end) |
+    if .active then . + {dashboardProbeAllowed:($primary != "*" and $primary != .name), serverTime:(now | floor)} else . end) |
     sort_by([
         (.name as $id | ($m.order | index($id)) // 99999),
         .name

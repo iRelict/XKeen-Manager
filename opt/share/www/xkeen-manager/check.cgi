@@ -40,7 +40,9 @@ dashboard=false
 printf '%s' "$body" | jq -e '.dashboard == true' >/dev/null 2>&1 && dashboard=true
 
 dashboard_allowed() {
-    { [ ! -f "$DIR/failover.json" ] || jq -e '.enabled == false' "$DIR/failover.json" >/dev/null 2>&1; } &&
+    { [ ! -f "$DIR/failover.json" ] || jq -e --arg name "$name" '
+        .enabled == false or (.enabled == true and (.primary | type == "string") and .primary != "" and .primary != $name)
+    ' "$DIR/failover.json" >/dev/null 2>&1; } &&
     pidof xray >/dev/null 2>&1 &&
     cmp -s "$file" /opt/etc/xray/configs/04_outbounds.json
 }

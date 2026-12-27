@@ -302,12 +302,12 @@ async function refreshCheckStatuses(monitor = false, initial) {
     try {
         profiles = initial || await readProfiles();
         const active = profiles.find(p => p.active);
-        if (monitor && active?.failoverEnabled && active.check?.checked_at) {
+        if (monitor && active?.dashboardProbeAllowed === false && active.check?.checked_at) {
             // Read the cron result before the previous sample expires.
             const age = routerNow(active) - active.check.checked_at;
             if (age >= 0 && age < activeExpiry) delay = Math.min(checkInterval, Math.max(10, checkInterval + 5 - age));
         }
-        if (monitor && active?.failoverEnabled === false && !document.hidden && !checking && !switching) {
+        if (monitor && active?.dashboardProbeAllowed === true && !document.hidden && !checking && !switching) {
             const age = routerNow(active) - (active.check?.started_at ?? active.check?.checked_at);
             if (age >= 0 && age < checkInterval) {
                 delay = Math.max(1, checkInterval - age);

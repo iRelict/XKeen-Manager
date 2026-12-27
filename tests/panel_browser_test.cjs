@@ -231,16 +231,17 @@ async function run(browser) {
     const active = responses['profiles.cgi'][0];
     const failover = responses['failover.cgi'].config;
     failover.enabled = false;
-    active.failoverEnabled = false;
+    active.dashboardProbeAllowed = true;
     active.serverTime = 1800000000;
     active.check = null;
     let probes = 0;
     let complete;
     await page.route(origin+'check.cgi', async route => {
         probes++;
-        assert.deepEqual(route.request().postDataJSON(), {name:'A',dashboard:true});
+        assert.deepEqual(route.request().postDataJSON(), {name:responses['profiles.cgi'].find(p=>p.active).name,dashboard:true});
         await new Promise(resolve => { complete = resolve; });
-        active.check = {available:false, latency:null, checked_at:active.serverTime};
+        const target = responses['profiles.cgi'].find(p=>p.active);
+        target.check = {available:false, latency:null, checked_at:target.serverTime};
         await route.fulfill({json:{available:false}});
     });
     await page.clock.install();
@@ -287,7 +288,8 @@ async function run(browser) {
     await health('offline');
     await page.waitForFunction(()=>!statusRefreshing);
     await visibility(true);
-    failover.enabled = active.failoverEnabled = true;
+    failover.enabled = true;
+    active.dashboardProbeAllowed = false;
     active.check = {available:true,latency:35,checked_at:active.serverTime};
     await visibility(false);
     await health('online');
@@ -298,6 +300,23 @@ async function run(browser) {
     await health('unknown');
     await page.waitForFunction(()=>!statusRefreshing);
     assert.equal(probes,3);
+
+    // Manually selected reserve: cron still checks A. B was healthy on connect.
+    active.active = false;
+    const reserve = responses['profiles.cgi'][1];
+    Object.assign(reserve,{active:true, dashboardProbeAllowed:true,serverTime:active.serverTime,
+        check:{available:true,latency:25,checked_at:active.serverTime}});
+    await page.evaluate(()=>loadProfiles());
+    await health('online');
+    reserve.serverTime += 61;
+    const reserveProbe = page.waitForRequest(origin+'check.cgi');
+    await page.clock.fastForward(61000);
+    await reserveProbe;
+    await health('checking');
+    complete();
+    await health('offline');
+    await page.getByText('VPN недоступен',{exact:true}).waitFor();
+    assert.equal(probes,4);
     assert.deepEqual(errors,[]);
     console.log('PASS active probe, status, visibility, freshness and failover');
 }
