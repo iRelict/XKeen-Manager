@@ -109,3 +109,6 @@
 644 share/www/xkeen-manager/first-run.css
 644 etc/xkeen-manager/v140/backend/first-apply.sh
 644 etc/xkeen-manager/v140/backend/first-vless.jq
+644 share/www/xkeen-manager/panel.css
+644 share/www/xkeen-manager/panel.js
+755 share/www/xkeen-manager/monitor.cgi

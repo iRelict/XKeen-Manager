@@ -26,7 +26,7 @@ def main(shell):
                 if path and (ROOT/path).is_file():
                     bundle.add(ROOT/path, arcname=path)
         release.git = lambda *a: (b'f'*40 if a[0]=='rev-parse' else archive.getvalue())
-        tag = 'v1.6.18-rc.10'
+        tag = 'v1.7.0'
         prefix = 'xkeen-manager-' + tag
         release.build(tag, work)
         setup = work / (prefix + '-setup.sh')
@@ -39,7 +39,7 @@ def main(shell):
             assert hashlib.sha256(f.read_bytes()).hexdigest() in source
         with tarfile.open(package) as tree:
             page = tree.extractfile('opt/share/www/xkeen-manager/index.html').read()
-            assert b'<span class="manager-version">v1.6.18-rc.10</span>' in page
+            assert b'<span class="manager-version">v1.7.0</span>' in page
             for file in ('install.sh','tools/https.sh','tools/auto.sh','tools/xkm-web.sh'):
                 assert tree.extractfile(file).read() == (ROOT/file).read_bytes()
         # Substitute only the test prefix and the external commands; no network.
@@ -57,7 +57,7 @@ def main(shell):
 esac""")
         mock('curl', r'''while [ "$1" != -o ]; do shift; done
 case "$3" in
-    https://github.com/iRelict/XKeen-Manager/releases/download/v1.6.18-rc.10/*)
+    https://github.com/iRelict/XKeen-Manager/releases/download/v1.7.0/*)
         cp "$MIRROR/${3##*/}" "$2";;
     *) exit 9;;
 esac''')

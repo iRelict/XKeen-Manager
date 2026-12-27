@@ -6,19 +6,9 @@
     panel.className = 'xkm-notifications';
     const t = xkmT;
     panel.innerHTML = `
-        <summary>${t('notification_title')}<span class="xkm-flags" aria-live="polite"></span></summary>
+        <summary>${t('notification_title')}</summary>
         <p>${t('notification_help')}</p>
         <p class="notification-load" role="status"></p>
-        <form class="notification-router">
-            <label for="notification-router-name">${t('notification_router')}</label>
-            <div class="notification-device-row">
-                <input id="notification-router-name" maxlength="64" autocomplete="off" disabled
-                    aria-describedby="notification-router-help" placeholder="${t('notification_router_example')}">
-                <button type="submit" class="primary" disabled>${t('save')}</button>
-                <span role="status"></span>
-            </div>
-            <small id="notification-router-help">${t('notification_router_help')}</small>
-        </form>
         <div class="notification-channels"></div>
     `;
     failover.append(panel);
@@ -26,10 +16,6 @@
     const style = document.createElement('style');
     style.textContent = `
         .xkm-notifications { margin-top:14px; padding-top:14px; border-top:1px solid #363636; }
-        .notification-router { display:grid; gap:6px; margin:14px 0; }
-        .notification-router input { flex:0 1 24rem; width:100%; min-width:0; }
-        .notification-router small { color:#abbacb; }
-        .notification-router [data-error] { color:#ff7272; }
         .notification-channels { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,21rem),1fr)); gap:12px; margin-top:12px; }
         .notification-channels fieldset { display:grid; gap:9px; min-width:0; border:1px solid #404750; border-radius:6px; padding:10px 12px; }
         .notification-channels label { display:grid; gap:4px; }
@@ -71,27 +57,23 @@
             ['to', 'notification_to', 'email', 256]
         ]
     };
-    const flags = panel.querySelector('summary .xkm-flags');
-    let revision = 0;
-    function savedChannels(data) {
-        revision++;
-        flags.replaceChildren();
-        for (const [channel, key] of [['telegram','telegram_badge'], ['smtp','email_badge']]) {
-            if (data[channel]?.enabled !== true) continue;
-            const item = document.createElement('span');
-            item.textContent = t(key);
-            flags.append(item);
-        }
-    }
-    request(null, '?summary').then(data => {
-        if (revision === 0) savedChannels(data);
-    }).catch(() => { /* Opening the panel retries and reports configuration errors. */ });
-
     let loaded = false;
     let loading = false;
 
-    async function request(values, suffix = '') {
-        const response = await fetch('failover-notifications.cgi' + suffix, {
+    // The dashboard needs only saved switches. Discard a slow initial response
+    // if the form has already loaded a newer configuration.
+    function showChannels(data) {
+        const channels = [];
+        if (data.telegram?.enabled === true) channels.push(t('notification_telegram'));
+        if (data.smtp?.enabled === true) channels.push(t('notification_smtp'));
+        panel.dataset.channels = channels.join(' · ');
+    }
+    request(null, '?summary').then(data => {
+        if (panel.dataset.channels === undefined) showChannels(data);
+    }).catch(() => { /* Keep the neutral subtitle until the drawer loads. */ });
+
+    async function request(values, query = '') {
+        const response = await fetch('failover-notifications.cgi' + query, {
             method: values ? 'POST' : 'GET', cache: 'no-store',
             headers: {'X-XKeen-Manager': '1', 'Content-Type': 'application/json'},
             body: values && JSON.stringify(values)
@@ -99,33 +81,6 @@
         const data = await response.json();
         if (!response.ok) throw new Error(t(data.code || 'notification_file_error'));
         return data;
-    }
-
-    function setupRouterName(initial, writable) {
-        const form = panel.querySelector('.notification-router');
-        const input = form.querySelector('input');
-        const save = form.querySelector('button');
-        const status = form.querySelector('[role=status]');
-        input.value = initial || '';
-        input.disabled = save.disabled = !writable;
-        input.oninput = () => { status.textContent = ''; };
-        form.onsubmit = async event => {
-            event.preventDefault();
-            if (!writable || save.disabled) return;
-            input.disabled = save.disabled = true;
-            status.removeAttribute('data-error');
-            status.textContent = t('loading');
-            try {
-                const data = await request({channel:'router', routerName:input.value.trim()});
-                input.value = data.routerName;
-                status.textContent = t('notification_saved');
-            } catch (error) {
-                status.dataset.error = '';
-                status.textContent = error.message;
-            } finally {
-                input.disabled = save.disabled = false;
-            }
-        };
     }
 
     function channelForm(channel, initial, writable, interfaces, info) {
@@ -297,7 +252,7 @@
             status.textContent = values.action === 'lookup' ? t('loading') : '';
             try {
                 const data = await request({channel, ...values});
-                if (typeof values.enabled === 'boolean') savedChannels(data);
+                if (typeof values.enabled === 'boolean') showChannels(data);
                 const message = onSuccess?.(data) || success;
                 status.removeAttribute('data-error');
                 status.textContent = t(message);
@@ -405,9 +360,24 @@
         loadStatus.textContent = t('loading');
         try {
             const data = await request();
-            savedChannels(data);
+            showChannels(data);
             const writable = data.writable && location.protocol === 'https:';
-            setupRouterName(data.routerName, writable);
+            const ru=document.documentElement.lang==='ru';
+            const device=document.createElement('label');
+            device.className='device17';
+            device.textContent=ru?'Имя роутера в уведомлениях':'Router name in notifications';
+            const input=document.createElement('input'), saveName=document.createElement('button'), feedback=document.createElement('small');
+            input.maxLength=80; input.value=data.routerName||'';
+            input.placeholder=ru?'Системное имя':'System hostname';
+            input.disabled=saveName.disabled=!writable;
+            saveName.textContent=t('save');saveName.type='button';
+            saveName.onclick=async()=>{
+                saveName.disabled=true;
+                try{await request({routerName:input.value.trim()});feedback.textContent=t('notification_saved')}
+                catch(e){feedback.textContent=e.message}
+                finally{saveName.disabled=false}
+            };
+            device.append(input);loadStatus.after(device,saveName,feedback);
             for (const channel of Object.keys(fields)) {
                 container.append(channelForm(channel, data[channel], writable, data.interfaces || [], data.interfaceInfo || {}));
             }

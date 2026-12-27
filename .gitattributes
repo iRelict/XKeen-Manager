@@ -3,3 +3,5 @@
 *.jq text eol=lf
 *.awk text eol=lf
 install.manifest text eol=lf
+*.dat binary
+defaults/sources.txt text eol=lf

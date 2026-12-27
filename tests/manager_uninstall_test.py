@@ -1,5 +1,6 @@
 """Verify offline removal of manager code and preservation of the live XKeen setup."""
 import argparse
+import json
 import os
 from pathlib import Path
 import shlex
@@ -7,7 +8,7 @@ import shutil
 import subprocess
 import tempfile
 
-from manager_install_test import AD_REFS, Stand, snapshot
+from manager_install_test import AD_REFS, LOYAL_REF, Stand, snapshot
 from routing_foreign_categories_test import BACKEND, CONF, LIVE, MANAGER, ROOT, TAIL, WEB, read, script, write, write_assets
 
 
@@ -46,7 +47,7 @@ def seed(stand, model):
     shutil.copyfile(stand.template, work / MANAGER / "routing-original.json")
     shutil.copyfile(stand.template, work / BACKEND / "routing-original.json")
     shutil.copyfile(stand.fixture / "routing-profiles.json", work / MANAGER / "routing-profiles.json")
-    # Reinstall with the system categories already present must retain the catalog byte-for-byte.
+    # Include only V2Fly here to exercise additive catalog migration on reinstall.
     catalog = stand.catalog + [{"ref": ref, "kind": "domain", "name": ref.split(":")[-1], "description": ""}
                                for ref in sorted(AD_REFS)]
     write_assets(work, read(stand.template), catalog)
@@ -137,7 +138,15 @@ def verify(stand, model):
     stand.run("update")
     stand.assert_package()
     assert stand.cgi("routing-profiles-v140.cgi") == read(stand.fixture / "routing-profiles.json")
+    catalog = work / BACKEND / "routing-catalog.json"
+    original = json.loads(kept.pop(catalog))
+    updated = read(catalog)
+    assert updated[:len(original)] == original
+    refs = [item["ref"] for item in updated]
+    assert len(refs) == len(set(refs)) and LOYAL_REF in refs
     assert snapshot(kept) == kept
+    stand.run("update")
+    assert read(catalog) == updated and snapshot(kept) == kept
     print(f"PASS {model}: probe lock, rollback, preserved data and blackhole, idempotency, reinstall", flush=True)
 
 

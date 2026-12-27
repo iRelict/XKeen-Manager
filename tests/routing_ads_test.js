@@ -11,7 +11,8 @@ const v=['category-ads','category-ads-all','category-ads-and-telemetry','categor
 const l='ext:geosite_xkm_loyalsoldier-geosite.dat:category-ads-all';
 const expected=[l,v[1],v[2]];
 function same(r,exp){assert.deepEqual([...r].sort(),[...exp].sort())}
-same(ctl.defaultAdRefs(v),v);
+same(ctl.defaultAdRefs(v),v.slice(1,3));
+same(ctl.defaultAdRefs([v[0],v[3]]),[]);
 same(ctl.defaultAdRefs([l]),[l]);
 same(ctl.defaultAdRefs([]),[]);
 same(ctl.defaultAdRefs([l,...v]),expected);

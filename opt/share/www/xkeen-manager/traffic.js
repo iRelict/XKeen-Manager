@@ -1,6 +1,5 @@
 (() => {
     let data = null;
-    let offline = false;
     let loading = false;
     let pending = false;
     let period = 'month';
@@ -48,6 +47,7 @@
     select.setAttribute('aria-label', xkmT("traffic_accounting_period"));
 
     select.add(new Option(xkmT("today"), 'today'));
+    select.add(new Option(document.documentElement.lang==='ru'?'Неделя':'Week','week'));
     select.add(new Option(xkmT("this_month"), 'month'));
     select.add(new Option(xkmT("all_time"), 'total'));
     select.value = period;
@@ -59,9 +59,8 @@
     document.getElementById('status').after(panel);
 
     function renderCell(cell) {
-        if (!data || (offline && !data[cell.dataset.trafficProfile])) {
+        if (!data) {
             cell.textContent = '—';
-            cell.title = offline ? xkmT('traffic_missing') : '';
             return;
         }
 
@@ -87,17 +86,14 @@
         renderCell(cell);
     };
 
+    const periodLabel = document.createElement('small');
+    periodLabel.style.cssText = 'display:block;font-weight:400';
+    th.append(periodLabel);
     function render() {
+        periodLabel.textContent = select.selectedOptions[0].textContent;
         document.querySelectorAll('[data-traffic-profile]')
             .forEach(renderCell);
 
-        if (offline) {
-            summary.textContent = xkmT("traffic_missing") +
-                (data && Object.keys(data).length ? " · " + xkmT("traffic_saved") : "");
-            summary.title = xkmT("traffic_repair");
-            summary.style.color = "#ffc668";
-            return;
-        }
         if (!data) return;
 
         let up = 0, down = 0;
@@ -109,6 +105,11 @@
         }
 
         summary.textContent = xkmT("total_2") + format(up + down);
+        panel.dataset.received = format(down);
+        panel.dataset.sent = format(up);
+        panel.dataset.ratio = String(up + down ? down * 100 / (up + down) : 0);
+        panel.dataset.total = format(up + down);
+        window.panelUI?.traffic();
         summary.style.color = '#7abaff';
         summary.title = xkmT("received") + formatBinary(down) + xkmT("sent") + formatBinary(up) + xkmT("total") + formatBinary(up + down);
     }
@@ -127,24 +128,22 @@
         loading = true;
 
         try {
-            const response = await fetch('traffic.cgi', {
+            const response = await fetch('traffic.cgi?history', {
                 method: force ? 'POST' : 'GET',
                 cache: 'no-store',
                 headers: {'X-XKeen-Manager': '1'}
             });
 
-            if (response.status === 503 && (await response.json()).error === 'stats_unreachable') {
-                offline = true;
-                render();
-                return;
-            }
             if (!response.ok) throw new Error(response.status);
-            offline = response.headers?.get?.('X-XKeen-Stats') === 'offline';
 
-            data = (await response.json()).profiles;
+            const report = await response.json();
+            window.xkmUsage=report;
+            data = report.profiles;
             render();
         } catch (e) {
             summary.textContent = xkmT("statistics_unavailable");
+            delete panel.dataset.total;
+            window.panelUI?.traffic();
             summary.style.color = '#f06464';
         } finally {
             loading = false;

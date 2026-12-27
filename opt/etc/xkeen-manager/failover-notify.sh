@@ -62,12 +62,12 @@ title() {
     jq -r --arg id "$1" '(.profiles[$id].title // $id) | tostring | .[:128]' "$DIR/meta.json" 2>/dev/null ||
         printf '%s\n' "$1"
 }
-router_name=$(printf '%s' "$config" | jq -r '.routerName | strings | select(length <= 64 and all(explode[]; . >= 32 and . != 127 and . != 8232 and . != 8233))') || exit 1
-[ -n "$router_name" ] || router_name=$(hostname)
+device_name=$(printf '%s' "$config" | jq -r '.routerName // empty' 2>/dev/null)
+[ -n "$device_name" ] || device_name=$(hostname)
 subject='XKeen Manager VPN failover'
 if [ "$1" = test ]; then
     subject='XKeen Manager test notification'
-    printf 'XKeen Manager · Тестовое уведомление\nУстройство: %s\n' "$router_name" > "$work/message" || exit 1
+    printf 'XKeen Manager · Тестовое уведомление\nУстройство: %s\n' "$device_name" > "$work/message" || exit 1
 else
     event=$(printf '%s' "$pending" | jq -c '.event') || exit 1
     primary=$(printf '%s' "$event" | jq -r '.primary')
@@ -80,7 +80,7 @@ else
         subject='XKeen Manager VPN recovery'
     fi
     printf 'XKeen Manager · %s\nУстройство: %s\nОсновной: %s\nРезервный: %s\nВремя: %s\n' \
-        "$heading" "$router_name" "$(title "$primary")" "$(title "$reserve")" "$time" > "$work/message"
+        "$heading" "$device_name" "$(title "$primary")" "$(title "$reserve")" "$time" > "$work/message"
 fi
 
 send_telegram() {

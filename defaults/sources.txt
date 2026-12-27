@@ -1,0 +1,7 @@
+geoip_refilter.dat 4e3e12b1ac7f57b5a07b7beb41ecf11a6a971dc3f0c0803d48f698001c7a6b72 https://github.com/1andrevich/Re-filter-lists/releases/download/25112026/geoip.dat
+geoip_v2fly.dat abfb82e23d03573848fd58c2504813a95ad409abec6e2b234f287a69bae54579 https://github.com/v2fly/geoip/releases/download/202612050636/geoip.dat
+geoip_zkeenip.dat c1c7871c3b04a9c374d0a549c62162536aca7163e0539f13bc5736f5e9a10337 https://github.com/jameszeroX/zkeen-ip/releases/download/261226/zkeenip.dat
+geosite_refilter.dat 12ccbeff6ec67496c7702f5c2889c7d7e09fb5051ed83adf81305ccf069c2890 https://github.com/1andrevich/Re-filter-lists/releases/download/25112026/geosite.dat
+geosite_v2fly.dat 34559bed1abe78fe55c7955ff2394a05475f901e4504302e216128649b650ad7 https://github.com/v2fly/domain-list-community/releases/download/20261225104325/dlc.dat
+geosite_xkm_loyalsoldier-geosite.dat 93eaac495191bcde81800f0de78d5f48615fb40f5c3aa4a7b1e7d27a26e9f6c2 https://github.com/Loyalsoldier/v2ray-rules-dat/releases/download/202612262203/geosite.dat
+geosite_zkeen.dat 54d5e8cb3ff6017059fe0d539d8da1a522e0258ae16559552347c17db47f70b1 https://github.com/jameszeroX/zkeen-domains/releases/download/261226/zkeen.dat

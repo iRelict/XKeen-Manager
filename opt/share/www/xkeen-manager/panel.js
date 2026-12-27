@@ -1,0 +1,789 @@
+// 1.7 presentation. Keep the 1.6.18 form controls and request handlers as the source of truth.
+(() => {
+'use strict';
+const q=(s,p=document)=>p.querySelector(s), all=(s,p=document)=>Array.from(p.querySelectorAll(s));
+const text=(ru,en)=>document.documentElement.lang==='ru'?ru:en;
+const node=(tag,cls='',value='')=>{const el=document.createElement(tag);el.className=cls;el.textContent=value;return el};
+const action=(title,fn,cls='')=>{const el=node('button',cls,title);el.type='button';el.onclick=fn;return el};
+
+const icon=(d)=>{const s=document.createElementNS('http://www.w3.org/2000/svg','svg');
+ s.setAttribute('viewBox','0 0 24 24');s.setAttribute('aria-hidden','true');
+ const path=document.createElementNS(s.namespaceURI,'path');path.setAttribute('d',d);s.append(path);return s};
+const glyphs=['M12 2 3 6v6q0 6 9 10 9-4 9-10V6z M8 12l3 3 5-6','M5 8v8m0-8a3 3 0 1 1 .01 0M5 16a3 3 0 1 1-.01 0M5 15q0-4 5-4h5q4 0 4-3m0 0a3 3 0 1 1 .01 0','M3 6a9 4 0 1 0 18 0 9 4 0 1 0-18 0v12a9 4 0 0 0 18 0V6M3 12a9 4 0 0 0 18 0','M3 7h3m6 0h9M6 7a3 3 0 1 0 6 0 3 3 0 1 0-6 0M3 17h9m6 0h3m-9 0a3 3 0 1 0 6 0 3 3 0 1 0-6 0','M3 7h17l-4-4M4 17h17M8 21l-4-4 4-4','M4 17h16l-2-4V9a6 6 0 1 0-12 0v4zM10 21h4'];
+const header=q('header'),vpn=q('#xkm-vpn'),statusNode=q('#status'),meter=q('.xkm-traffic'),table=q('.table-wrap',vpn);
+const managerVersion=q('.manager-version',header).textContent.trim();
+const certificate=q('#ca-open',header);
+document.body.classList.add('x17');
+document.head.append(q('link[href^="panel.css"]'));
+const brand=node('h1','brand17','XKeen');brand.prepend(icon('M1 3h6l16 18h-6zM17 3h6l-7 8-3-3zM8 13l3 3-4 5H1z'));brand.append(node('span','','Manager'));
+const tools=node('div','row17'),pref=action('',settings,'plain17');pref.append(icon(glyphs[3]));pref.title=text('Настройки панели','Panel settings');pref.setAttribute('aria-label',pref.title);
+const host=node('span','host17',location.hostname);tools.append(host,q('.language-picker'),pref);
+const nav=q('.xkm-nav');all('button',nav).forEach((b,i)=>b.prepend(icon(glyphs[i])));
+header.replaceChildren(brand,nav,tools);
+const dashboard=node('div','pair17'),connection=node('section','box17 hero17'),flow=node('section','box17 flow17');
+const art=document.createElementNS('http://www.w3.org/2000/svg','svg');
+art.setAttribute('viewBox','0 0 560 180');art.setAttribute('preserveAspectRatio','none');art.classList.add('wave17');art.setAttribute('aria-hidden','true');
+for(let i=0;i<38;i++){
+ const path=document.createElementNS(art.namespaceURI,'path');
+ path.setAttribute('d',`M120 ${200+i} C250 ${205-i*4} 275 ${39+i*5} 390 ${106+i*2} S510 ${22+i*3} 600 ${17+i*3}`);
+ path.setAttribute('opacity',.45-i*.009);art.append(path);
+}
+const activeLabel=node('div','row17 mint17'),activeName=node('div','number17'),activeInfo=node('div','row17 muted17');
+connection.append(art,activeLabel,activeName,activeInfo);
+const stats=node('div','number17'),breakdown=node('div','row17'),ratio=node('div','ratio17');
+const oldSummary=q('span',meter),period=q('select',meter);
+meter.replaceChildren(node('span','',text('Трафик VPN','VPN traffic')),period,oldSummary);
+const chartBox=node('div','history17');
+const usageLine=node('div','usage-line17'),spanDates=node('div','usage-dates17');
+usageLine.append(stats,spanDates);
+flow.append(meter,usageLine,ratio,breakdown,chartBox);
+function periodStart(data,range){
+ if(range==='today')return data.date;
+ if(range==='week')return data.weekStart;
+ if(range==='month')return data.date.slice(0,8)+'01';
+ return Object.keys(data.days||{}).sort()[0];
+}
+function periodCaption(data,range){
+ spanDates.replaceChildren();
+ if(!data?.date)return;
+ const format=d=>d.split('-').reverse().join('.');
+ const start=periodStart(data,range),end=data.date;
+ const first=Object.keys(data.days||{}).sort()[0];
+ if(!start)return;
+ const dates=start===end?format(end):format(start)+' – '+format(end);
+ spanDates.append(node('span','',dates));
+ if(first && first>start && first<=end)
+  spanDates.append(node('small','',text('Данные с ','Data since ')+format(first)));
+}
+function drawUsage(box,data,source,range){
+ box.replaceChildren();
+ if(!data?.date)return;
+ const hourly=range==='today',values=(hourly?source?.hours:source?.days)||{};
+ let dates;
+ if(hourly)dates=Array.from({length:24},(_,i)=>String(i).padStart(2,'0'));
+ else if(range==='total')dates=Object.keys(values).sort();
+ else {
+  const start=Date.parse(periodStart(data,range)),end=Date.parse(data.date);
+  dates=[];
+  for(let d=start;d<=end && dates.length<31;d+=86400000)
+   dates.push(new Date(d).toISOString().slice(0,10));
+ }
+ const sums=dates.map(k=>(values[k]?.down||0)+(values[k]?.up||0));
+ const max=sums.reduce((a,b)=>Math.max(a,b),0);
+ if(!max){box.textContent=text('Нет данных за период','No samples for this period');return}
+ const plot=node('div','plot17'),axis=node('div','between17');
+ const label=k=>hourly?k+':00':k.split('-').reverse().join('.');
+ const bytes=n=>{let i=0;while(n>=1000&&i<4){i++;n/=1000}return n.toLocaleString(xkmLocale(),{maximumFractionDigits:2})+' '+xkmT(['b','kb','mb','gb','tb'][i])};
+ dates.forEach((k,i)=>{
+  const col=node('div'),bar=node('div');
+  col.title=label(k)+(values[k]?'  ↓ '+bytes(values[k].down)+'  ↑ '+bytes(values[k].up):' —');
+  if(!hourly&&!values[k]){
+   col.className='no-sample17';
+   col.title=label(k)+text(' · Нет данных',' · No data');
+  }
+  if(sums[i]){
+   bar.style.height=Math.max(3,100*sums[i]/max)+'%';
+   bar.style.background='linear-gradient(to top,#64dec0 '+100*values[k].down/sums[i]+'%,#93bcff 0)';
+   col.append(bar);
+  }
+  plot.append(col);
+ });
+ for(const k of new Set([dates[0],dates[Math.floor(dates.length/2)],dates.at(-1)]))axis.append(node('span','',label(k)));
+ box.append(plot,axis);
+}
+dashboard.append(connection,flow);
+const tiles=node('div','tiles17'),toolbar=q('.toolbar',vpn),[add,check,refresh,auto]=all('button',toolbar);
+const fail=q('.xkm-failover'),notify=q('.xkm-notifications');
+const heading=node('h2','page17',xkmT('vpn_profiles'));
+const counter=node('span','count17'),title=node('h3','',xkmT('profiles'));title.append(counter);
+const bar=node('div','bar17');bar.append(title,toolbar);
+const shell=node('div','box17 list17');shell.append(bar,table);
+const drawer=node('dialog','drawer17');document.body.append(drawer);
+let opened;
+function openDrawer(label,content){
+ if(drawer.open)drawer.close();
+ const close=action('×',()=>drawer.close(),'plain17');close.setAttribute('aria-label',xkmT('close'));
+ const head=node('div','between17');head.append(node('h2','',label),close);
+ drawer.replaceChildren(head,content);drawer.setAttribute('aria-label',label);
+ opened=content;if(content.tagName==='DETAILS')content.open=true;
+ drawer.showModal();drawer.scrollTop=0;
+}
+let outsideDown=false;
+function onBackdrop(event){
+ const r=drawer.getBoundingClientRect();
+ return event.target===drawer && (event.clientX<r.left||event.clientX>=r.right||event.clientY<r.top||event.clientY>=r.bottom);
+}
+drawer.addEventListener('pointerdown',e=>{outsideDown=e.button===0&&onBackdrop(e)});
+drawer.addEventListener('click',e=>{
+ if(outsideDown&&onBackdrop(e))drawer.close();
+ outsideDown=false;
+});
+drawer.addEventListener('close',()=>{if(!drawer.open&&opened?.tagName==='DETAILS')opened.open=false});
+function tile(i,label,content,subtitle){
+ const b=action('',()=>openDrawer(label,content),'tile17'),t=node('span','',label);
+ t.append(subtitle);b.append(icon(glyphs[i]),t,icon('M9 6l6 6-6 6'));return b;
+}
+const failText=node('small'),noteText=node('small');
+const failLive=node('span','fail-live17');
+failLive.setAttribute('aria-live','polite');
+function showFailover(role){
+ const s=fail.liveStatus;
+ const code=s?.code;
+ let message='',tone='warn';
+ if(fail.dataset.enabled==='true'){
+  if(code==='primary_failed'){
+   message=text('Переход на резерв · сбоев ','Failover · failed checks ')+s.failures+'/'+s.limit;
+  }else if(code==='recovering'){
+   message=text('Резерв активен · возврат на основной ','Backup active · primary recovery ')+s.successes+'/'+s.recoveryLimit;
+  }else if(code==='recovery_failed'){
+   message=text('Резерв активен · основной недоступен','Backup active · primary unreachable');
+  }else if(code==='recovery_error'){
+   message=text('Резерв активен · ошибка проверки','Backup active · check failed');
+  }else if(code==='reserve_active'){
+   message=text('Резерв активен · возврат вручную','Backup active · manual return');
+  }else if(code==='switched'){
+   message=text('Резерв активен','Backup VPN active');
+  }else if(code==='primary_healthy'||code==='returned'){
+   message=text('Основной VPN активен','Primary VPN active');tone='ok';
+  }else if(code==='unavailable'){
+   message=text('Статус недоступен','Status unavailable');tone='error';
+  }else if(code&&code!=='waiting_primary'){
+   message=xkmT('failover_status_'+code);tone='error';
+  }else if(role==='reserve')message=text('Резерв активен','Backup VPN active');
+  else if(role==='primary'){message=text('Основной VPN активен','Primary VPN active');tone='ok'}
+  else message=xkmT(code?'failover_status_waiting_primary':'failover_waiting_job');
+ }
+ if(failLive.textContent!==message)failLive.textContent=message;
+ failLive.dataset.tone=tone;
+ failLive.hidden=!message;
+}
+const failDefault=text('Настройки переключения','Switching settings');
+const noteDefault=text('Настройки каналов','Channel settings');
+const offLabel=text('Выключено','Off');
+function showChannels(){
+ const channels=notify.dataset.channels;
+ noteText.textContent=channels===undefined?noteDefault:channels||offLabel;
+}
+new MutationObserver(showChannels).observe(notify,{attributes:true,attributeFilter:['data-channels']});
+showChannels();
+notify.remove();fail.remove();
+const notifyNav=node('div','tabs17');q('.notification-channels',notify).before(notifyNav);
+let channel=0;
+function selectChannel(i){
+ channel=i;all('form',q('.notification-channels',notify)).forEach((f,j)=>f.hidden=i!==j);
+ all('button',notifyNav).forEach((b,j)=>b.classList.toggle('on17',j===i));
+}
+['Telegram',xkmT('notification_smtp')].forEach((t,i)=>notifyNav.append(action(t,()=>selectChannel(i))));
+new MutationObserver(()=>selectChannel(channel)).observe(q('.notification-channels',notify),{childList:true});
+tiles.append(tile(4,xkmT('failover_title'),fail,failText),tile(5,text('Уведомления','Notifications'),notify,noteText),add);
+failText.before(failLive);
+auto.classList.add('auto17');toolbar.replaceChildren(auto,check,refresh);
+refresh.title=refresh.textContent;refresh.textContent='↻';refresh.setAttribute('aria-label',refresh.title);
+vpn.replaceChildren(heading,dashboard,tiles,statusNode,shell);
+const footer=node('footer','between17');footer.append(node('span','','XKeen Manager · '+managerVersion),node('span','',location.host));document.body.append(footer);
+// Preliminary checks only. The CGI and Xray remain authoritative on save.
+const result=node('small','muted17');result.role='status';
+function inspectConfig(format){
+ if(configBusy || editorText.readOnly)return;
+ try{
+  if(format){
+   const value=JSON.parse(editorText.value);
+   editorText.value=JSON.stringify(value,null,4);
+   editorText.dispatchEvent(new Event('input',{bubbles:true}));
+   if(typeof refreshJsonHighlight==='function')refreshJsonHighlight();
+  }
+  const value=parseImport(editorText.value,!editingProfile, newName);
+  if(!Array.isArray(value?.outbounds)||!value.outbounds.length||
+     value.outbounds.some(o=>typeof o?.protocol!=='string'||!o.protocol.trim()))
+   throw Error(text('Проверьте outbounds и protocol','Check outbounds and protocol'));
+  result.textContent=text('Структура проверена. Xray проверит конфигурацию при сохранении.','Structure checked. Xray will validate on save.');
+ }catch(e){result.textContent=e.message}
+}
+const format=action(text('Форматировать JSON','Format JSON'),()=>inspectConfig(true));
+const validate=action(text('Проверить структуру','Check structure'),()=>inspectConfig(false));
+q('.editor-buttons').prepend(format,validate);editorMessage.after(result);
+const editorState=()=>{result.textContent='';format.hidden=validate.hidden=editorText.readOnly||dialog.classList.contains("link17")};
+editorText.addEventListener('input',editorState);fileInput.addEventListener('change',editorState);
+new MutationObserver(editorState).observe(editorText,{attributes:true,attributeFilter:['readonly']});
+new MutationObserver(editorState).observe(editorText.closest('dialog'),{attributes:true,attributeFilter:['open']});
+const method17=node('div','tabs17 method17');
+const linkTab=action(text('Ссылка VLESS','VLESS link'),()=>setImport17(true));
+const jsonTab=action(text('JSON или файл','JSON or file'),()=>setImport17(false));
+method17.append(linkTab,jsonTab);newFields.before(method17);
+const inputLabel=node('label','',text('Ссылка подключения','Connection link'));
+inputLabel.htmlFor=editorText.id;highlightWrapper.before(inputLabel);
+const drafts17=['',''];
+function setImport17(link,reset=false){
+ if(!reset)drafts17[+dialog.classList.contains('link17')]=editorText.value;
+ dialog.classList.toggle('link17',link);
+ linkTab.setAttribute('aria-pressed',String(link));jsonTab.setAttribute('aria-pressed',String(!link));
+ inputLabel.textContent=link?text('Ссылка подключения','Connection link'):text('Конфигурация JSON','JSON configuration');
+ fileInput.hidden=q('#json-file-label').hidden=link;
+ if(!link)fileInput.value='';
+ editorText.placeholder=link?'vless://…': '{ "outbounds": […] }';
+ editorText.value=drafts17[+link];editorMessage.textContent='';editorState();refreshJsonHighlight();
+ if(!reset)editorText.focus();
+}
+window.prepareImport17=adding=>{
+ drafts17.fill('');method17.hidden=inputLabel.hidden=!adding;
+ dialog.classList.toggle('add17',adding);
+ setImport17(adding,true);
+};
+editorText.addEventListener('input',()=>{
+ if(editingProfile||!dialog.classList.contains('link17'))return;
+ const value=editorText.value.trim();
+ if(value.startsWith('{')){drafts17[0]=value;setImport17(false);return}
+ if(!newName.value.trim()&&value.startsWith('vless://')){
+  try{const u=new URL(value);newName.value=(decodeURIComponent(u.hash.slice(1))||u.hostname).slice(0,120)}catch{}
+ }
+});
+dialog.addEventListener('close',()=>{drafts17.fill('');editorText.value='';refreshJsonHighlight()});
+function profile(row,p){
+ const more=action('•••',()=>editRow(row,p),'plain17');
+ more.setAttribute('aria-label',text('Действия профиля','Profile actions')+' '+p.title);
+ row.cells[9].append(more);row.profileData=p;
+ const title=q('.name',row);
+ title.title=text('Название профиля','Profile name');
+ row.cells[6].querySelector('input').setAttribute('aria-label',xkmT('comment'));
+}
+function editRow(row,p){
+ const box=node('div','actions17');
+ const field=(k,original)=>{
+ const label=node('label','',k),el=original.cloneNode();el.value=original.value;el.readOnly=false;
+ label.append(el);box.append(label);return el};
+ const a=q('.name',row),b=q('input',row.cells[6]),name=field(xkmT('profile_name'),a),comment=field(xkmT('comment'),b);
+ const save=action(xkmT('save'),async()=>{
+ if(!name.value.trim())return name.focus();
+ save.disabled=true;
+ try{
+ for(const [input,orig,field] of [[name,a,'title'],[comment,b,'comment']]){
+ if(input.value!==orig.value)await metadataRequest({action:'set',name:p.name,field,value:input.value});
+ }
+ drawer.close();await loadProfiles();
+ }catch(e){drawer.close();await xkmDialog.alert(xkmT('save_error')+e.message);await loadProfiles()}
+ finally{save.disabled=false}
+ },'primary');
+ box.append(save);
+ for(const [i,t] of [[7,p.active?text('Просмотр JSON','View JSON'):text('Редактировать JSON','Edit JSON')],[8,xkmT('check')],[10,xkmT('delete')]]){
+ const original=q('button',row.cells[i]),btn=action(t,()=>{drawer.close();original.click()},i===10?'delete':'');
+ btn.disabled=original.disabled;box.append(btn)}
+ if(p.active)box.append(node('small','muted17',xkmT('this_profile_is_active_switch_to_another_profile_before')));
+ openDrawer(a.value,box);
+}
+function sync(){
+ const rows=all('#profiles tr'),current=rows.find(r=>r.classList.contains('active'));
+ showFailover(current?.dataset.failoverRole);
+ counter.textContent=rows.length;
+ const main=rows.find(r=>r.dataset.failoverRole==='primary'),backup=rows.find(r=>r.dataset.failoverRole==='reserve');
+ const pair=main&&backup?q('.name',main).value+' → '+q('.name',backup).value:'';
+ if(fail.dataset.enabled==='true'){
+  const label=pair||text('Включено','On');
+  const auto=fail.dataset.autoReturn==='true'?text('Автовозврат','Auto-return'):'';
+  failText.textContent=[label, auto].filter(Boolean).join(' · ');
+ }else{
+  failText.textContent=fail.dataset.enabled==='false'?offLabel:failDefault;
+ }
+ activeLabel.replaceChildren(icon(glyphs[0]),node('span','',current?text('VPN подключён','VPN connected'):text('VPN отключён','VPN disconnected')));
+ activeName.textContent=current?q('.name',current).value:'—';
+ activeInfo.replaceChildren();
+ if(current){
+ const badge=q('.xkm-failover-role',current);
+ if(badge)activeInfo.append(node('span','pill17',badge.textContent));
+ activeInfo.append(node('span','',xkmT('latency')+' · '+current.cells[5].textContent));
+ const note=q('input',current.cells[6]).value;if(note)activeInfo.append(node('span','',note));
+ }
+}
+new MutationObserver(sync).observe(q('#profiles'),{attributes:true,attributeFilter:['data-failover-role'],childList:true,subtree:true});
+new MutationObserver(sync).observe(fail,{attributes:true,attributeFilter:['data-enabled','data-auto-return','data-live']});
+q('#profiles').addEventListener('change',sync);
+function traffic(){
+ usageLink();drawUsage(chartBox,window.xkmUsage,window.xkmUsage,period.value);
+ const {total,sent,received}=meter.dataset;
+ periodCaption(total && window.xkmUsage,period.value);
+ stats.textContent=total||oldSummary.textContent;
+ stats.title=oldSummary.title;
+ breakdown.replaceChildren();ratio.replaceChildren();
+ if(!total)return;
+ breakdown.append(node('span','mint17','↓ '+received),node('span','blue17','↑ '+sent));
+ const percent=Number(meter.dataset.ratio);
+ if(Number.isFinite(percent)){const bar=node('div');bar.style.width=percent+'%';ratio.append(bar)}
+}
+new MutationObserver(traffic).observe(oldSummary,{childList:true});
+
+const route=q('#routingDialog'),category=q('.routing-source-categories',route),custom=q('.routing-custom-grid',route).parentElement,asn=q('.xkm-asn',route);
+const columnRow=category.parentElement;
+q('.xkm-routing-actions',route).after(q('.routing-fixed',route));
+const tabs=node('div','tabs17');columnRow.before(tabs);
+const titles=[xkmT('source_categories'),text('Свои домены','Custom domains'),text('Свои IP-адреса','Custom IPs'),'ASN'];
+const buttons=titles.map((t,i)=>action(t,()=>tab(i)));tabs.append(...buttons);
+function tab(i){
+ buttons.forEach((b,j)=>b.setAttribute('aria-pressed',String(i===j)));
+ category.hidden=i!==0;columnRow.hidden=i===3;custom.hidden=i!==1&&i!==2;asn.hidden=i!==3;
+ all('[data-field]',custom).forEach(f=>f.hidden=!f.dataset.field.endsWith(i===1?'Domains':'IPs'));
+}
+tab(0);
+const profileSelect=q('.routing-profile-select',route);
+function profiles(){
+ profileSelect.hidden=!Array.from(profileSelect.options).some(o=>o.value);
+}
+new MutationObserver(profiles).observe(profileSelect,{childList:true});
+const modeNote=node('small','delta17'),adsNote=node('small','delta17');
+q('.xkm-mode-choices',route).after(modeNote);
+q('.xkm-ads-choices',route).after(adsNote);
+const adsList=q('.xkm-ad-sources',route),adDetails=node('details','ad17');
+adDetails.open=true;adsList.before(adDetails);adDetails.append(node('summary','',text('Категории блокировки','Blocklists')),adsList);
+const search=node('input','filter17');search.type='search';search.placeholder=xkmT('source_categories');search.setAttribute('aria-label',text('Поиск категории','Search categories'));search.placeholder=search.getAttribute('aria-label');
+const catHead=node('div','between17');
+const catHeading=q('h3',category);
+catHeading.before(catHead);catHead.append(catHeading,search,action(xkmT('sources')+' →',()=>window.xkmNavigate('sources'),'plain17'));
+function filter(){
+ const term=search.value.toLowerCase().trim();
+ for(const group of all('.routing-source-group',category)){
+ const rows=all('.routing-option',group).filter(r=>!r.hidden);
+ for(const r of rows)r.classList.toggle('filtered17',!!term&&!(r.title+' '+r.firstElementChild.textContent).toLowerCase().includes(term));
+ group.classList.toggle('filtered17',rows.every(r=>r.classList.contains('filtered17')));
+ }
+}
+search.oninput=filter;
+// Display order is local. Never reorder the assignment arrays sent to Xray.
+function groups(){
+ for(const parent of all('.routing-domains,.routing-ips',category)){
+ const key='xkm.display.'+parent.className;
+ let order=[];try{const a=JSON.parse(localStorage.getItem(key));if(Array.isArray(a))order=a}catch{}
+ const list=all('.routing-source-group',parent).filter(g=>!g.hidden);
+ const names=new Map(list.map(g=>[g,q('h4',g).textContent]));
+ const rank=g=>order.includes(names.get(g))?order.indexOf(names.get(g)):Infinity;
+ list.sort((a,b)=>rank(a)-rank(b));
+ function arrange(){
+ list.forEach((g,i)=>{
+ g.style.order=i;
+ const heading=q('h4',g);heading.replaceChildren();
+ for(const d of [-1,1]){
+ const b=action(d===1?'↓':'↑',()=>{
+ [list[i],list[i+d]]=[list[i+d],list[i]];
+ try{localStorage.setItem(key,JSON.stringify(list.map(item=>names.get(item))))}catch{}
+ arrange();
+ },'plain17');
+ b.disabled=!list[i+d];b.title=text('Порядок отображения','Display order');heading.append(b)
+ }
+ heading.append(node('span','',names.get(g)),action(xkmT('source')+' ↗',()=>window.xkmOpenSource(q('select',g).dataset.source),'plain17'));
+ })
+ }
+ arrange();
+ }
+ filter()
+}
+function routing({draft,state,fields,sameList,adsChoices,modeChoices,asnPanel,sourceGrid}){
+ const delta=[all('.assignment-change',sourceGrid).length,0,0,asnPanel.classList.contains('routing-draft-change')?1:0];
+ for(const [key,el] of Object.entries(fields)){
+ const diff=!!state&&(!sameList(draft.custom[key]||[],state.custom?.[key]||[])||!!draft.custom.disabled?.includes(key)!==!!state.custom?.disabled?.includes(key));
+ el.closest('[data-field]').classList.toggle('modified17',diff);
+ if(diff)delta[key.endsWith('IPs')?2:1]++;
+ }
+ buttons.forEach((b,i)=>{
+ b.textContent=titles[i];
+ if(delta[i])b.append(node('span','diff17',text('Изменения','Changes')+(i===3?'':' · '+delta[i])))
+ });
+ modeNote.textContent=modeChoices.classList.contains('routing-draft-change')?
+ text('Режим сменится на ','Switching to ')+xkmT(draft.options.mode==='foreign'?'all_foreign_traffic':'selective'):'';
+ adsNote.textContent=adsChoices.classList.contains('routing-draft-change')?
+ (draft.assignments.ads?.length?text('Блокировка рекламы будет включена','Ad blocking will turn on'):text('Блокировка рекламы будет отключена','Ad blocking will turn off')):'';
+ profiles()
+}
+const sourcePage=q('#xkm-sources'),lists=q('#ul-add',sourcePage)?.closest('section');
+const moduleTabs=node('div','tabs17');
+const dbSearch=node('input','filter17');dbSearch.type='search';dbSearch.placeholder=text('Поиск базы или категории','Search database or category');dbSearch.setAttribute('aria-label',dbSearch.placeholder);
+const legend=q('.source-routing-hint',sourcePage);
+q('strong',legend).textContent=text('Маршрут категории','Category route');
+const link=q('button',legend);link.before(xkmCategoryStatus.badge('inactive'),node('small','gold17',text('◆ Системная','◆ System')));
+const dbTable=q('.table-wrap',sourcePage);
+const searchEmpty=node('p','muted17',text('Среди установленных баз и добавленных категорий совпадений нет','No matching installed databases or registered categories'));
+searchEmpty.hidden=true;dbTable.before(searchEmpty);
+dbSearch.placeholder=text('Фильтр баз и добавленных категорий','Filter databases and added categories');
+if(lists){
+ moduleTabs.classList.add('dbbar17');
+ moduleTabs.append(action(text('Базы данных','Databases'),()=>sourceTab(0)),action(xkmT('custom_lists'),()=>sourceTab(1)),dbSearch,q('#source-refresh'));
+ q('.source-header',sourcePage).after(moduleTabs);
+ sourceTab(0);
+}
+function sourceTab(i){
+ if(!lists)return;
+ all('button',moduleTabs).forEach((b,k)=>b.setAttribute('aria-pressed',String(i===k)));
+ for(const n of [dbSearch,q("#source-refresh"),legend,dbTable,dbTable.nextElementSibling,q(":scope > h3",sourcePage)])if(n&&n!==lists)n.hidden=!!i;
+ lists.hidden=!i;if(i)searchEmpty.hidden=true;
+ if(!i){dbSearch.value='';filterDatabases()}
+}
+function filterDatabases(){
+ const term=dbSearch.value.trim().toLowerCase();
+ let count=0;
+ for(const row of all('#source-rows tr')){
+  const match=!term||row.cells[0].textContent.toLowerCase().includes(term);
+  const items=all('.category-item',row);
+  for(const item of items){
+   const code=item.dataset.ref.split(':').pop().toLowerCase();
+   item.hidden=!match&&!code.includes(term);
+  }
+  row.hidden=!match&&!items.some(el=>!el.hidden);
+  if(!row.hidden)count++;
+ }
+ searchEmpty.hidden=!term||!!count;
+}
+dbSearch.oninput=filterDatabases;
+q('.source-routing-link').addEventListener('click',()=>{search.value='';filter()});
+let sourceRevision=0;
+async function sources(){
+ const revision=++sourceRevision;
+ filterDatabases();
+ for(const a of all('#source-rows .source-repository')){a.title=a.textContent;a.textContent=text('Репозиторий ↗','Repository ↗')}
+ const items=all('#source-rows .category-item');
+ for(const item of items){
+ const note=q('.category-system-note',item);
+ if(note){item.title+=' · '+note.textContent;item.prepend(node('span','gold17','◆'))}
+ const remove=q('.category-remove',item);if(remove){remove.title=remove.textContent;remove.textContent='×';remove.disabled=true}
+ }
+ try{
+ const [data,presets]=await Promise.all([request17('routing-v140.cgi'),request17('routing-profiles-v140.cgi').catch(()=>null)]);
+ const map=xkmCategoryStatus.active(data);
+ const refs=o=>[...(o.enabled||[]),...Object.values(o.assignments||{}).flat()].map(s=>s.toLowerCase());
+ const locked=new Set([...refs(data),...(presets?.profiles||[]).flatMap(refs)]);
+ if(revision!==sourceRevision)return;
+ for(const el of items){
+ const ref=el.dataset.ref;
+ const state=map.get(ref)||'inactive';
+ const remove=q('.category-remove',el);
+ if(remove){
+  if(!presets){remove.disabled=true;remove.title=xkmT('status_unavailable')}
+  else remove.disabled=state!=='inactive'||locked.has(ref.toLowerCase());
+  if(presets&&remove.disabled){remove.title=text('Категория используется в маршруте или профиле','In use by routing or a profile');el.title+=' · '+remove.title}
+ }
+ el.dataset.state=state;el.title+=' · '+xkmCategoryStatus.badge(state).textContent;
+ }
+ }catch{
+ if(revision===sourceRevision)for(const el of items){el.dataset.state='unknown';el.title+=' · '+xkmT('status_unavailable')}
+ }
+}
+
+// Live dashboard. The IP probes and release lookup run only on explicit request.
+const T=text, missing=T('Недоступно','Unavailable'), lang=document.documentElement.lang;
+const pageStart=performance.now(), elapsed=()=>Math.floor((performance.now()-pageStart)/1000);
+function duration(n){
+ if(!Number.isFinite(n))return '—';
+ return (n>=86400?Math.floor(n/86400)+T(' д. ',' d '):'')+[Math.floor(n/3600)%24,Math.floor(n/60)%60,n%60].map(v=>String(v).padStart(2,'0')).join(':');
+}
+async function request17(path,payload){
+ const res=await fetch(path,{cache:'no-store',method:payload===undefined?'GET':'POST',
+  headers:{'X-XKeen-Manager':'1','Content-Type':'application/json'},
+  body:typeof payload==='string'?payload:JSON.stringify(payload)});
+ const data=await res.json();
+ if(!res.ok)throw Object.assign(Error(data.message||data.code||missing+' · '+res.status),{status:res.status});
+ return data;
+}
+const recent=[];
+function record(label){
+ recent.unshift([Date.now(),label]);recent.length=Math.min(100,recent.length);
+}
+record(T('Панель открыта','Panel opened'));
+const events17={'configs.cgi':T('Конфигурация','Configuration'),'control.cgi':'VPN','check.cgi':T('Проверка VPN','VPN check'),'metadata.cgi':T('Профили','Profiles'),'failover.cgi':T('Резервирование','Failover'),'failover-notifications.cgi':T('Уведомления','Notifications'),'routing-v140.cgi':T('Маршрутизация','Routing'),'routing-profiles-v140.cgi':T('Профили маршрутизации','Routing profiles'),'autocheck.cgi':T('Автопроверка','Auto-check')};
+const originalFetch=window.fetch.bind(window);
+window.fetch=async (url,options)=>{
+ const track=typeof url==='string'&&options?.method==='POST'&&/^[a-z0-9-]+\.cgi$/.test(url);
+ const label=events17[url]||url;
+ try{
+  const res=await originalFetch(url,options);
+  if(track)record(label+' · '+(res.ok?'OK':'HTTP '+res.status));
+  return res;
+ }catch(e){if(track)record(label+' · '+missing);throw e}
+};
+function address(kind){
+ const box=node('span','row17 ip17'),value=node('span','','•••.•••.•••.•••');
+ const show=T('Показать IP','Show IP'),hide=T('Скрыть IP','Hide IP');
+ let rev=0;
+ const reset=()=>{rev++;value.textContent='•••.•••.•••.•••';btn.textContent=show;btn.disabled=false};
+ const btn=action(show,async()=>{
+  if(btn.textContent===hide)return reset();
+  const id=++rev;btn.disabled=true;value.textContent='…';
+  try{let data;
+   for(let pass=0;pass<2;pass++){
+    try{data=await request17('monitor.cgi?'+kind,{});break}
+    catch(e){if(pass||![409,503].includes(e.status))throw e;await new Promise(r=>setTimeout(r,1100));if(id!==rev)return}
+   }
+   if(id!==rev)return;
+   if(!data.ip)throw Error();value.textContent=data.ip;btn.textContent=hide;
+  }catch(e){if(id===rev){value.textContent=missing+(e.status?' · '+e.status:'');btn.textContent=T('Повторить','Retry')}}finally{if(id===rev)btn.disabled=false}
+ },'plain17');
+ btn.title=T('Запрос внешнего адреса через api.ipify.org','Query public address via api.ipify.org');
+ if(kind==='vpn')box.append(node('span','muted17','IP VPN'));
+ box.append(value,btn);box.reset=reset;return box;
+}
+const vpnAddress=address('vpn'),vpnAge=node('span'),protocol=node('span','pill17'),speeds=node('span','row17'),chart=node('canvas','spark17');
+chart.width=260;chart.height=66;
+const details17=node('div','details17'),meta17=node('div','between17'),speed17=node('div','between17');
+meta17.append(vpnAddress,vpnAge);speed17.append(speeds,chart);const endpoint=node('span','server17');
+details17.append(endpoint,meta17,speed17);connection.append(details17);activeName.after(protocol);
+let device={},last=null,stamp=0,key17='',session17=null,reading=false,settingsTimers;
+function time17(){
+ const diff=elapsed()-stamp;
+ vpnAge.textContent='Xray · '+duration(device.age==null?null:device.age+diff);
+ vpnAge.title=T('Время работы процесса Xray','Xray process uptime');
+ if(settingsTimers){
+  settingsTimers.router.textContent=duration(device.uptime==null?null:device.uptime+diff);
+  settingsTimers.page.textContent=duration(elapsed());
+  settingsTimers.vpn.textContent=details17.hidden?'—':vpnAge.textContent;
+ }
+}
+function draw17(row){
+ const check=row?.profileData?.check;
+ const pts=check?.history|| (check?[{ms:check.latency}]:[]);
+ const ctx=chart.getContext('2d');ctx.clearRect(0,0,260,66);
+ const values=pts.map(p=>p.ms).filter(Number.isFinite),max=Math.max(...values,1);
+ chart.title=T('Задержка последних проверок, мс','Recent latency checks, ms')+' · '+(pts.map(p=>p.ms??'×').join(' / ')||'—');
+ chart.setAttribute('aria-label',chart.title);chart.hidden=!pts.length;
+ ctx.lineWidth=3;ctx.strokeStyle='#6be4bd';let prev;
+ pts.forEach(({ms},i)=>{
+  const x=6+248*i/Math.max(1,pts.length-1),y=58-50*(ms||0)/max;
+  if(prev&&ms!=null){ctx.beginPath();ctx.moveTo(...prev);ctx.lineTo(x,y);ctx.stroke()}
+  ctx.fillStyle=ms==null?'#ff8b96':'#6be4bd';ctx.beginPath();ctx.arc(x,y,4,0,7);ctx.fill();
+  prev=ms==null?null:[x,y];
+ });
+}
+function active17(){
+ const row=q('#profiles tr.active'),id=row?.dataset.profile||'';
+ details17.hidden=protocol.hidden=!row;
+ if(key17!==id){key17=id;session17=null;endpoint.textContent='';vpnAddress.reset();last=null;protocol.textContent='';speeds.textContent='—';device.age=null;time17()}
+ draw17(row);
+}
+new MutationObserver(active17).observe(q('#profiles'),{childList:true,subtree:true});
+async function sample17(){
+ if(reading||document.hidden||vpn.hidden)return;
+ reading=true;
+ try{
+  const profile=key17;
+  const data=await request17('monitor.cgi'+(!device.model&&!device.info?'?info':''));
+  if(profile!==key17)return;
+  if(data.uptime==null)throw Error();
+  const now=performance.now();
+  if(session17!==null&&session17!==data.session){vpnAddress.reset();record(T('Смена сеанса Xray','Xray session changed'));refreshCheckStatuses()}
+  session17=data.session;
+  device={...device,...data,model:data.model||device.model,info:true};stamp=elapsed();time17();
+  if(device.model)host.textContent=device.model;
+  endpoint.textContent=data.server?T('Сервер · ','Server · ')+data.server:'';
+  protocol.textContent=(data.protocol||'').toUpperCase();
+  speeds.replaceChildren();
+  if(last?.session===data.session&&last.counters&&data.counters){
+   for(const [k,d,c] of [['down','↓ ','mint17'],['up','↑ ','blue17']]){
+    const rate=(data.counters[k]-last.counters[k])*8/(now-last.now)/1000;
+    speeds.append(node('span',c,d+(rate>=0?rate.toLocaleString(lang,{maximumFractionDigits:2}):'—')));
+   }
+   speeds.append(node('small','',T('Мбит/с','Mbps')));
+  }else speeds.textContent='—';
+  last={...data,now};
+ }catch{last=null;device.age=null;time17();speeds.textContent=missing;protocol.textContent=''}
+ finally{reading=false}
+}
+active17();sample17();setInterval(time17,1000);setInterval(sample17,5000);
+document.addEventListener('xkm:tab',e=>{if(e.detail==='vpn')sample17()});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){last=null}else sample17()});
+const usageLabel=value=>value==='today'?T('Трафик по часам','Hourly usage'):T('Трафик по дням','Daily usage');
+const perDay=action(T('Трафик по дням','Daily usage'),async()=>{
+ const panel=node('div','days17',T('Загрузка…','Loading…'));
+ openDrawer(perDay.textContent,panel);
+ let data;
+ try{data=await request17('traffic.cgi?history')}catch{panel.textContent=missing;return}
+ if(!panel.isConnected)return;
+ const pick=node('select'),range=period.cloneNode(true);
+ range.value=period.value;
+ pick.setAttribute('aria-label',xkmT('profile'));
+ pick.add(new Option(T('Все профили','All profiles'),''));
+ const labels=new Map(all('#profiles tr').map(row=>[row.dataset.profile,q('.name',row).value]));
+ for(const id of Object.keys(data.profiles||{}))pick.add(new Option(labels.get(id)||id,id));
+ const controls=node('div','between17');
+ controls.append(pick,range);panel.replaceChildren(controls);
+ function renderDays(){
+
+ const hourly=range.value==='today',source=pick.value?data.profiles[pick.value]:data;
+ const days={...(hourly?source?.hours:source?.days)},grid=node('table');
+ const heading=usageLabel(range.value);
+ q('h2',drawer).textContent=heading;drawer.setAttribute('aria-label',heading);
+ q('.history17',panel)?.remove();
+ const plot=node('div','history17');drawUsage(plot,data,source,range.value);panel.append(plot);
+ q('table',panel)?.remove();q('p',panel)?.remove();
+ const addRow=(cols,tag='td')=>{const r=node('tr');for(const col of cols)r.append(node(tag,'',col));grid.append(r)};
+ addRow([hourly?T('Час','Hour'):T('Дата','Date'),T('Принято','Received'),T('Отправлено','Sent'),T('Всего','Total')],'th');
+ const bytes=n=>{let i=0;while(n>=1000&&i<4){i++;n/=1000}return n.toLocaleString(lang,{maximumFractionDigits:2})+' '+xkmT(['b','kb','mb','gb','tb'][i])};
+ const dates=hourly?Object.keys(days).sort().reverse():Object.keys(days).filter(d=>range.value==='total'||(range.value==='week'?d>=data.weekStart&&d<=data.date:d.startsWith(data.date.slice(0,range.value==='month'?7:10)))).sort().reverse();
+ const total=dates.reduce((s,d)=>[s[0]+days[d].down,s[1]+days[d].up],[0,0]);
+ if(hourly){
+  const today=source?.days?.[data.date]||source?.today;
+  if(today&&(today.down>total[0]||today.up>total[1])){
+   days.unknown={down:today.down-total[0],up:today.up-total[1]};
+   dates.push('unknown');total[0]=today.down;total[1]=today.up;
+  }
+ }
+ addRow([T('Итого','Total'),bytes(total[0]),bytes(total[1]),bytes(total[0]+total[1])]);
+ for(const d of dates){const {down,up}=days[d];addRow([hourly?(d==='unknown'?T('Без разбивки','Unallocated'):d+':00'):d,bytes(down),bytes(up),bytes(up+down)])}
+ panel.append(dates.length?grid:node('p','',T('Нет записей','No records')));
+ }
+ pick.onchange=range.onchange=renderDays;renderDays();
+},'plain17');
+flow.append(perDay);
+function usageLink(){perDay.textContent=usageLabel(period.value)}
+period.addEventListener('change',usageLink);usageLink();
+
+const fmtTime=n=>new Date(n).toLocaleTimeString(lang);
+function log17(){
+ const panel=node('div','prefs17');
+ panel.append(node('p','muted17',T('Текущий сеанс · до 100 событий','Current session · up to 100 events')));
+ for(const [t,msg] of recent){const row=node('div','between17',msg);row.append(node('small','muted17',fmtTime(t)));panel.append(row)}
+ panel.append(action(T('К настройкам','Settings'),settings));
+ openDrawer(T('Журнал событий','Event log'),panel);
+}
+async function snapshot17(){
+ const [profiles,routes,live,lists,fail,auto,channels]=await Promise.all(['profiles.cgi','routing-profiles-v140.cgi','routing-v140.cgi','user-lists-v140.cgi','failover.cgi','autocheck.cgi','failover-notifications.cgi'].map(p=>request17(p)));
+ const vpn=[];
+ for(const p of profiles){
+  const {config}=await request17('configs.cgi',{action:'get',name:p.name});
+  if(!config?.outbounds)throw Error(p.name);
+  vpn.push({name:p.name,title:p.title,comment:p.comment,active:p.active,config});
+ }
+ const {options,custom,assignments,enabled}=live;
+ const notifications={routerName:channels.routerName||'',telegram:{chat_id:channels.telegram?.chat_id||''},smtp:{}};
+ for(const k of ['host','port','interface','tls','username','from','to'])notifications.smtp[k]=channels.smtp?.[k]??'';
+ return {format:'xkm-1.7',notifications,created:new Date().toISOString(),vpn,profiles:routes.profiles,live:{options,custom,assignments,enabled},lists:lists.lists,failover:fail.config,auto:auto.enabled,lang,period:period.value};
+}
+async function download17(){
+ const json=JSON.stringify(await snapshot17(),null,2),a=node('a');
+ a.href=URL.createObjectURL(new Blob([json],{type:'application/json'}));
+ a.download='XKeen-1.7.0-'+new Date().toISOString().slice(0,10)+'.json';
+ a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000);
+ return T('Экспорт завершён','Export complete');
+}
+function restorePreview(data){
+ const error=T('Неверный формат резервной копии','Invalid backup format');
+ if(data?.format!=='xkm-1.7'||![data.vpn,data.profiles,data.lists].every(Array.isArray)||
+ data.vpn.length>200||data.profiles.length>50||data.lists.length>500||
+ data.vpn.some(p=>!/^[-_a-zA-Z0-9]{1,80}$/.test(p.name)||!Array.isArray(p.config?.outbounds)||typeof p.title!=='string')||
+ [...data.profiles,data.live].some(r=>!r?.options||!r.custom||!Array.isArray(r.enabled))||
+ data.lists.some(l=>!Array.isArray(l.entries)||typeof l.name!=='string')||data.profiles.some(r=>typeof r.name!=='string'))throw Error(error);
+ const box=node('div','prefs17'),out=node('p','muted17'),choices={};
+ function option(k,title,on){
+  const row=node('label','between17',title),c=node('input');c.type='checkbox';c.checked=on;row.append(c);box.append(row);choices[k]=c;
+ }
+ option('vpn',T('VPN-профили','VPN profiles')+' · '+data.vpn.length,true);
+ option('profiles',T('Профили маршрутизации','Routing profiles')+' · '+data.profiles.length,true);
+ option('live',T('Действующие правила в новый профиль','Live rules as new profile'),true);
+ option('lists',T('Списки','Lists')+' · '+data.lists.length,true);
+ if(data.notifications)option('channels',T('Заполнить формы уведомлений без сохранения','Preview notifications without saving'),false);
+ option('automation',T('Заменить резервирование и автопроверку','Replace failover and auto-check'),false);
+ option('prefs',T('Язык и период статистики','Language and usage period'),false);
+ box.append(node('p','muted17',T('Совпадения пропускаются. VPN и маршруты не переключатся. Сначала установите нужные базы. Изменения сохраняются по одному.','Existing items are skipped. No VPN or route switch. Install required databases first. Each item is saved separately.')));
+ const apply=action(T('Начать импорт','Start import'),async()=>{
+  const flags=Object.fromEntries(Object.entries(choices).map(([k,c])=>[k,c.checked]));
+  const errors=[];let ok=0,skip=0;
+  apply.disabled=true;out.textContent='…';
+  const step=async(label,fn)=>{try{out.textContent=label;await fn();ok++}catch(e){errors.push(label+' · '+e.message)}};
+  try{
+   const [vpn,profiles,lists]=await Promise.all(['profiles.cgi','routing-profiles-v140.cgi','user-lists-v140.cgi'].map(p=>request17(p)));
+   const names=new Set(vpn.map(p=>p.name));
+   if(flags.vpn)for(const p of data.vpn){
+    if(names.has(p.name)){skip++;continue}
+    await step(p.title,async()=>{
+     await request17('configs.cgi',{action:'create',name:p.name,config:p.config});
+     names.add(p.name);
+     for(const [field,value] of [['title',p.title],['comment',p.comment]])if(value)await metadataRequest({action:'set',name:p.name,field,value});
+    });
+   }
+   if(flags.vpn&&!vpn.length&&names.size)await step(T('Порядок','Order'),()=>metadataRequest({action:'order',order:[...names]}));
+   if(flags.lists)for(const {name,description,kind,entries} of data.lists){
+    if(lists.lists.some(l=>l.name===name)){skip++;continue}
+    await step(name,()=>request17('user-lists-v140.cgi',{action:'save',id:'',name,description:description||'',kind,entries}));
+   }
+   const routes=flags.profiles?[...data.profiles]:[];
+   if(flags.live)routes.push({...data.live,name:T('Импорт','Import')+' '+String(data.created).slice(0,19)});
+   for(const {name,enabled,assignments,custom,options} of routes){
+    if(profiles.profiles.some(r=>r.name===name)){skip++;continue}
+    await step(name,()=>request17('routing-profiles-v140.cgi',{action:'import',name,enabled,assignments,custom,options}));
+   }
+   if(flags.automation){
+    const f=data.failover;
+    if(f&&typeof f.enabled==='boolean')await step('Failover',()=>request17('failover.cgi',f));
+    if(typeof data.auto==='boolean')await step('Auto',()=>request17('autocheck.cgi',data.auto?'1':'0'));
+   }
+   if(flags.prefs){
+    if(['today','month','total','week'].includes(data.period)){period.value=data.period;period.onchange()}
+    if(['ru','en'].includes(data.lang))localStorage.setItem('xkm-language',data.lang);
+   }
+   await loadProfiles();
+  }catch(e){errors.push(e.message)}
+  out.textContent=T('Сохранено ','Saved ')+ok+T(' · Пропущено ',' · Skipped ')+skip+T(' · Ошибок ',' · Errors ')+errors.length;
+  record(T('Импорт · ','Import · ')+out.textContent);
+  for(const msg of errors)box.append(node('p','',msg));
+  if(flags.channels)box.append(action(T('Проверить уведомления','Review notifications'),()=>{
+   const fill=()=>{
+    if(!q('.device17 input',notify)||all('form',notify).length<2)return false;
+    q('.device17 input',notify).value=String(data.notifications.routerName||'').slice(0,80);
+    for(const [i,keys] of [['chat_id'],['host','port','interface','tls','username','from','to']].entries()){
+     const form=all('form',notify)[i],values=data.notifications[i?'smtp':'telegram'];
+     for(const k of keys){
+      const input=form.elements.namedItem(k);if(!input||!values?.[k])continue;
+      input.value=values[k];input.dispatchEvent(new Event('input',{bubbles:true}));
+     }
+     for(const secret of all('input[type=password]',form)){secret.value='';secret.required=true}
+    }
+    const note=q('.notification-load',notify);
+    note.textContent=T('Черновик импорта. Проверьте адреса и заново введите секреты перед сохранением.','Imported draft. Verify destinations and re-enter credentials before saving.');
+    return true;
+   };
+   openDrawer(T('Уведомления','Notifications'),notify);
+   if(!fill()){const watch=new MutationObserver(()=>{if(fill())watch.disconnect()});watch.observe(notify,{childList:true,subtree:true});setTimeout(()=>watch.disconnect(),12000)}
+  }));
+  box.append(action(T('Перезагрузить панель','Reload panel'),reload17));
+ },'primary');
+ box.append(apply,out);openDrawer(T('Импорт настроек','Import settings'),box);
+}
+async function reload17(){
+ drawer.close();
+ if(await xkmDialog.confirm(T('Перезагрузить страницу? Несохранённые изменения будут потеряны.','Reload and discard unsaved changes?')))location.reload();
+}
+function settings(){
+ const panel=node('div','prefs17'),status=node('p','muted17');status.role='status';
+ function line(k,v){
+  const row=node('div','between17',k),el=typeof v==='string'?node('b','',v):v;row.append(el);panel.append(row);return el;
+ }
+ line(T('Устройство','Device'),device.model||'—');
+ line(T('Адрес панели','Panel address'),location.host);
+ line(T('Интерфейс по умолчанию','Default interface'),device.wan||'—');
+ line(T('Внешний IP без VPN','Public IP without VPN'),address('wan'));
+ settingsTimers={router:line(T('Роутер в работе','Router uptime'),'—'),vpn:line(T('Сеанс Xray','Xray uptime'),'—'),page:line(T('Панель открыта','Panel open'),'—')};time17();
+ line(T('Соединение','Connection'),location.protocol.toUpperCase().replace(':',''));
+ line('XKeen Manager',managerVersion);
+ if(location.protocol==='https:'){
+  certificate.textContent=T('Сертификат HTTPS','HTTPS certificate');
+  certificate.hidden=false;
+  line(T('Доверие к панели','Panel trust'),certificate);
+ }
+ const language=q('#xkm-language'),picker=language.cloneNode(true);picker.removeAttribute('id');picker.value=language.value;
+ picker.onchange=()=>{drawer.close();language.value=picker.value;language.dispatchEvent(new Event('change'))};
+ line(T('Язык','Language'),picker);
+ function task(title,fn){
+  const btn=action(title,async()=>{btn.disabled=true;status.textContent='…';
+   try{status.textContent=await fn();record(status.textContent)}
+   catch(e){status.textContent=e.message;record(title+' · '+missing)}finally{btn.disabled=false}});
+  return btn;
+ }
+ const file=node('input');file.type='file';file.accept='.json';file.hidden=true;
+ file.onchange=async()=>{try{const f=file.files[0];if(!f)return;if(f.size>16*1024*1024)throw Error('Max 16 MB');restorePreview(JSON.parse(await f.text()))}catch(e){status.textContent=e.message}file.value=''};
+ const controls=node('div','tools17');
+ const exp=task(T('Экспорт настроек','Export settings'),download17),imp=action(T('Импорт настроек','Import settings'),()=>file.click());
+ exp.disabled=imp.disabled=location.protocol!=='https:';
+ controls.append(task(T('Проверить обновления','Check for updates'),()=>xkmCheckRelease(managerVersion,T)),action(T('Журнал событий','Event log'),log17),exp,imp);
+ panel.append(controls,file,status,node('small','muted17',T('Только HTTPS. JSON содержит ключи VPN в открытом виде. Храните файл в защищённом месте. Файлы DAT, пароли уведомлений, токены и статистика не входят в копию.','HTTPS only. JSON includes plaintext VPN credentials. Store it securely. DAT files, notification secrets and statistics are excluded.')),action(T('Перезагрузить панель','Reload panel'),reload17));
+ openDrawer(pref.title,panel);
+}
+
+
+window.panelUI={profile,sync,traffic,routing,profiles,groups,tab,sources,sourceTab};
+for(const row of all('#profiles tr'))profile(row,{name:row.dataset.profile,active:row.classList.contains('active'),title:q('.name',row).value});
+sync();traffic();
+new MutationObserver(()=>{statusNode.hidden=!!q('#profiles tr')&&[xkmT('active_profile'),xkmT('no_active_profile')].some(s=>statusNode.textContent.startsWith(s))}).observe(statusNode,{childList:true});
+if(q('#profiles tr'))statusNode.hidden=true;
+})();

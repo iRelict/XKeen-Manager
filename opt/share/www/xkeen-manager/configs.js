@@ -8,10 +8,9 @@ dialog.innerHTML = `
     <h2 id="editor-title"></h2>
     <div id="new-profile-fields">
         <label for="new-profile-name">${xkmT("profile_name")}</label>
-        <input id="new-profile-name" maxlength="120" placeholder="${xkmT("profile_example")}">
-        <label for="config-file">${xkmT("profile_json_file")}</label>
+        <input id="new-profile-name" maxlength="120">
+        <label for="config-file" id="json-file-label">JSON</label>
         <input type="file" id="config-file" accept=".json,.bak,application/json">
-        <label for="config-text" class="profile-paste-hint">↓ ${xkmT("profile_paste_here")}</label>
     </div>
     <textarea id="config-text" spellcheck="false"></textarea>
     <div id="editor-message"></div>
@@ -50,14 +49,6 @@ style.textContent = `
         padding:14px;
         tab-size:4;
         outline:none;
-    }
-    .xkm-modal .profile-paste-hint {
-        color:#ffda69;
-        font-size:clamp(18px, 2vw, 22px);
-        font-weight:700;
-        line-height:1.3;
-        margin:16px 0 0;
-        cursor:text;
     }
     .editor-buttons {
         display:flex;
@@ -111,12 +102,14 @@ function openAddProfile() {
     fileInput.value = '';
     editorMessage.textContent = '';
     editorSave.disabled = false;
+    window.prepareImport17?.(true);
     dialog.showModal();
     editorText.focus();
 }
 
 async function openConfig(profile) {
     editingProfile = profile;
+    window.prepareImport17?.(false);
     editorTitle.textContent = xkmT("configuration") + profile.title;
     newFields.hidden = true;
     editorText.value = '';
@@ -169,7 +162,7 @@ editorSave.onclick = async () => {
 
     let config;
     try {
-        config = parseImport(editorText.value, !editingProfile);
+        config = parseImport(editorText.value, !editingProfile, newName);
     } catch (e) {
         editorMessage.textContent = xkmT("import_error") + e.message;
         return;

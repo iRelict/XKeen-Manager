@@ -23,8 +23,9 @@
     }
 
     async function ready(language) {
-        await until(() => frame.contentDocument?.documentElement.lang === language &&
+        await until(() => frame.contentDocument?.documentElement?.lang === language &&
             new URL(frame.contentDocument.URL).pathname === new URL(frame.src).pathname &&
+            frame.contentDocument.querySelector('.pair17 .flow17') &&
             frame.contentDocument.querySelector('#profiles .name')?.value === 'Сохранить' &&
             frame.contentDocument.querySelector('#xkm-routing .routing-custom-grid textarea') &&
             frame.contentDocument.querySelector('.source-routing-link'),
@@ -60,18 +61,12 @@
         const labels = [...doc.querySelectorAll('.xkm-nav button')].map(button => button.textContent);
         const rect = selector => doc.querySelector(selector).getBoundingClientRect();
         const title = rect('header h1');
-        const status = rect('#status');
-        const traffic = rect('.xkm-traffic');
         const tabs = rect('.xkm-nav');
         if (doc.documentElement.clientWidth > 1000) {
-            assert(Math.abs(title.left - status.left) <= 1 && Math.abs(title.left - traffic.left) <= 1 &&
-                status.top >= title.bottom && traffic.top >= status.bottom,
-                'Title, active VPN and traffic form a left-aligned stack');
-            assert(tabs.left >= traffic.right && tabs.right <= rect('.language-picker').left,
-                'Tabs fit between traffic and language controls');
+            assert(tabs.left >= title.right && tabs.right <= rect('.language-picker').left, 'Header controls fit');
+            assert(rect('.hero17').right <= rect('.flow17').left, 'VPN and traffic cards do not overlap');
         }
-        assert(Math.abs(tabs.bottom - rect('header').bottom) <= 1,
-            'Tabs align with the bottom border of the header');
+        assert(doc.querySelectorAll('.tiles17 > button').length === 3, 'VPN actions visible');
         const expected = language === 'ru' ? ['VPN-профили', 'Маршрутизация', 'Источники'] : ['VPN profiles', 'Routing', 'Sources'];
         assert(labels.join('|') === expected.join('|'), 'All tabs use ' + language + ' labels');
         assert(row.cells[9].querySelector('button').textContent.trim() ===
@@ -107,9 +102,9 @@
         assert(rows[1].textContent.includes('Универсальная база доменных категорий'),
             'User-supplied DAT description stays verbatim');
         const locale = language === 'ru' ? 'ru-RU' : 'en-US';
-        assert(rows[0].cells[5].textContent === new Date(stamp).toLocaleString(locale),
+        assert(rows[0].cells[3].querySelector('small').title === new Date(stamp).toLocaleString(locale),
             'DAT file date is formatted using the selected locale');
-        assert(rows[0].cells[4].textContent === (language === 'ru' ? '1,5 КБ' : '1.5 KB'),
+        assert(rows[0].cells[3].firstChild.textContent === (language === 'ru' ? '1,5 КБ' : '1.5 KB'),
             'DAT size follows the selected decimal and unit formats');
         await verifyCategoryShortcut(doc);
         assert(textarea.value === 'blocked.example', 'Sources shortcut preserves the routing draft');
@@ -124,23 +119,23 @@
         const {top} = categories.getBoundingClientRect();
         assert(!doc.querySelector('#xkm-routing').hidden && doc.querySelector('#xkm-sources').hidden &&
             doc.activeElement === categories.querySelector('h3') &&
-            view.scrollY > 0 && top >= -1 && top < view.innerHeight / 2,
+            top >= -1 && top < view.innerHeight && !categories.hidden,
             'Sources shortcut opens Routing and brings the category heading into view');
         const header = doc.querySelector('.xkm-masthead');
         const actions = doc.querySelector('.xkm-routing-actions');
         const profiles = doc.querySelector('.routing-profiles');
         const bounds = node => node.getBoundingClientRect();
         assert(asn.parentElement === doc.getElementById('routingDialog') &&
-            bounds(asn).top >= bounds(categories).bottom && actions.nextElementSibling === profiles,
-            'Routing actions precede profiles and ASN stays below the rules');
+            asn.hidden && !profiles.hidden && bounds(profiles).top >= bounds(actions).bottom - 1,
+            'Routing actions precede profiles and ASN is on its own tab');
         assert(top >= bounds(actions).bottom - 1, 'Shortcut clears the pinned controls');
         view.scrollTo(0, doc.documentElement.scrollHeight);
         assert(doc.querySelector('.xkm-nav [aria-current=page]') === doc.querySelector('.xkm-nav button:nth-child(2)'),
             'The active navigation button indicates the current page');
         const first = bounds(doc.querySelector('.xkm-nav button:first-child'));
         const last = bounds(doc.querySelector('.xkm-nav button:last-child'));
-        assert(Math.abs(first.left + last.right - doc.documentElement.clientWidth) <= 2,
-            'The tab group is centered');
+        assert(first.left >= bounds(doc.querySelector("header h1")).right && last.right <= bounds(doc.querySelector(".language-picker")).left,
+            'Tab group fits between the header controls');
         assert(Math.abs(bounds(header).top) <= 1 && Math.abs(bounds(actions).top - bounds(header).bottom) <= 1,
             'The header and routing actions remain pinned at the bottom of the page');
         for (const selector of ['.routing-save', '.routing-profile-save', '.routing-close']) {

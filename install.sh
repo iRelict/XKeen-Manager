@@ -274,7 +274,7 @@ stage_assets() {
     for asset in "$assets"/*.dat; do
         [ -f "$asset" ] || continue
         [ "${asset##*/}" != "$1" ] || continue
-        ln -s "$asset" "$work/assets/${asset##*/}" || cp "$asset" "$work/assets/${asset##*/}"
+        cp "$asset" "$work/assets/${asset##*/}"
     done
     assets=$work/assets
 }
@@ -289,6 +289,19 @@ has_ad_lists() {
     XRAY_LOCATION_ASSET="$assets" "$prefix/sbin/xray" run -test -confdir "$work/probe" > "$work/ad-test.log" 2>&1
 }
 
+# Fill gaps on install, recovery and update. Never overwrite an installed database.
+for f in geoip_refilter.dat geoip_v2fly.dat geoip_zkeenip.dat geosite_refilter.dat geosite_v2fly.dat geosite_xkm_loyalsoldier-geosite.dat geosite_zkeen.dat; do
+    case "$f" in
+        geosite_v2fly.dat) if [ -s "$assets/geosite_xkm_v2fly-geosite.dat" ] && has_ad_lists geosite_xkm_v2fly-geosite.dat; then continue; fi ;;
+        geosite_xkm_loyalsoldier-geosite.dat) if [ -s "$assets/geosite_loyalsoldier.dat" ] && has_ad_lists geosite_loyalsoldier.dat; then continue; fi ;;
+    esac
+    [ ! -s "$assets/$f" ] || continue
+    [ ! -e "$assets/$f" ] && [ ! -L "$assets/$f" ] || fail "Check $f"
+    stage_assets "$f"
+    sh "$package/tools/default-dat.sh" "$f" "$work/assets/$f" ||
+        fail "Cannot prepare $f. Check HTTPS access to GitHub and defaults/sources.txt."
+    printf '644 %s\n' "etc/xray/dat/$f" >> "$work/files"
+done
 ad_file=''
 for candidate in geosite_v2fly.dat geosite_xkm_v2fly-geosite.dat; do
     if [ -f "$assets/$candidate" ] && has_ad_lists "$candidate"; then
@@ -300,13 +313,16 @@ if [ -z "$ad_file" ]; then
     ad_file=geosite_v2fly.dat
     [ ! -L "$assets/$ad_file" ] || fail 'Cannot replace a linked V2Fly database'
     stage_assets "$ad_file"
+    # Discard only the incomplete staging copy, never the live asset.
+    [ "$assets" = "$work/assets" ] || exit 1
+    rm -f "$work/assets/$ad_file"
     sh "$ad_dir/dat-repository-install.sh" fetch v2fly-geosite "$assets/$ad_file" > "$work/download.json" ||
         fail 'Cannot install V2Fly GeoSite. Check HTTPS access or provide a complete geosite_v2fly.dat.'
-    has_ad_lists "$ad_file" || fail 'V2Fly GeoSite must contain all four ad categories'
+    has_ad_lists "$ad_file" || fail 'V2Fly GeoSite must contain both default ad categories'
     printf '644 %s\n' "$ad_path" >> "$work/files"
 fi
 
-# Supplement V2Fly on fresh installs. Respect existing databases and removals on update.
+# Use an existing compatible Loyalsoldier database when available.
 loyal=''
 for candidate in "$loyal_file" geosite_loyalsoldier.dat; do
     if [ -f "$assets/$candidate" ] && has_ad_lists "$candidate"; then
@@ -360,32 +376,41 @@ fi
 
 # Register only categories present in installed DAT files. The first VPN
 # wizard independently selects the two Re:filter entries for routing.
-if [ "$action" = install ] && [ "$recovering" = no ]; then
-    site=geosite_zkeen.dat
-    z_ip=geoip_zkeenip.dat
-    [ -s "$assets/$site" ] || site=zkeen.dat
-    [ -s "$assets/$z_ip" ] || z_ip=zkeenip.dat
-    while read -r kind file code; do
-        [ -s "$assets/$file" ] || continue
-        ref=ext:$file:$code
-        jq -e --arg ref "$ref" 'any(.routing.rules[]; any((.domain[]?,.ip[]?); .==$ref))' \
-            "$work/original.json" >/dev/null && continue
-        jq -ne --arg ref "$ref" --arg kind "$kind" '
-            {outbounds:[{protocol:"freedom",tag:"direct"}],
-             routing:{rules:[{type:"field",outboundTag:"direct",($kind):[$ref]}]}}
-        ' > "$work/probe/test.json" || fail 'Ошибка подготовки проверки категории.'
-        if XRAY_LOCATION_ASSET="$assets" "$prefix/sbin/xray" run -test -confdir "$work/probe" > "$work/refilter.log" 2>&1 &&
-            jq -ce --arg ref "$ref" --arg kind "$kind" '
-                . + [{kind:$kind, ref:$ref, name:($ref|split(":")[2]), description:(if $ref|endswith(":refilter") then "Категория Re:filter" else "" end)}]
-            ' "$work/ad-catalog.json" > "$work/next-catalog.json" &&
-            jq -e --argjson catalog "$(cat "$work/next-catalog.json")" \
-                -f "$package/opt/$backend/routing-catalog.jq" "$work/original.json" >/dev/null 2>&1; then
-            mv "$work/next-catalog.json" "$work/ad-catalog.json"
-            echo "Добавлена категория: $file / $code"
-        else
-            echo "Пропускаю $file. Проверьте категорию $code в базе и шаблон маршрутизации."
-        fi
-    done <<EOF
+site=geosite_zkeen.dat
+z_ip=geoip_zkeenip.dat
+[ -s "$assets/$site" ] || site=zkeen.dat
+[ -s "$assets/$z_ip" ] || z_ip=zkeenip.dat
+while read -r kind file code; do
+    [ -s "$assets/$file" ] || continue
+    # Preserve pre-rename registrations without hiding other bundled categories.
+    case "$file" in
+        geosite_zkeen.dat|geoip_zkeenip.dat)
+            legacy_ref=ext:${file#*_}:$code
+            jq -se --arg ref "$legacy_ref" '
+                any(.[0][]; .ref == $ref) or
+                any(.[1].routing.rules[]; any((.domain[]?,.ip[]?); .==$ref))
+            ' "$work/ad-catalog.json" "$work/original.json" >/dev/null && continue ;;
+    esac
+    ref=ext:$file:$code
+    jq -e --arg ref "$ref" 'any(.[]; .ref == $ref)' "$work/ad-catalog.json" >/dev/null && continue
+    jq -e --arg ref "$ref" 'any(.routing.rules[]; any((.domain[]?,.ip[]?); .==$ref))' \
+        "$work/original.json" >/dev/null && continue
+    jq -ne --arg ref "$ref" --arg kind "$kind" '
+        {outbounds:[{protocol:"freedom",tag:"direct"}],
+         routing:{rules:[{type:"field",outboundTag:"direct",($kind):[$ref]}]}}
+    ' > "$work/probe/test.json" || fail 'Ошибка подготовки проверки категории.'
+    if XRAY_LOCATION_ASSET="$assets" "$prefix/sbin/xray" run -test -confdir "$work/probe" > "$work/refilter.log" 2>&1 &&
+        jq -ce --arg ref "$ref" --arg kind "$kind" '
+            . + [{kind:$kind, ref:$ref, name:($ref|split(":")[2]), description:(if $ref|endswith(":refilter") then "Категория Re:filter" else "" end)}]
+        ' "$work/ad-catalog.json" > "$work/next-catalog.json" &&
+        jq -e --argjson catalog "$(cat "$work/next-catalog.json")" \
+            -f "$package/opt/$backend/routing-catalog.jq" "$work/original.json" >/dev/null 2>&1; then
+        mv "$work/next-catalog.json" "$work/ad-catalog.json"
+        echo "Добавлена категория: $file / $code"
+    else
+        echo "Пропускаю $file. Проверьте категорию $code в базе и шаблон маршрутизации."
+    fi
+done <<EOF
 domain geosite_refilter.dat refilter
 ip geoip_refilter.dat refilter
 domain $ad_file whatsapp
@@ -400,8 +425,8 @@ ip $z_ip discord
 ip $z_ip meta
 ip $z_ip telegram
 ip geoip_v2fly.dat google
+ip geoip_v2fly.dat cloudfront
 EOF
-fi
 if [ "$(jq -Sc . "$work/catalog.json")" != "$(jq -Sc . "$work/ad-catalog.json")" ]; then
     mv "$work/ad-catalog.json" "$work/catalog.json"
     if [ "$action" = update ]; then
@@ -447,7 +472,7 @@ fi
 while read -r mode path; do
     case "$path" in
         *../*|*//*|*' '*|*\\*) fail "Invalid package path: $path" ;;
-        "$manager/"*|"$web/"*|etc/xray/configs/"$tail"|"$ad_path"|"$loyal_path"|etc/xray/dat/geoip_v2fly.dat) ;;
+        "$manager/"*|"$web/"*|etc/xray/configs/"$tail"|"$ad_path"|"$loyal_path"|etc/xray/dat/geoip_refilter.dat|etc/xray/dat/geoip_v2fly.dat|etc/xray/dat/geoip_zkeenip.dat|etc/xray/dat/geosite_refilter.dat|etc/xray/dat/geosite_v2fly.dat|etc/xray/dat/geosite_xkm_loyalsoldier-geosite.dat|etc/xray/dat/geosite_zkeen.dat) ;;
         *) fail "Unexpected package path: $path" ;;
     esac
     destination=$prefix/$path
@@ -456,7 +481,7 @@ while read -r mode path; do
         644:"$web/panel-ready.html") source=$package/opt/$web/index.html ;;
         644:"$web/index.html") if [ "$first_run" = yes ]; then source=$package/opt/$web/first-run.html; fi ;;
         600:"$first_state") source=$work/first-run.pending ;;
-        644:etc/xray/dat/geoip_v2fly.dat) source=$work/assets/geoip_v2fly.dat ;;
+        644:etc/xray/dat/*.dat) source=$work/assets/${path##*/} ;;
         644:"$loyal_path") source=$work/assets/$loyal_file ;;
         644:"$ad_path") source=$work/assets/geosite_v2fly.dat ;;
         600:"$original"|600:"$legacy_original") source=$work/original.json ;;
@@ -549,7 +574,7 @@ if [ "$automatic" = yes ]; then
         if [ -n "${url:-}" ]; then printf 'Откройте панель: %s?ready=%s\n' "$url" "$(date +%s)"; fi
     fi
 else
-    echo 'XKeen Manager v1.6.18 установлен. Служба XKeen продолжает работу в прежнем состоянии.'
+    echo 'XKeen Manager v1.7.0 установлен. Служба XKeen продолжает работу в прежнем состоянии.'
 fi
 
 # Run the optional wizard only after the Manager transaction is committed.

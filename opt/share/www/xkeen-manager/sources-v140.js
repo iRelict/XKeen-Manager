@@ -28,19 +28,6 @@
             border:1px solid #344658;
             border-radius:6px;
         }
-        #xkm-sources .country-toggle {
-            color:#95d4ff;
-            background:#183753;
-            border:1px solid #5eb4ff;
-            font-weight:600;
-        }
-        #xkm-sources .country-toggle[aria-pressed=true] {
-            color:#8fc9fa;
-            background:#101f30;
-            border-color:#427cac;
-        }
-        #xkm-sources .country-toggle:enabled:hover { border-color:#a1dbff; }
-        #xkm-sources .country-toggle:enabled:active { background:#081421; }
         #xkm-sources .source-routing-link {
             padding:3px 8px;
             color:#85caff;
@@ -123,10 +110,8 @@
                     <tr>
                         <th>${xkmT("source")}</th>
                         <th>${xkmT("type")}</th>
-                        <th>${xkmT("description")}</th>
-                        <th>${xkmT("source_categories")}</th>
-                        <th>${xkmT("size")}</th>
-                        <th>${xkmT("file_date")}</th>
+                        <th>${document.documentElement.lang==='ru'?'Категории':'Categories'}</th>
+                        <th>${document.documentElement.lang==='ru'?'Размер и дата':'Size and date'}</th>
                         <th>${xkmT("actions")}</th>
                     </tr>
                 </thead>
@@ -139,6 +124,7 @@
         </div>
     `;
 
+    const label17=(ru,en)=>document.documentElement.lang==='ru'?ru:en;
     const rows = page.querySelector('#source-rows');
     const summary = page.querySelector('#source-summary');
     const refresh = page.querySelector('#source-refresh');
@@ -149,6 +135,7 @@
     }
     routingLink.onclick = () => {
         window.xkmNavigate('routing');
+        window.panelUI?.tab(0);
         const categories = document.getElementById(routingLink.getAttribute('aria-controls'));
         categories.querySelector('h3').focus({preventScroll:true});
         categories.scrollIntoView({block:'start'});
@@ -159,6 +146,7 @@
 
     window.xkmOpenSource = ref => {
         pendingSource = ref;
+        window.panelUI?.sourceTab(0);
         window.xkmNavigate('sources');
     };
 
@@ -214,20 +202,7 @@
                 const row = document.createElement('tr');
 
                 const name = cell(row, db.file);
-                const origin = document.createElement('div');
-                origin.className = 'source-muted';
-                origin.textContent = db.metadata ? xkmT("added_by_the_manager") : xkmT("no_manager_metadata");
-                name.appendChild(origin);
-                if (db.aliases.length) {
-                    const aliases = document.createElement('div');
-
-                    aliases.className = 'source-muted';
-                    aliases.textContent =
-                        xkmT("alias") + db.aliases.join(', ');
-
-                    name.appendChild(aliases);
-                }
-
+                name.title=[xkmT(db.metadata?'added_by_the_manager':'no_manager_metadata'),...db.aliases].join(' · ');
                 cell(row,
                     db.kind === 'domain' ? 'GeoSite' :
                     db.kind === 'ip' ? 'GeoIP' : 'DAT'
@@ -236,7 +211,10 @@
                 const reference = datReference.database(db);
                 const snapshot = db.metadata?.source === 'local' &&
                     /^RunetFreedom snapshot: [^;]+; upstream SHA-256 ([0-9a-f]{64})\s*$/i.exec(reference.description);
-                const details = cell(row, snapshot ? xkmT("source_runetfreedom_snapshot") : reference.description);
+                const details=document.createElement('div');
+                details.className='dbdesc17';
+                details.textContent=snapshot?xkmT("source_runetfreedom_snapshot"):reference.description;
+                name.append(details);
                 if (snapshot) {
                     const disclosure = document.createElement('details');
                     disclosure.className = 'source-checksum source-muted';
@@ -264,6 +242,7 @@
                 for (const category of db.categories) {
                     const item = document.createElement('span');
                     item.className = 'category-item';
+                    item.dataset.ref = category.ref;
                     if (category.ref === pendingSource) target = item;
                     item.textContent = category.category;
                     const description = datReference.category(db.file, db.kind, category.category,
@@ -290,7 +269,7 @@
                         item.append(remove);
                     }
 
-                    if (category.system) system++;
+                    if (category.system || category.adDefault) system++;
                     else categories++;
 
                     categoryCell.appendChild(item);
@@ -300,21 +279,18 @@
                     categoryCell.textContent = xkmT("no_registered_categories");
                 }
 
-                cell(row, sizeText(db.size));
-
-                cell(row, db.modified
-                    ? new Date(db.modified * 1000)
-                        .toLocaleString(xkmLocale())
-                    : '—'
-                );
-
+                const size=cell(row,sizeText(db.size));
+                const date=document.createElement('small');
+                date.textContent=db.modified?new Date(db.modified*1000).toLocaleDateString(xkmLocale()):'—';
+                date.title=db.modified?new Date(db.modified*1000).toLocaleString(xkmLocale()):'';
+                size.append(date);
                 const actions = document.createElement('div');
                 actions.className = 'source-row-actions';
                 cell(row, '').append(actions);
                 if (db.kind !== "unknown") {
                     const button = document.createElement("button");
                     button.type = "button";
-                    button.textContent = xkmT("category");
+                    button.textContent = label17('+ Добавить категорию','+ Add category');
                     button.onclick = () => openCategory(db);
                     actions.appendChild(button);
                 }
@@ -322,12 +298,12 @@
                 removeButton.type = 'button';
                 removeButton.className = 'delete';
                 removeButton.textContent = xkmT("delete_database");
-                if (db.categories.some(category => category.adDefault)) {
-                    removeButton.disabled = true;
-                    removeButton.title = xkmT('source_ads_protected');
-                } else {
-                    removeButton.onclick = () => removeSource(db, removeButton);
-                }
+                const systemCategory=db.categories.some(c=>c.system||c.adDefault);
+                removeButton.disabled=systemCategory;
+                removeButton.title=systemCategory ? label17('Системные категории защищены','Protected system categories') :
+                    label17('Сначала отключите категории в маршрутизации и удалите их из источника','Detach categories from routing and remove them from this source first');
+                if(systemCategory)actions.title=removeButton.title;
+                else removeButton.onclick=()=>removeSource(db,removeButton);
                 actions.appendChild(removeButton);
                 if (db.metadata &&
                     (db.metadata.source === "repository" ||
@@ -341,6 +317,7 @@
                 rows.appendChild(row);
             }
 
+            window.panelUI?.sources();
             summary.style.color = '';
             summary.textContent =
                 xkmT("installed_databases") + xkmNumber(data.installed.length) +
@@ -551,8 +528,7 @@
     codeLabel.appendChild(searchInput);
 
     const hideCountries = document.createElement('button');
-    hideCountries.type = 'button';
-    hideCountries.className = 'country-toggle';
+    hideCountries.type = 'button';hideCountries.classList.add('country17');
     hideCountries.hidden = true;
     categoryCancel.before(hideCountries);
 
@@ -579,7 +555,6 @@
         const query = datReference.searchKey(searchInput.value);
         const visible = countriesHidden ? categoryChoices.filter(item => !item.country) : categoryChoices;
         const filtered = visible.filter(item => item.search.includes(query));
-        hideCountries.setAttribute('aria-pressed', String(countriesHidden));
         hideCountries.textContent = xkmT(countriesHidden ? "show_geoip_countries" : "hide_geoip_countries");
         const selected = categoryCode.value;
 
@@ -1008,6 +983,14 @@
     let sourceRemoveBusy = false;
 
     async function removeSource(db, button) {
+        if(button.disabled)return;
+        if(db.categories.length || db.aliases.length){
+            const warning=label17('Удалить можно только базу без активных категорий в маршрутизации. Сначала отключите категории в правилах и сохранённых профилях, примените настройки и уберите категории из источника.',
+            'Only sources with no active routing categories can be deleted. Disable them in rules and saved profiles, apply changes, then remove the categories from this source.');
+            const alias=db.aliases.length?label17(' У базы есть псевдонимы.',' This database has aliases.'):'';
+            await xkmDialog.alert(db.file+' — '+warning+alias);
+            return;
+        }
         if (sourceRemoveBusy || uploadBusy ||
             categoryBusy || categoryRemoveBusy) return;
 

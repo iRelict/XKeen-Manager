@@ -139,7 +139,7 @@ def check_validation(fixture, _repository):
 def check_rollback(fixture, repository):
     work = fixture.work
     # Run the simulated stats API rather than Windows' unrelated timeout command.
-    script(work / "bin/timeout", '[ "$1" = 5 ] || exit 1\nshift\nexec "$@"')
+    script(work / "bin/timeout", '[ "$1" = 3 ] || exit 1\nshift\nexec "$@"')
     options, profile = legacy_foreign(fixture, repository)
     assignments = {"vpn": profile["enabled"], "direct": [], "block": []}
     first = {**profile["custom"], "directDomains": ["upgrade.example"]}

@@ -44,6 +44,8 @@ async function submit(){await ui.wizard.onsubmit({preventDefault(){}});}
  assert.equal(sent.length,1);
  assert.equal(ui.link.type,'password');
  assert.equal(ui.reveal.checked,false);
+ assert.equal(sent[0].name,'VPN-1');
+ assert.equal(ui.profile.value,'VPN-1');
  assert.equal(sent[0].config.outbounds[1].settings.address,'vpn.invalid');
  assert.equal(ui.start.disabled,false);
  assert.equal(ui.progress.textContent,'offline');

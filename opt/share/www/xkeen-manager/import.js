@@ -1,4 +1,4 @@
-function parseImport(text, importing, nameField = null) {
+function parseImport(text, importing, profileInput) {
     text = text.trim();
 
     if (!importing) return JSON.parse(text);
@@ -73,9 +73,8 @@ function parseImport(text, importing, nameField = null) {
             }
         }
 
-        if (nameField === null) nameField = newName;
-        if (!nameField.value.trim()) {
-            nameField.value = decodeURIComponent(url.hash.slice(1)) || address;
+        if (profileInput && !profileInput.value.trim()) {
+            profileInput.value = decodeURIComponent(url.hash.slice(1)) || address;
         }
 
         return {

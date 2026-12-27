@@ -39,7 +39,7 @@
     let referenceFixtures = false;
     let cdn77Available = true;
     let userLists = [];
-    const datRemoveRequests = [];
+    let emptyDat = false; const datRemoveRequests = [];
     let adCategories = [adSource];
     let failedRead = false;
     let postReply;
@@ -98,7 +98,7 @@
             }
             return reply({installed: datRemoved ? [] : [{
                 file: 'geosite_fixture.dat', aliases: [], kind: 'domain',
-                categories: sourceRefs.map(ref => ({
+                categories: emptyDat ? [] : sourceRefs.map(ref => ({
                     ref, category: ref.split(':').at(-1), active: true, system: [privateRef, ruRef].includes(ref)
                 }))
             }]});
@@ -682,9 +682,15 @@
             sourceCategory(privateRef).querySelector('.category-system-note'), 'Sources does not need the routing response');
         result.append('\nPASS routing assignments, concise Sources labels and unavailable routing');
 
+        const protectedButton = document.querySelector('#source-rows tr button.delete');
+        protectedButton.click();
+        assert(protectedButton.disabled && !datRemoveRequests.length, 'Database with system categories is protected');
+        emptyDat = true;
+        tab('sources');
+        await settled();
         const row = document.querySelector('#source-rows tr');
         const remove = row.querySelector('button.delete');
-        assert(row.textContent.includes('Без метаданных менеджера') && remove,
+        assert(row.cells[0].title.includes('Без метаданных менеджера') && remove && !remove.disabled,
             'A DAT without manager metadata is labelled and can be evaluated for removal');
         remove.click();
         await settled();
@@ -829,6 +835,10 @@
 
         window.xkmDialog = appDialogs;
         const removeProfile = document.querySelector('.routing-profile-delete');
+        assert(removeProfile.disabled,'The active profile cannot be deleted');
+        profileSelect.value=profiles.find(p=>p.id!==profileSelect.value).id;
+        profileSelect.dispatchEvent(new Event('change'));
+        await settled();
         const removedId = profileSelect.value;
         const profileWritesBefore = profilePosts.length;
         assert(removedId && !removeProfile.disabled, 'A saved profile is selected');

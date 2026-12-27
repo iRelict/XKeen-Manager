@@ -115,9 +115,6 @@ if [ "$REQUEST_METHOD" = POST ]; then
         printf '%s\n' "$result" > /opt/var/log/xkeen-manager-routing-api.log
 
         case "$result" in
-            *"WARN: XKM_STATS_UNREACHABLE"*)
-                reply "200 OK" "Маршрутизация применена. Статистика недоступна на 127.0.0.1:10085."
-                ;;
             *"No changes required"*)
                 reply "200 OK" "Нет изменений"
                 ;;
@@ -132,18 +129,6 @@ if [ "$REQUEST_METHOD" = POST ]; then
         printf '%s\n' "$result" > /opt/var/log/xkeen-manager-routing-api.log
 
         case "$result" in
-            *"Traffic snapshot failed"*)
-                reply "500 Internal Server Error" "Не удалось сохранить счётчики. Проверьте xkeen-manager-traffic.log. Правила сохранены в прежнем виде."
-                ;;
-            *"Xray changed before publication"*)
-                reply "409 Conflict" "Xray перезапустился во время проверки. Обновите страницу."
-                ;;
-            *"Xray validation failed"*)
-                reply "400 Bad Request" "Xray отклонил правила. Проверьте файлы GeoSite и GeoIP и выбранные категории."
-                ;;
-            *"Rollback restart failed"*|*"Rollback file restore failed"*|*"Assignment restore failed"*)
-                reply "500 Internal Server Error" "Откат не завершён. Проверьте состояние XKeen и журнал маршрутизации."
-                ;;
             *"Another operation is running"*)
                 reply "409 Conflict" "Другая операция уже выполняется"
                 ;;
@@ -158,6 +143,12 @@ if [ "$REQUEST_METHOD" = POST ]; then
                 ;;
             *"category blackhole outbound"*)
                 reply "409 Conflict" "Проверьте отдельный выход blackhole для категорий"
+                ;;
+            *"Routing readiness timeout (stats-not-ready"*'Rollback OK'*)
+                reply "500 Internal Server Error" "Xray не ответил на запрос статистики за 45 секунд. Предыдущая конфигурация восстановлена"
+                ;;
+            *"Routing readiness timeout (no-new-process"*'Rollback OK'*)
+                reply "500 Internal Server Error" "Не удалось подтвердить запуск нового процесса Xray. Предыдущая конфигурация восстановлена"
                 ;;
             *"Rollback OK"*)
                 reply "500 Internal Server Error" "Ошибка запуска. Предыдущая конфигурация восстановлена"
@@ -207,7 +198,7 @@ source_aliases=$(
 
 # Read the custom rules from the same parsed snapshot used for the response.
 data=$(jq -cse -L "$CATDIR" \
-    --argjson original "$effective" --argjson catalog "$catalog" --argjson categoryState "$category_state" \
+    --argjson original "$effective" --argjson catalog "$catalog" \
     --argjson sourceAliases "$source_aliases" '
     include "routing-assignments";
     include "routing-custom-read";
@@ -249,7 +240,7 @@ end
              ((.ruleTag // "") == "" or ($name == "private" and .ruleTag == "xkm-private-guard"))) |
          {position: ($position + 1), inbounds: (.inboundTag // [])}];
 
-    .[1] as $presets | .[0] |
+    .[2] as $categoryState | .[1] as $presets | .[0] |
     # With no saved store, derive assignments from the snapshot already parsed here.
     ($categoryState // {
         assignments: (try active_assignments catch ("" | halt_error(43))),
@@ -274,7 +265,7 @@ end
             else (active_assignments | category_effects) != ($state.assignments | category_effects)
             end
         ),
-        custom: $custom,
+        custom: ($custom + ($state.paused // {})),
         rules: [
             $r.rules[] | {
                 tag: (.ruleTag // ""),
@@ -313,6 +304,7 @@ end
 ' 2>/dev/null <<XKM_GET_INPUT
 $snapshot
 $presets
+$category_state
 XKM_GET_INPUT
 ) || {
     case "$?" in

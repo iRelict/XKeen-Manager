@@ -129,8 +129,13 @@ jq -ce --arg mode "$(jq -er '.mode' "$tmp/request")" '
 jq -ce --argjson catalog "$(cat "$tmp/defaults")" -f "$B/routing-catalog.jq" "$B/routing-original.json" > "$tmp/base" ||
     fail 'Проверьте шаблон первого запуска.'
 jq -ce --argjson options "$(jq -c '{mode,asnEnabled:false}' "$tmp/request")" -f "$B/routing-options.jq" "$tmp/base" > "$tmp/config/$route" || fail 'Ошибка шаблона маршрутизации.'
-# Use the same readers as the routing panel. Snapshot exactly the applied
-# routes. Advertising categories stay available without enabling them.
+# Activate only the three verified list references in the first profile.
+known=$(jq -ce '{domain:[.[]|select(.kind=="domain").ref],ip:[.[]|select(.kind=="ip").ref]}' "$B/routing-catalog.json")
+ads=$(printf '%s' "$known" | jq -ce '[.domain[]|select(test("^ext:geosite_((v2fly|xkm_v2fly-geosite)\\.dat:category-ads-(all|and-telemetry)|(xkm_loyalsoldier-geosite|loyalsoldier)\\.dat:category-ads-all)$"))]|unique')
+jq -ce -L "$B" --argjson known "$known" --argjson options "$(cat "$tmp/request" | jq -c '{mode}')" \
+    --argjson assignments "$(jq -cn --argjson ads "$ads" '{vpn:[],direct:[],block:[],ads:$ads}')" \
+    -f "$B/routing-category-rules.jq" "$tmp/config/$route" > "$tmp/with-ads" || fail 'Проверьте категории рекламы.'
+mv "$tmp/with-ads" "$tmp/config/$route"
 db=$M/routing-profiles.json
 [ -f "$db" ] && [ ! -L "$db" ] && jq -e '.profiles == []' "$db" >/dev/null || deny
 cp -p "$db" "$tmp/presets.before"
@@ -140,7 +145,7 @@ jq -ce -L "$B" --arg preset "$(date +%s)-$$" --slurpfile options "$tmp/options" 
     include "routing-custom-read";
     include "routing-assignments";
     {profiles:[{
-        id:$preset,name:(if $options[0].mode=="foreign" then "Весь зарубежный трафик через VPN" else "Выборочно" end),
+        id:$preset,name:(if $options[0].mode=="foreign" then "Весь зарубежный трафик через VPN" else "Выборочная" end),
         enabled:[], custom:read_custom,
         options:($options[0] + {asn:{enabled:false,entries:[]}}),
         assignments:active_assignments

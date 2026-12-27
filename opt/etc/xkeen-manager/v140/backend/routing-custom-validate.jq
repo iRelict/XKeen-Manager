@@ -65,7 +65,7 @@ def ips:
 
 def ipv4_octets:
     split(".") |
-    if length == 4 and all(.[]; test("^(0|[1-9][0-9]{0,2})$") and tonumber <= 255)
+    if length == 4 and all(.[]; length >= 1 and length <= 3 and (. == "0" or (startswith("0")|not)) and all(explode[]; digit) and tonumber <= 255)
     then map(tonumber)
     else error("Invalid IPv4 address")
     end;
@@ -73,7 +73,7 @@ def ipv4_octets:
 def hextets:
     if . == "" then []
     else split(":") | map(
-        if test("^[0-9a-f]{1,4}$") then
+        if length >= 1 and length <= 4 and all(explode[]; digit or (. >= 97 and . <= 102)) then
             reduce explode[] as $c (0; . * 16 + (if $c <= 57 then $c - 48 else $c - 87 end))
         else error("Invalid IPv6 group")
         end)
@@ -113,6 +113,9 @@ def ip_network_key:
         (.value / $size | floor) * $size))];
 
 . as $input |
+($input.disabled // [] | if type == "array" and all(.[]; . as $k |
+ ["vpnDomains","vpnIPs","blockDomains","blockIPs","directDomains","directIPs"] | index($k)!=null)
+ then unique else error("Invalid switches") end) as $off |
 {
     vpnDomains: (.vpnDomains | domains),
     directDomains: (.directDomains | domains),
@@ -123,16 +126,20 @@ def ip_network_key:
 (if $input | has("blockIPs") then ($input.blockIPs | ips) else [] end) as $blocked_ips |
 if ($blocked_domains | length) == 0 and ($blocked_ips | length) == 0 then .
 else
-    (.directDomains + .vpnDomains) as $routed_domains |
+    . as $lists |
+    def on($k): if ($off | index($k)) == null then $lists[$k] else [] end;
+    (on("directDomains") + on("vpnDomains")) as $routed_domains |
     (if ($blocked_ips | length) > 0 then
-        reduce (.directIPs[], .vpnIPs[] | try (ip_network_key | tojson) catch empty) as $network
+        reduce (on("directIPs")[], on("vpnIPs")[] | try (ip_network_key | tojson) catch empty) as $network
             ({}; .[$network] = true)
      else {} end) as $routed_ips |
-    if any($blocked_domains[]; . as $domain | ($routed_domains | index($domain)) != null) or
-       any($blocked_ips[]; (ip_network_key | tojson) as $network | $routed_ips[$network] == true)
+    if (($off|index("blockDomains"))==null and any($blocked_domains[]; . as $domain | ($routed_domains | index($domain)) != null)) or
+       (($off|index("blockIPs"))==null and any($blocked_ips[]; (ip_network_key | tojson) as $network | $routed_ips[$network] == true))
     then error("Conflicting blocked destination")
     else
         (if ($blocked_domains | length) > 0 then . + {blockDomains: $blocked_domains} else . end) |
         (if ($blocked_ips | length) > 0 then . + {blockIPs: $blocked_ips} else . end)
     end
 end
+
+| if ($off|length)>0 then .disabled=$off else . end

@@ -7,6 +7,7 @@ const scripts = ['failover.js', 'failover-notifications.js'].map(file => fs.read
 class Element {
     constructor() {
         this.dataset = {};
+        this.value = '';
         this.children = [];
         this.nodes = new Map();
         this.elements = {namedItem: name => this.querySelector(name)};
@@ -29,7 +30,7 @@ class Element {
 }
 (async () => {
     for (const [enabled,autoReturn,telegram,smtp] of [
-        [false,false,false,false],[true,false,true,false],[true,true,false,true],[true,true,true,true]
+        [false,false,false,false],[false,true,false,false],[true,false,true,false],[true,true,false,true],[true,true,true,true]
     ]) {
         const document = new Element();
         const panels = [];
@@ -40,11 +41,17 @@ class Element {
             return item;
         };
         document.querySelector = s => s==='.xkm-failover' ? panels[0] : new Element();
+        const calls = [];
         const context = {
             document, xkmT:id=>id, xkmApiMessage:s=>s, xkmLocale:()=> 'ru-RU',
             location:{protocol:'https:'}, setInterval(){},
             Option:function(label,value){this.text=label;this.value=value;},
-            fetch:async url => {
+            fetch:async (url, options) => {
+                calls.push(url);
+                if (url.includes('notifications')) {
+                    assert.equal(options.method, 'GET');
+                    assert.equal(options.cache, 'no-store');
+                }
                 const data = {
                     'failover.cgi':{config:{enabled,autoReturn,primary:'A',reserve:'B'},status:{code:'normal'}},
                     'profiles.cgi':[{name:'A'},{name:'B'}],
@@ -58,14 +65,17 @@ class Element {
         vm.createContext(context);
         for (const script of scripts) vm.runInContext(script,context);
         await new Promise(resolve=>setImmediate(resolve));
-        const values = panels.map(p => {
-            assert.equal(p.open,false);
-            return p.querySelector('summary .xkm-flags').children.map(item=>item.textContent);
-        });
-        assert.deepEqual(values, [
-            [...(enabled?['failover_on_badge']:[]), ...(enabled&&autoReturn?['return_badge']:[])],
-            [...(telegram?['telegram_badge']:[]), ...(smtp?['email_badge']:[])]
-        ]);
+        assert.equal(panels.length, 2);
+        const [failover, notifications] = panels;
+        assert(!failover.open && !notifications.open);
+        assert.equal(failover.querySelector('[role="status"]').textContent, '');
+        assert.equal(failover.dataset.enabled, String(enabled));
+        assert.equal(failover.dataset.autoReturn, String(enabled && autoReturn));
+        const channels = [];
+        if (telegram) channels.push('notification_telegram');
+        if (smtp) channels.push('notification_smtp');
+        assert.equal(notifications.dataset.channels, channels.join(' · '));
+        assert.deepEqual(calls.sort(), ['failover-notifications.cgi?summary','failover.cgi','profiles.cgi']);
     }
     console.log('PASS saved flags for collapsed reservation/auto-return and Telegram/email');
 })().catch(err=>{console.error(err); process.exitCode=1;});

@@ -171,6 +171,12 @@ def verify_profile_cgi(shell, jq, work):
     assert profiles[2]["options"] == {**initial["options"], "asn": {"enabled": False, "entries": []}}
     assert profiles[2]["custom"] == initial["custom"]
     assert live.read_bytes() == live_before
+    imported = dict(draft, action="import", name="Restored")
+    req(imported)
+    assert req()["profiles"][-1]["name"]=="Restored"
+    req(imported,409)
+    assert live.read_bytes()==live_before
+    print("PASS import and duplicate rejection")
     print("PASS creating a separate profile still saves the live snapshot")
 
 

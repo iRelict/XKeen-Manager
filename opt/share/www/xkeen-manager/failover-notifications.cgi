@@ -268,15 +268,15 @@ case "${REQUEST_METHOD:-}" in
                 (.username | plain and (contains(":") | not)) and (.password | plain) and
                 (.from | address) and (.to | address);
             select(length == 1) | .[0] |
-            select(type == "object" and (.channel == "telegram" or .channel == "smtp" or .channel == "router")) as $input |
-            select(.channel == "router" or (.enabled | type == "boolean")) |
+            if type=="object" and keys==["routerName"] then
+                .routerName as $name |
+                select($name|type=="string" and length<=80 and all(explode[]; .>=32 and .!=127)) |
+                ($stored[0] // {}) + {routerName:$name}
+            else
+            select(type == "object" and (.channel == "telegram" or .channel == "smtp") and
+                (.enabled | type == "boolean")) as $input |
             ($stored[0] // {}) |
-            if $input.channel == "router" then
-                ($input.routerName | select(type == "string" and length <= 64 and
-                    all(explode[]; . >= 32 and . != 127 and . != 8232 and . != 8233)) |
-                    gsub("^ +| +$"; "")) as $name |
-                if $name == "" then del(.routerName) else .routerName = $name end
-            elif $input.enabled == false and ($input | has("chat_id") or has("host") | not) then
+            if $input.enabled == false and ($input | has("chat_id") or has("host") | not) then
                 .[$input.channel] = ((.[$input.channel] // {}) + {enabled:false})
             elif $input.channel == "telegram" then
                 .telegram = ({enabled:$input.enabled, chat_id:$input.chat_id,
@@ -290,7 +290,7 @@ case "${REQUEST_METHOD:-}" in
                     ($dev == "" or ($interfaces | index($dev)) != null or $dev == $stored[0].smtp.interface)) |
                 (if $dev != "" then .smtp.interface = $dev else . end) |
                 select(.smtp | valid_smtp)
-            end
+            end end
         ' > "$tmp" 2>/dev/null; then
             fail '400 Bad Request' notification_invalid
         fi
@@ -313,7 +313,7 @@ jq --arg confirm "$confirm" -cs --argjson writable "$writable" --argjson interfa
     def string: if type == "string" then . else "" end;
     (.[0] // {}) |
     (if $confirm != "" then {httpsConfirm:$confirm} else {} end) +
-    {writable:$writable, routerName:(.routerName | string), interfaces:$interfaces,
+    {routerName:(.routerName|string), writable:$writable, interfaces:$interfaces,
      interfaceInfo:($info | with_entries(select(.key as $name | $interfaces | index($name) != null))),
      telegram:(.telegram | {enabled:enabled, chat_id:(.chat_id | string),
         hasSecret:(.token | string | length > 0)}),

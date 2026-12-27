@@ -74,6 +74,17 @@ def build(tag, output):
             if path not in buffers:
                 raise ValueError(f'Missing setup file: {path}')
 
+    if b'tools/default-dat.sh' in buffers['install.sh']:
+        if 'tools/default-dat.sh' not in buffers or 'defaults/sources.txt' not in buffers:
+            raise ValueError('Missing DAT installer or sources')
+        if any(path.endswith('.dat') for path in buffers):
+            raise ValueError('Release must not bundle third-party databases')
+        rows = buffers['defaults/sources.txt'].decode('ascii').splitlines()
+        if len(rows) != 7 or len({row.split()[0] for row in rows}) != 7 or not all(
+                re.fullmatch(r'[a-z0-9_-]+\.dat [a-f0-9]{64} https://github\.com/[\w.-]+/[\w.-]+/releases/download/[\w.-]+/[\w.-]+', row)
+                for row in rows):
+            raise ValueError('Invalid DAT manifest')
+
     modes = {}
     for row in buffers['install.manifest'].decode('ascii').splitlines():
         raw_mode, relative = row.split()

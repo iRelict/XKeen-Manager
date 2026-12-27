@@ -42,12 +42,15 @@ def verify(fixture, model):
             rule = rules["rules"][tags.index(tag)]
             assert set(rule["inboundTag"]) == ORDINARY and rule["outboundTag"] == BLOCK
             assert tags.index("xkm-private-guard") < tags.index("xkm-direct-ips") < tags.index(tag)
-            assert tags.index(tag) < tags.index("xkm-vpn-domains") < tags.index("xkm-category-direct-ip")
+            if mode=="foreign":
+                assert "xkm-vpn-domains" not in tags and tags.index(tag)<tags.index("xkm-category-direct-ip")
+            else:
+                assert tags.index(tag) < tags.index("xkm-vpn-domains") < tags.index("xkm-category-direct-ip")
         if fixture.xray:
             ordinary = {
                 "permit.blocked.example": "direct", "vpn.blocked.example": BLOCK, "blocked.example": BLOCK,
                 "10.42.0.10": "direct", "203.0.113.42": "direct", "203.0.113.50": BLOCK,
-                "203.0.113.200": "vless-reality",
+                "203.0.113.200": "direct" if mode=="foreign" else "vless-reality",
             }
             force_private = "direct" if model == "NC-1012" and mode == "foreign" else "vless-reality"
             expected = {(tag, host): outbound for tag in ORDINARY for host, outbound in ordinary.items()}
@@ -99,6 +102,16 @@ def verify(fixture, model):
     assert fixture.routing()["custom"] == saved["custom"]
     fixture.apply(ASSIGNMENTS, options, EMPTY_CUSTOM)
     assert fixture.routing()["custom"] == EMPTY_CUSTOM
+    disabled = dict(MANUAL, disabled=sorted(MANUAL))
+    fixture.apply(ASSIGNMENTS, options, disabled)
+    assert fixture.routing()["custom"] == disabled
+    assert "vpn.blocked.example" not in (work / LIVE).read_text()
+    disabled["vpnDomains"] = ["changed.example"]
+    fixture.apply(ASSIGNMENTS, options, disabled)
+    assert fixture.routing()["custom"] == disabled
+    fixture.apply(ASSIGNMENTS, options, MANUAL)
+    assert fixture.routing()["custom"] == MANUAL
+    print("PASS six switches, edit inactive, restore")
     print(f"PASS {model}: profile round-trip, conflict and format rejection, blackhole dependency, legacy profile", flush=True)
 
 
@@ -115,6 +128,13 @@ def verify_large(fixture):
     fixture.request(PROFILES, {"action": "save", "name": "Large routing profile"})
     assert fixture.request(PROFILES)["profiles"][-1]["custom"] == custom
     assert fixture.routing()["activeProfile"] == "Large routing profile"
+    paused = dict(custom, disabled=["blockDomains","directDomains","vpnDomains"])
+    fixture.apply(ASSIGNMENTS, custom=paused)
+    assert fixture.routing()["custom"] == paused
+    fixture.request(PROFILES, {"action":"save", "name":"Paused"})
+    assert fixture.request(PROFILES)["profiles"][-1]["custom"] == paused
+    fixture.apply(ASSIGNMENTS, custom=custom)
+    assert fixture.routing()["custom"] == custom
     print("PASS more than 128 KiB of valid domains apply, read back and save", flush=True)
 
 

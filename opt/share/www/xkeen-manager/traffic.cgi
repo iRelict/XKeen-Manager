@@ -5,13 +5,7 @@ export PATH=/opt/sbin:/opt/bin:/usr/sbin:/usr/bin:/sbin:/bin
 DATA=/opt/etc/xkeen-manager/traffic.json
 
 header() {
-    printf 'Status: %s\r\n' "$1"
-    # Saved totals remain useful offline. Signal the gap separately from a true zero.
-    if [ -f /opt/var/log/xkeen-manager-traffic.log ] &&
-       grep -qx XKM_STATS_UNREACHABLE /opt/var/log/xkeen-manager-traffic.log; then
-        printf 'X-XKeen-Stats: offline\r\n'
-    fi
-    printf 'Content-Type: application/json\r\nCache-Control: no-store\r\n\r\n'
+    printf 'Status: %s\r\nContent-Type: application/json\r\nCache-Control: no-store\r\n\r\n' "$1"
 }
 
 if [ "$REMOTE_USER" != admin ] ||
@@ -33,15 +27,9 @@ case "$REQUEST_METHOD" in
             exit
         }
         /opt/etc/xkeen-manager/traffic.sh --locked >/opt/var/log/xkeen-manager-traffic.log 2>&1 || {
-            code=$?
-            if [ "$code" = 75 ]; then
-                header "503 Service Unavailable"
-                echo '{"error":"stats_unreachable"}'
-            else
-                header "500 Internal Server Error"
-                echo '{"error":"Update failed"}'
-            fi
-            exit 0
+            header "500 Internal Server Error"
+            echo "{\"error\":\"Update failed\"}"
+            exit
         }
         flock -u 9
         ;;
@@ -58,14 +46,27 @@ if [ ! -f "$DATA" ]; then
     exit
 fi
 
-result=$(jq -ce \
+full=false
+[ "$QUERY_STRING" != history ] || full=true
+result=$(jq -ce --argjson full "$full" \
     --arg today "$(date +%Y-%m-%d)" \
     --arg month "$(date +%Y-%m)" '
-    def zero: {up:0,down:0};
+    . as $db | def zero: {up:0,down:0};
 
+    ($today+"T00:00:00Z"|fromdateiso8601|. - (((gmtime[6] + 6) % 7) * 86400)|todateiso8601|.[0:10]) as $week |
     {
+        date:$today,weekStart:$week,
+        hours:(if $full and $db.hourDate==$today then
+            reduce ($db.profiles[] | (.hours // {}) | to_entries[]) as $h
+            ({}; .[$h.key].up += $h.value.up | .[$h.key].down += $h.value.down) else {} end),
+        days:(if $full then reduce (($db.profiles // {})[] | (.days // {}) | to_entries[]) as $d
+          ({}; .[$d.key].up += ($d.value.up // 0) | .[$d.key].down += ($d.value.down // 0)) else null end),
         profiles: ((.profiles // {}) | map_values({
+            hours:(if $full and $db.hourDate==$today then (.hours // {}) else {} end),
+            days:(if $full then (.days // {}) else null end),
             today: (.days[$today] // zero),
+            week: (reduce ((.days // {}) | to_entries[] | select(.key >= $week and .key <= $today))
+                as $d (zero; .up += ($d.value.up // 0) | .down += ($d.value.down // 0))),
             month: (
                 reduce (
                     (.days // {}) | to_entries[] |

@@ -8,6 +8,7 @@ import sys
 import shlex
 from pathlib import Path
 
+from manager_install_test import AD_REFS, LOYAL_REF
 from auto_install_test import Stand, fixture, run, READY, LIVE, WEB, snapshot, script, MANAGER
 
 
@@ -46,19 +47,17 @@ def test(work, args, cli=False, reuse=False):
     s = Stand(work, 'NC-1012', args)
     fixture(s)
     panel_curl = (s.opt / "bin/curl").read_bytes()
-    from routing_foreign_categories_test import write_assets
     defaults = {"ext:geosite_refilter.dat:refilter", "ext:geoip_refilter.dat:refilter"}
-    optional = set()
-    if not cli and not reuse:
-        for file, codes in {
-            "geosite_v2fly": "whatsapp category-ads category-ads-all category-ads-and-telemetry category-ads-ir",
+    # Pinned V2Fly GeoIP includes private/ru but no Google or CloudFront service lists.
+    expected = defaults | {
+        f"ext:{file}.dat:{code}" for file, codes in {
+            "geosite_v2fly": "whatsapp",
             "geosite_zkeen": "domains youtube politic other",
             "geoip_zkeenip": "cdn77 youtube cloudflare discord meta telegram",
-            "geoip_v2fly": "google ru private",
-        }.items():
-            optional.update(f"ext:{file}.dat:{code}" for code in codes.split())
-        # Preserve the selected assets in the fixture, including the system categories.
-    write_assets(work, {"routing":{"rules":[]}}, [{"ref": ref} for ref in sorted(defaults | optional)])
+        }.items() for code in codes.split()
+    }
+    for asset in (s.opt/'etc/xray/dat').glob('*.dat'):
+        asset.unlink()
     (s.opt / 'etc/xray/04_outbounds_local.bak').unlink()
     out = work / LIVE.parent / "04_outbounds.json"
     route = work / LIVE
@@ -104,11 +103,7 @@ def test(work, args, cli=False, reuse=False):
     sources = json.loads((manager/"v140/backend/routing-catalog.json").read_bytes())
     assert {r["ref"] for r in sources if r["name"]=="refilter"} == defaults
     extras = {r["ref"] for r in sources if not r["ref"].split(":")[-1].startswith("category-ads")}
-    if optional:
-        assert extras == defaults | {ref for ref in optional if ref.split(":")[-1] not in ("private", "ru")
-                                     and not ref.split(":")[-1].startswith("category-ads")}, extras
-    else:
-        assert defaults.issubset(extras)
+    assert extras == expected, extras
 
     assert (work / WEB / "index.html").read_bytes()==(work / WEB / "first-run.html").read_bytes()
     assert (work / WEB / "panel-ready.html").read_bytes() != (work / WEB / "index.html").read_bytes()
@@ -232,8 +227,10 @@ esac""")
     assert not (work / WEB / "panel-ready.html").exists()
     db = json.loads((manager/'routing-profiles.json').read_bytes())['profiles']
     initial_mode = "foreign" if cli or reuse else "selective"
+    assert len(list((s.opt/'etc/xray/dat').glob('*.dat'))) >= 7
+    assert len(db[0]["assignments"]["ads"])==3
     assert len(db)==1 and db[0]['options']['mode']==initial_mode
-    assert db[0]['name']==('Весь зарубежный трафик через VPN' if initial_mode=="foreign" else "Выборочно")
+    assert db[0]['name']==('Весь зарубежный трафик через VPN' if initial_mode=="foreign" else "Выборочная")
 
     # Exercise the actual read endpoints with Digest/HTTPS environment, not
     # only JSON on disk. No HTTP, device access or secret values in test logs.
@@ -259,7 +256,8 @@ esac""")
             assert state.get("installed"), (endpoint,list(state))
             categories = [r for f in state["installed"] for r in f.get("categories",[]) if r.get("adDefault")]
             assert defaults.issubset({r["ref"] for f in state["installed"] for r in f.get("categories",[])})
-            assert len(categories)==4 and all(r.get("system") and not r.get("removable") for r in categories),len(categories)
+            assert len(categories) == 3 and {r["ref"] for r in categories} == AD_REFS | {LOYAL_REF}
+            assert all(r.get("system") and not r.get("removable") for r in categories)
         print("PASS API", endpoint)
     assert profile.read_bytes() == out.read_bytes() and not pending.exists()
     if not cli and not reuse:
@@ -287,12 +285,17 @@ def reinstall_managed_routes(s, args):
     ref = "ext:geosite_refilter.dat:refilter"
     route = s.work / LIVE
     backend = Path(__file__).resolve().parents[1] / MANAGER / "v140/backend"
+    # Like routing-prepare, regenerate category rules from a template without generated ad rules.
+    original=json.loads(route.read_bytes())
+    original["routing"]["rules"]=[r for r in original["routing"]["rules"] if r.get("ruleTag")!="xkm-category-ads-domain"]
+    clean=s.work / "template-for-test.json"
+    clean.write_text(json.dumps(original))
     generated = subprocess.run([
         args.jq, "-L", backend, "--argjson", "assignments",
-        json.dumps({"vpn": [], "direct": [ref], "block": [], "ads": []}),
+        json.dumps({"vpn": [], "direct": [ref], "block": [], "ads": next(r["domain"] for r in json.loads(route.read_bytes())["routing"]["rules"] if r.get("ruleTag")=="xkm-category-ads-domain")}),
         "--argjson", "options", '{"mode":"selective","asnEnabled":false}',
         "--argjson", "known", json.dumps({"domain": [ref], "ip": []}),
-        "-f", backend / "routing-category-rules.jq", route
+        "-f", backend / "routing-category-rules.jq", clean
     ], check=True, capture_output=True).stdout
     assert b'xkm-category-direct-domain' in generated
     route.write_bytes(generated)

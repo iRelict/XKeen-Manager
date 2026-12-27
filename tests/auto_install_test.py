@@ -310,6 +310,10 @@ def builtin_alias(s):
 
 def legacy(s, legacy_path):
     cron = fixture(s)
+    # The legacy installer requires all four V2Fly categories, including the two now optional ones.
+    db = s.work / LIVE.parents[1] / "dat/geosite_v2fly.dat"
+    shutil.copyfile(ROOT / "defaults" / db.name, db)
+    s.xkeen[db] = db.read_bytes()
     # BusyBox Entware uses S05crond and the crond applet.
     (s.opt/'sbin/cron').rename(s.opt/'sbin/crond')
     (s.opt/'etc/init.d/S10cron').rename(s.opt/'etc/init.d/S05crond')

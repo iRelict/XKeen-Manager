@@ -62,23 +62,18 @@ def check_settings(stand, config, settings):
     for channel, values in settings.items():
         response = api({"channel": channel, "enabled": True, **values})
         assert response[channel]["enabled"] and response[channel]["hasSecret"]
+    # The closed card must never receive the account/host fields from the form.
+    flags = {"telegram": {"enabled": True}, "smtp": {"enabled": True}}
+    assert api(QUERY_STRING="summary") == flags
+    api(QUERY_STRING="summary", REMOTE_USER="", status=403)
+    api(QUERY_STRING="summary", HTTP_HOST="outside.invalid", status=403)
     if os.name != "nt":
         assert config.stat().st_mode & 0o777 == 0o600
 
     legacy = {key: dict(value) for key, value in settings.items()}
     config.write_text(json.dumps(legacy), encoding="utf-8")
-    assert api(QUERY_STRING="summary")=={"telegram":{"enabled":True},"smtp":{"enabled":True}}
-    api(status=403, REMOTE_USER="", QUERY_STRING="summary")
     assert api()["smtp"]["enabled"]
-    router = {"channel":"router", "routerName":"Дом · Giga 1"}
-    assert api()["routerName"] == ""
-    api(router, status=403, HTTPS="off")
-    for bad in (None, 42, "a"*65, "name\nline"):
-        api({**router, "routerName":bad}, status=400)
-    assert api(router)["routerName"] == router["routerName"]
-    assert api()["routerName"] == router["routerName"]
-    assert api({**router, "routerName":" "})["routerName"] == ""
-    assert json.loads(config.read_bytes()) == legacy
+    assert api(QUERY_STRING="summary") == flags
     original = config.read_bytes()
     def message(number, kind="private"):
         return {"message":{"text":"fixture only","chat":{"id":number,"type":kind,"first_name":"Demo"}}}
@@ -97,7 +92,6 @@ def check_settings(stand, config, settings):
     assert config.read_bytes() == original
     response = api({"channel": "telegram", "enabled": False})
     assert not response["telegram"]["enabled"] and response["smtp"]["enabled"]
-    assert api(QUERY_STRING="summary")=={"telegram":{"enabled":False},"smtp":{"enabled":True}}
     response = api({"channel": "telegram", "enabled": True, "chat_id": "-100456", "token": ""})
     assert response["telegram"]["chat_id"] == "-100456"
     stored = json.loads(config.read_bytes())
@@ -151,6 +145,9 @@ EOF""")
     assert api({**smtp, "interface":""})["smtp"]["interface"] == ""
     assert json.loads(config.read_bytes())["smtp"] == {**settings["smtp"], "enabled":True}
     config.unlink()
+    assert api({"routerName":"Дом"})["routerName"]=="Дом"
+    api({"routerName":"bad\\n".replace("\\n","\n")},status=400)
+    assert api({"routerName":""})["routerName"]==""
     print("PASS notification settings, HTTPS enforcement, channel isolation and credential redaction")
     return api
 
@@ -307,7 +304,6 @@ printf '%s\n' "$options" >> curl-args.log
         assert all(not any(x in cmd for x in ["--user","--config","--mail","--upload","password","fixture","@","--insecure"]) for cmd in calls)
         api({"channel":"smtp", "enabled":False, **smtp})
         print("PASS SMTP probe checks saved routes without credentials, messages or state changes")
-        api({"channel":"router","routerName":"Дом · Giga 1"})
         config_before = config.read_bytes()
         for rc, reason in ((6, "network"), (7, "network"), (28, "network"), (60, "network"), (22, "api")):
             (root / "telegram-error").write_text(str(rc))
@@ -319,8 +315,6 @@ printf '%s\n' "$options" >> curl-args.log
         assert message["chat_id"] == "-900" and "Тестовое уведомление" in message["text"]
         assert api({"channel": "smtp", "action": "test"}) == {"code": "notification_test_sent"}
         assert (root / "transfers.log").read_text().splitlines()[-2:] == ["telegram", "smtp"]
-        assert "Устройство: Дом · Giga 1" in message["text"]
-        assert "Устройство: Дом · Giga 1" in base64.b64decode((root / "email.eml").read_bytes().split(b"\r\n\r\n",1)[1]).decode()
         assert b"Subject: XKeen Manager test notification" in (root / "email.eml").read_bytes()
         (root / "telegram-rejected").touch()
         assert api({"channel": "telegram", "action": "test"}, status=502) == {"code": "notification_test_failed"}

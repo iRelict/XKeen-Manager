@@ -150,7 +150,7 @@ def verify(fixture, model):
                     private = "direct" if model == "NC-1012" and mode == "foreign" else "vless-reality"
                     outbounds = (private, "vless-reality", "vless-reality")
                 else:
-                    outbounds = ("direct", "vless-reality", "xkm-category-block") if conflicts else ("direct",) * 3
+                    outbounds = ("direct", "xkm-category-block" if mode=="foreign" else "vless-reality", "xkm-category-block") if conflicts else ("direct",) * 3
                 for (address, matches), outbound in zip(CASES, outbounds):
                     assert destination_rule(rules, inbound, address, matches)["outboundTag"] == outbound
                     expected[inbound, address] = outbound
@@ -160,7 +160,7 @@ def verify(fixture, model):
                           for i, rule in enumerate(rules, 1)
                           if rule.get("ip") == [reference] and rule["outboundTag"] == "direct"]
                 assert state["systemExceptions"][name] == actual
-                assert len(actual) == (2 if conflicts and name == "private" else 1)
+                assert len(actual) == (2 if conflicts and mode=="selective" and name == "private" else 1)
             if fixture.xray:
                 test_xray_routes(fixture, routing, expected)
 

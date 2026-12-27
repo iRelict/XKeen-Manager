@@ -1,4 +1,4 @@
-# XKeen Manager v1.6.18
+# XKeen Manager v1.7.0
 
 [Русский README](README.md) · [Detailed guide in Russian](INSTALL.md) · [Changelog](CHANGELOG.md) · [Screenshots](#screenshots) · [MIT license](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md)
 
@@ -6,28 +6,24 @@ XKeen Manager is a local web interface for an existing XKeen and Xray setup on K
 
 ## [One-command setup](INSTALL.md#мастер-установки-одной-командой)
 
-**[Stable release v1.6.18-rc.6](https://github.com/iRelict/XKeen-Manager/releases/tag/v1.6.18-rc.6)** · [Download the SSH command](https://github.com/iRelict/XKeen-Manager/releases/download/v1.6.18-rc.6/xkeen-manager-v1.6.18-rc.6-command.txt)
+Copy the entire line from the [v1.7.0 command file](https://github.com/iRelict/XKeen-Manager/releases/download/v1.7.0/xkeen-manager-v1.7.0-command.txt) and run it as `root` in an interactive Entware SSH session on the router. Back up your configuration first.
 
-Back up your settings. Copy the one-line command from the release page into an Entware SSH session as `root`. The command verifies the setup script and the package using SHA-256.
-
-Run `sh install.sh auto` in the extracted package. On a clean device the wizard offers installation. If Manager is installed, choose **1** to update, **2** to uninstall with a backup or **0** to exit. Removal requires typing `REMOVE`.
-
-Leave the original XKeen templates in place on a clean installation. Open the HTTPS address printed in SSH. Manager requires at least one working VPN. Add a VLESS link, import JSON or select a saved profile in the browser.
+Run `sh install.sh auto` inside the extracted package for a first install or an upgrade. It checks Entware dependencies, preserves existing HTTPS and keeps custom cron intervals.
 
 ## Quick start
 
-Download **`xkeen-manager-v1.6.18-rc.6.tar.gz`** and the matching `.sha256` file. Verify the archive with `sha256sum -c xkeen-manager-v1.6.18-rc.6.tar.gz.sha256`. Back up your configuration and follow the [installation checklist](INSTALL.md#перед-запуском). Run one command from the extracted directory:
+Download **`xkeen-manager-v1.7.0.tar.gz`** and the matching `.sha256` file. Verify the archive with `sha256sum -c xkeen-manager-v1.7.0.tar.gz.sha256`. Back up your configuration and follow the [installation checklist](INSTALL.md#перед-запуском). Run one command from the extracted directory:
 
 | Task | Command |
 | --- | --- |
 | First install on a working XKeen and Xray system | `sh install.sh install` |
 | Update an existing installation, including 1.6.16, or reinstall with retained state | `sh install.sh update` |
 | Configure HTTPS for an installed panel | `sh install.sh https` |
-| Uninstall Manager with a backup | `sh uninstall.sh` · [details](INSTALL.md#удаление-и-повторная-установка) |
+| Remove program files and retain user data | `sh uninstall.sh` |
 
-### What's new in 1.6.18
+### What's new in 1.7.0
 
-The installer now provisions a dedicated HTTPS-only lighttpd on a fresh system. Upgrades check the existing TLS endpoint and preserve custom schedules with cron or crond.
+The dashboard shows VPN speed, traffic dates and failover progress. Source colors follow Xray rule order. Settings include HTTPS profile export and import, a manual update check and an activity log.
 
 ## Features
 
@@ -45,11 +41,13 @@ The installer now provisions a dedicated HTTPS-only lighttpd on a fresh system. 
 
 ## Install, update, and remove
 
-Keep `install.sh`, `uninstall.sh`, `install.manifest`, `opt/` and `tools/` together. For a first install, use a complete routing template from this device. If the live routing has already been filtered, pass a full backup with `sh install.sh install /path/to/routing-original.json`. Updates require the existing routing template and catalog.
+Keep `install.sh`, `uninstall.sh`, `install.manifest`, `defaults/`, `opt/` and `tools/` together. For a first install, use a complete routing template from this device. If the live routing has already been filtered, pass a full backup with `sh install.sh install /path/to/routing-original.json`. Updates require the existing routing template and catalog.
 
 Before updating or removing Manager, pause its CGI route and scheduled jobs. Back up Manager state, VPN profiles, Xray configuration and DAT files, lighttpd configuration and the wizard key directory `/opt/etc/xkeen-manager-https/` if present. Keep the backup private. Restore authenticated web access before running the wizard. When prompted during an interactive install or update, choose `n` if CGI is paused and run `sh install.sh https` separately afterwards. The optional wizard needs lighttpd with authentication; issuing certificates also requires the OpenSSL command-line tools. Use the same package version for removal. After enabling HTTPS, check the panel before using `sh install.sh https close-http` on a dedicated port.
 
-Install and update check `geosite_v2fly.dat` and `geosite_xkm_v2fly-geosite.dat` in `/opt/etc/xray/dat`. The four required lists are `category-ads`, `category-ads-all`, `category-ads-and-telemetry`, `category-ads-ir`. If neither source has all four lists, the installer downloads [V2Fly GeoSite](https://github.com/v2fly/domain-list-community/releases/latest) using HTTPS, checks SHA-256 and validates the staged database against the running configuration and template with Xray. Back up any custom copy before replacing an incomplete `geosite_v2fly.dat`. Registration preserves the current ad-blocking setting. After the update, check the version in the header, your VPN pair, routing and the four system entries in Sources, then resume Manager jobs.
+Missing default DAT files are fetched over HTTPS from [pinned sources](defaults/sources.txt) and verified with SHA-256. To install offline, place the matching files under `defaults/` in the unpacked package. See [third-party terms](THIRD_PARTY_NOTICES.md).
+
+Install and update check `geosite_v2fly.dat` and `geosite_xkm_v2fly-geosite.dat` in `/opt/etc/xray/dat`. The two required lists are `category-ads-all` and `category-ads-and-telemetry`. Unused `category-ads` and `category-ads-ir` entries can be removed. If neither source has both lists, the installer downloads [V2Fly GeoSite](https://github.com/v2fly/domain-list-community/releases/latest) using HTTPS, checks SHA-256 and validates the staged database against the running configuration and template with Xray. Back up any custom copy before replacing an incomplete `geosite_v2fly.dat`. Registration preserves the current ad-blocking setting. After the update, check the version in the footer, your VPN pair, routing and the two V2Fly system entries in Sources, then resume Manager jobs.
 
 Install and update validate the live configuration and the routing template with Xray before writing. If a file cannot be installed or removed, the script attempts to restore affected files and reports the backup location if rollback is incomplete.
 
@@ -61,63 +59,23 @@ Open **VPN profiles → VPN failover → VPN failover notifications** over HTTPS
 
 ## Verification
 
-The offline suite covers fresh installation, upgrades with existing HTTPS and custom cron intervals, repeated runs, and rollback on CGI or crontab failure. See the [test instructions](INSTALL.md#локальные-проверки).
-
-## Checking for updates
-
-When you open the panel or return to its tab, your browser checks GitHub for releases once a day. If an update is available, the version turns green and shows **↑**. Click the version to check manually or turn off automatic checks in this browser.
-
-Stable builds show only stable releases. Preview builds also show newer release candidates. To update, open the release, paste its command into SSH and choose **1**.
+The offline suite covers fresh installation, upgrades from 1.6.17 with existing HTTPS and custom cron intervals, repeated runs, and rollback on CGI or crontab failure. See the [test instructions](INSTALL.md#локальные-проверки).
 
 ## Screenshots
 
-XKeen Manager 1.6.18 with the Russian interface. Click any screenshot to view it at full size.
+The screenshots show an earlier version of the interface with demo data.
 
 ### VPN profiles
 
-![Active VPN, monthly traffic and latency for each profile](docs/screenshots/ru/vpn-profiles.png)
-
-<details>
-<summary>Adding a profile, failover and notifications</summary>
-
-**Add a VPN from a JSON file or a VLESS link**
-
-![Add a VPN from a JSON file or a VLESS link](docs/screenshots/ru/vpn-add.png)
-
-**Primary and backup VPN with automatic failback**
-
-![Primary and backup VPN with automatic failback](docs/screenshots/ru/vpn-failover.png)
-
-**VPN switch notifications via Telegram and email**
-
-![VPN switch notifications via Telegram and email](docs/screenshots/ru/vpn-notifications.png)
-
-</details>
+![VPN profiles with sample statuses, latency, and traffic statistics](docs/screenshots/en/vpn-profiles.png)
 
 ### Routing
 
-![Routing mode, ad blocking, GeoSite and GeoIP categories, and custom rules](docs/screenshots/ru/routing.png)
+![Routing editor with a saved profile, category assignments, and custom rules](docs/screenshots/en/routing.png)
 
 ### Sources
 
-![Installed GeoIP and GeoSite databases and their categories](docs/screenshots/ru/sources.png)
-
-<details>
-<summary>Three ways to add a source</summary>
-
-**From a repository**
-
-![From a repository](docs/screenshots/ru/sources-repository.png)
-
-**From a local DAT file**
-
-![From a local DAT file](docs/screenshots/ru/sources-file.png)
-
-**From an HTTPS URL with optional SHA-256 verification**
-
-![From an HTTPS URL with optional SHA-256 verification](docs/screenshots/ru/sources-url.png)
-
-</details>
+![DAT sources with category assignments and a sample custom list](docs/screenshots/en/sources.png)
 
 ## License
 

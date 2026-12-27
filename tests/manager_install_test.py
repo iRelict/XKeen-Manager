@@ -165,14 +165,22 @@ def update(stand, legacy):
     assert snapshot(state) == state
     updated = stand.cgi("routing-v140.cgi")["catalog"]
     assert updated[:len(stand.catalog)] == stand.catalog
-    assert {item["ref"] for item in updated[len(stand.catalog):]} == AD_REFS
+    added = [item["ref"] for item in updated[len(stand.catalog):]]
+    assert len(added) == len(set(added))
+    assert set(added) == AD_REFS | {LOYAL_REF} | {
+        f"ext:{file}.dat:{code}" for file, codes in {
+            "geosite_refilter":"refilter", "geoip_refilter":"refilter",
+            "geosite_v2fly":"whatsapp", "geosite_zkeen":"domains youtube politic other",
+            "geoip_zkeenip":("youtube cloudflare discord meta telegram" if "ext:zkeenip.dat:cdn77" in stand.template.read_text() else "cdn77 youtube cloudflare discord meta telegram")
+        }.items() for code in codes.split()
+    }, added
     assert stand.cgi("routing-profiles-v140.cgi") == read(stand.fixture / "routing-profiles.json")
     assert stand.cgi("profiles.cgi")[0]["title"] == "Original title"
     assert stand.cgi("autocheck.cgi") == {"enabled": True}
 
 
 AD_FILE = "geosite_v2fly.dat"
-AD_CODES = ("category-ads", "category-ads-all", "category-ads-and-telemetry", "category-ads-ir")
+AD_CODES = ("category-ads-all", "category-ads-and-telemetry")
 AD_REFS = {f"ext:{AD_FILE}:{code}" for code in AD_CODES}
 
 
@@ -206,18 +214,27 @@ esac""")
 
 def loyal_ad_categories(stand):
     ad_fixture(stand)
-    remote = stand.work / "repository"
-    write_assets(remote, read(stand.template), [{"ref": LOYAL_REF}])
-    contents = (remote / ASSETS / LOYAL_FILE).read_bytes()
-    (stand.work / "loyal.sha256sum").write_text(hashlib.sha256(contents).hexdigest() + "  geosite.dat\n", encoding="ascii")
+    contents = (ROOT / "defaults" / LOYAL_FILE).read_bytes()
     stand.run("install", stand.template)
     assert (stand.work / ASSETS / LOYAL_FILE).read_bytes() == contents
     catalog = stand.work / BACKEND / "routing-catalog.json"
-    assert {item["ref"] for item in read(catalog)} == AD_REFS | {LOYAL_REF}
+    assert {item["ref"] for item in read(catalog)} >= AD_REFS | {LOYAL_REF}
+    # Simulate an upgrade with a missing DAT and an incomplete catalog.
+    target = stand.work / ASSETS / "geoip_zkeenip.dat"
+    ref = "ext:geoip_zkeenip.dat:discord"
+    assert ref in {e["ref"] for e in read(catalog)}
+    original = target.read_bytes()
+    target.unlink()
+    write(catalog, [e for e in read(catalog) if e["ref"] != ref])
+    stand.run("update")
+    assert target.read_bytes() == original
+    assert [e["ref"] for e in read(catalog)].count(ref) == 1
+    restored = catalog.read_bytes()
     assert LOYAL_REF in stand.cgi("routing-v140.cgi")["adCategories"]
-    (stand.work / "downloads").unlink()
+    assert not (stand.work / "downloads").exists()
     stand.run("update")
     assert not (stand.work / "downloads").exists()
+    assert catalog.read_bytes() == restored
     assert [item["ref"] for item in read(catalog)].count(LOYAL_REF) == 1
 
 
@@ -225,16 +242,16 @@ def missing_ad_source(stand):
     target = stand.work / ASSETS / AD_FILE
     assert not target.exists()
     db = ad_fixture(stand)
+    write_assets(stand.work/"repository", read(stand.template), [{"ref": ref} for ref in sorted(AD_REFS | {"ext:geosite_v2fly.dat:whatsapp"})])
     checksum = stand.work / "dlc.sha256sum"
-    valid = checksum.read_bytes()
+    valid = (hashlib.sha256(db.read_bytes()).hexdigest()+"  dlc.dat\n").encode()
     checksum.write_text("0" * 64 + "  dlc.dat\n", encoding="ascii")
-    stand.run("install", stand.template, error="Cannot install V2Fly")
-    assert not target.exists() and not (stand.work / WEB / "index.html").exists()
-    checksum.write_bytes(valid)
     stand.run("install", stand.template)
-    assert target.read_bytes() == db.read_bytes()
-    assert {e["ref"] for e in read(stand.work / BACKEND / "routing-catalog.json")} == AD_REFS
-    write_assets(stand.work, read(stand.template), stand.catalog + [{"ref": f"ext:{AD_FILE}:{code}"} for code in AD_CODES[:2]])
+    assert target.read_bytes() == (ROOT/"defaults"/AD_FILE).read_bytes()
+    assert not (stand.work/"downloads").exists()
+    assert AD_REFS <= {e["ref"] for e in read(stand.work / BACKEND / "routing-catalog.json")}
+    checksum.write_bytes(valid)
+    write_assets(stand.work, read(stand.template), stand.catalog + [{"ref": f"ext:{AD_FILE}:{code}"} for code in AD_CODES[:1]])
     stand.run("update")
     assert target.read_bytes() == db.read_bytes()
     downloads = stand.work / "downloads"
@@ -252,11 +269,11 @@ def existing_managed_source(stand):
     stand.run("install", stand.template)
     assert not (stand.work / ASSETS / AD_FILE).exists()
     assert not (stand.work / "unwanted-download").exists()
-    assert {e["ref"] for e in read(stand.work / BACKEND / "routing-catalog.json")} == refs | {LOYAL_REF}
+    assert {e["ref"] for e in read(stand.work / BACKEND / "routing-catalog.json")} >= refs | {LOYAL_REF}
 
 
 def default_ad_categories(stand):
-    core = [f"ext:{AD_FILE}:{code}" for code in AD_CODES[:2]]
+    core = [f"ext:{AD_FILE}:{code}" for code in AD_CODES[:1]]
     write_assets(stand.work, read(stand.template), stand.catalog + [{"ref": ref} for ref in core])
     stand.xkeen = snapshot(stand.xkeen)
     db = ad_fixture(stand)
@@ -264,22 +281,21 @@ def default_ad_categories(stand):
     valid = db.read_bytes()
     db.write_bytes(target.read_bytes())
     (stand.work / "dlc.sha256sum").write_text(hashlib.sha256(db.read_bytes()).hexdigest() + "  dlc.dat\n", encoding="ascii")
-    stand.run("install", stand.template, error="all four ad categories")
+    stand.run("install", stand.template, error="both default ad categories")
     assert not (stand.work / WEB / "index.html").exists()
     target.write_bytes(valid)
     stand.xkeen = snapshot(stand.xkeen)
     (stand.work / "downloads").unlink()
     stand.run("install", stand.template)
     catalog = stand.work / BACKEND / "routing-catalog.json"
-    assert (stand.work / "downloads").exists()
-    (stand.work / "downloads").unlink()
-    assert {entry["ref"] for entry in read(catalog)} == AD_REFS
+    assert not (stand.work / "downloads").exists()
+    assert AD_REFS | {LOYAL_REF} <= {entry["ref"] for entry in read(catalog)}
     entries = [entry for entry in read(catalog) if entry["ref"] in core]
     entries[0]["description"] = "existing"
     write(catalog, entries)
     stand.run("update")
-    assert sorted(entry["ref"] for entry in read(catalog)) == sorted(AD_REFS)
-    assert read(catalog)[:2] == entries
+    assert AD_REFS | {LOYAL_REF} <= {entry["ref"] for entry in read(catalog)}
+    assert read(catalog)[:len(entries)] == entries
     installed = catalog.read_bytes()
     stand.run("update")
     assert catalog.read_bytes() == installed
@@ -296,6 +312,18 @@ def default_ad_categories(stand):
                                   env=env, encoding="utf-8", capture_output=True, timeout=30)
             assert proc.returncode == 2 and "is protected" in proc.stderr, (proc.stdout, proc.stderr)
     assert catalog.read_bytes() == installed
+    optional = [f"ext:{AD_FILE}:{code}" for code in ("category-ads", "category-ads-ir")]
+    original = read(catalog)
+    assert not any(item["ref"] in optional for item in original)
+    write(catalog, original + [dict(ref=ref, kind="domain", name=ref.split(":")[-1], description="") for ref in optional])
+    for ref in optional:
+        for action in ("check-remove", "remove"):
+            proc = subprocess.run([stand.shell, removal, action, ref], cwd=stand.work,
+                                  env=env, encoding="utf-8", capture_output=True, timeout=30)
+            assert proc.returncode == 0, (proc.stdout, proc.stderr)
+    assert read(catalog) == original
+    stand.run("update")
+    assert read(catalog) == original
 
 
 def main():

@@ -5,10 +5,6 @@
     const style = document.createElement('style');
     style.textContent = `
         .xkm-failover { background:#171717; border:1px solid #333; border-radius:8px; padding:14px 16px; margin-bottom:16px; }
-        .xkm-flags { color:#3be682; font-size:.91em; font-weight:500; margin-inline-start:.85em; }
-        .xkm-flags:empty {display:none}
-        .xkm-flags span {display:inline-block; margin-inline-end:1em}
-        @media(max-width:640px){.xkm-flags:not(:empty){display:block;margin:6px 0 0 1.1em}}
         .xkm-failover summary { cursor:pointer; font-weight:600; }
         .xkm-failover-fields { display:flex; flex-wrap:wrap; align-items:end; gap:12px; border:0; margin:14px 0 0; padding:0; min-width:0; }
         .xkm-failover-fields label { display:grid; gap:5px; min-width:0; max-width:100%; }
@@ -27,7 +23,7 @@
     const panel = document.createElement('details');
     panel.className = 'xkm-failover';
     panel.innerHTML = `
-        <summary>${xkmT('failover_title')}<span class="xkm-flags" aria-live="polite"></span></summary>
+        <summary>${xkmT('failover_title')}</summary>
         <form>
             <fieldset class="xkm-failover-fields" disabled>
                 <label>${xkmT('failover_primary')} <select name="primary"></select></label>
@@ -90,17 +86,18 @@
         return data;
     }
 
+    function publishStatus(status) {
+        panel.liveStatus = status;
+        // Trigger a tile refresh only when the visible status changes.
+        const key = [status?.code, status?.failures, status?.successes, status?.limit, status?.recoveryLimit].join(':');
+        if (panel.dataset.live !== key) panel.dataset.live = key;
+    }
+
     function showStatus({config, status}) {
         saved = config;
-        const flags = panel.querySelector('summary .xkm-flags');
-        flags.replaceChildren();
-        if (config.enabled === true) {
-            for (const key of config.autoReturn === true ? ['failover_on_badge','return_badge'] : ['failover_on_badge']) {
-                const item = document.createElement('span');
-                item.textContent = xkmT(key);
-                flags.append(item);
-            }
-        }
+        publishStatus(status);
+        panel.dataset.enabled = String(config.enabled);
+        panel.dataset.autoReturn = String(config.enabled && config.autoReturn === true);
         toggle.setAttribute('aria-pressed', String(config.enabled));
         toggle.textContent = xkmT(config.enabled ? 'failover_turn_off' : 'failover_turn_on');
         autoReturn.disabled = !config.enabled;
@@ -205,15 +202,26 @@
 
     panel.addEventListener('toggle', () => { if (panel.open) load(); });
     load();
-    setInterval(async () => {
-        if (busy || fields.disabled || document.hidden || !panel.open) return;
-        busy = true;
+    let polling = false;
+    async function pollStatus() {
+        if (busy || polling || document.hidden) return;
+        if (!panel.open && document.querySelector('#xkm-vpn')?.hidden) return;
+        if (fields.disabled) return load();
+        if (!panel.open && !saved.enabled) return;
+        const previous = saved;
+        polling = true;
         try {
-            showStatus(await request());
+            const data = await request();
+            if (!busy && saved === previous) showStatus(data);
         } catch (error) {
+            if (busy || saved !== previous) return;
+            publishStatus({code:'unavailable'});
             state.textContent = xkmT('failover_error') + ' ' + error.message;
         } finally {
-            busy = false;
+            polling = false;
         }
-    }, 10000);
+    }
+    setInterval(pollStatus, 10000);
+    document.addEventListener('visibilitychange', pollStatus);
+    document.addEventListener('xkm:tab', e => { if (e.detail === 'vpn') pollStatus(); });
 })();

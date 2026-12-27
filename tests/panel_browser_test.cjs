@@ -1,0 +1,234 @@
+// Optional offline browser regression test. Run from the repository root with
+// Playwright on the Node search path and Chromium installed. To use the local
+// Edge browser, set XKM_BROWSER_CHANNEL=msedge. No router or credentials needed.
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const {chromium} = require('playwright');
+const www = path.resolve(__dirname, '../opt/share/www/xkeen-manager');
+const origin = 'https://router.test/';
+const link = 'vless://12345678-1234-4234-8234-0123456789ab@vpn.invalid:443?security=tls&sni=vpn.invalid&type=tcp';
+
+async function run(browser) {
+    const page = await browser.newPage({locale:'ru-RU',serviceWorkers:'block'});
+    page.setDefaultTimeout(7500);
+    const errors = [], calls = [], external = [], sent = [];
+    let release = {tag_name:'v1.7.1'};
+    page.on('pageerror', error => errors.push(error.message));
+    const ref='ext:geosite_refilter.dat:refilter', available=[ref,'ext:geosite_v2fly.dat:whatsapp','ext:geoip_zkeenip.dat:telegram'];
+    const live={enabled:[ref],options:{mode:'selective',asnEnabled:false},custom:{vpnDomains:[],directDomains:[],vpnIPs:[],directIPs:[],blockDomains:[],blockIPs:[]}};
+    const responses={
+        'monitor.cgi':{model:'KN-1011',wan:'eth0',protocol:'vless',age:8000,uptime:200000,session:'1234',counters:{up:1,down:2},server:'edge.example.org:443',ip:'192.0.2.1'},
+        'configs.cgi':{config:{outbounds:[{protocol:'vless'}]}},
+        'profiles.cgi':['Alpha','Beta'].map((title,i)=>({name:i?'B':'A',title,active:i===0,comment:'',check:{available:true,history:[],latency:48}})),
+        'traffic.cgi':{date:'2026-12-27',weekStart:'2026-12-21',hours:{'10':{down:1,up:0}},
+            profiles:{A:{today:{down:1,up:0},week:{down:3,up:0},month:{down:6,up:0},total:{down:10,up:0}}},
+            days:{'2026-11-30':{down:4,up:0},'2026-12-04':{down:3,up:0},'2026-12-26':{down:2,up:0},'2026-12-27':{down:1,up:0}}},'autocheck.cgi':{enabled:true},
+        'routing-v140.cgi':{...live,available,rules:[],catalog:available.map(ref=>({ref,name:ref.split(':')[2],kind:'domain'})),adCategories:[],assignments:{vpn:[ref],direct:[],block:[],ads:[]}},
+        'routing-profiles-v140.cgi':{profiles:[]},'user-lists-v140.cgi':{lists:[]},'sources-v140.cgi':{installed:[]},
+        'failover.cgi':{config:{enabled:true,autoReturn:true,primary:'A',reserve:'B'},status:{code:'primary_healthy'}},
+        'failover-notifications.cgi':{writable:true,telegram:{enabled:true},smtp:{enabled:false},interfaces:[]},
+        'failover-notifications.cgi?summary':{telegram:{enabled:true},smtp:{enabled:false}},'first-run.cgi?profiles':[],'first-run.cgi':{ok:true},
+        'ad-stats.cgi':{active:true,hits:15,since:1798308961}
+    };
+
+    await page.route('**/*',async route=>{
+        const req=route.request(), url=new URL(req.url());
+        if (url.hostname==='api.github.com') {
+            external.push(url.href);
+            return route.fulfill({status:release.status||200, json:release,
+                headers:{'Access-Control-Allow-Origin':'*'}});
+        }
+        if (url.origin!==new URL(origin).origin) return route.abort();
+        const file=url.pathname.split('/').pop()||'index.html';
+        if (/^[\w.-]+\.(html|js|css|png)$/.test(file) && fs.existsSync(path.join(www,file))) {
+            return route.fulfill({path:path.join(www,file)});
+        }
+        const name=file+url.search;
+        calls.push(name);
+        if (req.method()==='POST') sent.push([name,req.postDataJSON()]);
+        if (file==='certificate.cgi') return route.fulfill({
+            body:Buffer.from([48,...Array(155).fill(0)]),contentType:'application/pkix-cert'
+        });
+        return route.fulfill({json:responses[name]||responses[file]||{}});
+    });
+
+    await page.goto(origin+'first-run.html');
+    await page.locator('#link').fill(link);
+    const submitted=page.waitForRequest(req=>req.method()==='POST' && req.url()===origin+'first-run.cgi');
+    await page.locator('#start').click();
+    const profile=(await submitted).postDataJSON();
+    assert.equal(profile.name,'VPN-1');
+    assert.equal(profile.config.outbounds[1].settings.address,'vpn.invalid');
+
+    const cards=page.locator('.tile17 small');
+    const channel=page.locator('dialog[open] .notification-channels form').first();
+    for (const [file,lang,width,enabled,auto,telegram,smtp] of [
+        ['index.html','ru',1360,true,true,true,false],
+        ['index-v140.html','en',375,false,false,false,true],
+        ['index.html','ru',375,true,false,true,true],
+        ['index.html','en',1360,false,false,false,false]
+    ]) {
+        await page.setViewportSize({width,height:844});
+        const en=lang==='en';
+        const before=external.length, first=calls.length;
+        Object.assign(responses['failover.cgi'].config,{enabled,autoReturn:auto});
+        const switches={telegram:{enabled:telegram},smtp:{enabled:smtp}};
+        responses['failover-notifications.cgi?summary']=switches;
+        Object.assign(responses['failover-notifications.cgi'],switches);
+        await page.goto(origin+file+'?xkm-language='+lang);
+        const off=en?'Off':'Выключено';
+        await page.waitForFunction(off=>{
+            const [fail,note]=document.querySelectorAll('.tile17 small');
+            return fail && (fail.textContent.includes('Alpha')||fail.textContent===off)
+                && note && (note.textContent===off||note.textContent.includes('SMTP')||note.textContent==='Telegram');
+        },off);
+        const labels=await cards.allTextContents();
+        assert.equal(labels[0].includes('Alpha') && labels[0].includes('Beta'),enabled);
+        assert.equal(/Автовозврат|Auto-return/i.test(labels[0]),auto);
+        assert.equal(labels[1].includes('Telegram'),telegram);
+        assert.equal(labels[1].includes('SMTP'),smtp);
+        assert.equal(external.length,before);
+        assert(!calls.slice(first).includes('failover-notifications.cgi'));
+
+        assert.deepEqual(await page.locator('.xkm-traffic select option').evaluateAll(xs=>xs.map(x=>x.value)),['today','week','month','total']);
+        assert.equal(await page.locator('.xkm-traffic option[value=week]').textContent(),en?'Week':'Неделя');
+        const usage=page.locator('.flow17');
+        const checkPeriod=async (value,amount,start,count)=>{
+            await usage.locator('select').selectOption(value);
+            assert.ok((await usage.locator('.number17').textContent()).startsWith(String(amount)+' '));
+            assert.ok((await usage.locator('.usage-dates17').textContent()).startsWith(start));
+            assert.equal(await usage.locator('.plot17>div').count(),count);
+            assert.equal(await page.locator('#profiles tr').first().locator('[data-traffic-profile] div').last().textContent(),await usage.locator('.number17').textContent());
+        };
+        await checkPeriod('today',1,'27.12.2026',24);
+        await checkPeriod('week',3,'21.12.2026',7);
+        await checkPeriod('month',6,'01.12.2026',27);
+        await checkPeriod('total',10,'30.11.2026',4);
+        if (width===1360 && enabled) {
+            const old=responses['traffic.cgi'];
+            const {days,profiles}=old;
+            responses['traffic.cgi']={...old,days:{'2026-12-26':days['2026-12-26'],'2026-12-27':days['2026-12-27']},
+                profiles:{A:{...profiles.A,month:profiles.A.week,total:profiles.A.week}}};
+            await page.evaluate(()=>window.refreshTrafficNow());
+            await checkPeriod('week',3,'21.12.2026',7);
+            assert.equal(await usage.locator('.no-sample17').count(),5);
+            await checkPeriod('month',3,'01.12.2026',27);
+            assert.equal(await usage.locator('.usage-dates17 small').textContent(),'Данные с 26.12.2026');
+            await checkPeriod('total',3,'26.12.2026',2);
+            responses['traffic.cgi']=old;
+        }
+        const liveCard=page.locator('.fail-live17');
+        assert.equal(await liveCard.isVisible(),enabled);
+        if(enabled && auto){
+            const vpn=page.locator('.details17 .ip17');
+            await vpn.locator('button').click();
+            await vpn.getByText('192.0.2.1').waitFor();
+            const tab=detail=>page.evaluate(detail=>document.dispatchEvent(new CustomEvent('xkm:tab',{detail})),detail);
+            await page.evaluate(()=>{
+                Object.defineProperty(document,'hidden',{value:true,configurable:true});
+                document.dispatchEvent(new Event('visibilitychange'));
+                delete document.hidden;
+            });
+            await tab('routing');
+            assert.ok((await vpn.textContent()).includes('192.0.2.1'));
+            for(const [status,msg] of [
+                [{code:'primary_failed',failures:1,limit:3},'1/3'],
+                [{code:'switched'},'Резерв активен'],
+                [{code:'recovering',successes:2,recoveryLimit:6},'2/6'],
+                [{code:'returned'},'Основной VPN активен']
+            ]){
+                responses['failover.cgi'].status=status;
+                await tab('vpn');
+                await page.waitForFunction(msg=>document.querySelector('.fail-live17').textContent.includes(msg),msg);
+            }
+            assert.ok((await vpn.textContent()).includes('192.0.2.1'));
+            responses['monitor.cgi'].session='5678';
+            await tab('vpn');
+            await vpn.getByText('Показать IP').waitFor();
+        }
+        await page.locator('.tile17').nth(1).click();
+        await channel.waitFor({state:'attached'});
+        assert.equal(calls.slice(first).filter(x=>x==='failover-notifications.cgi').length,1);
+        if (telegram && !smtp) {
+            responses['failover-notifications.cgi'].telegram.enabled=false;
+            await channel.locator('button[aria-pressed]').first().click();
+            await page.waitForFunction(off=>document.querySelectorAll('.tile17 small')[1].textContent===off,off);
+            assert.deepEqual(sent.at(-1),['failover-notifications.cgi',{channel:'telegram',enabled:false}]);
+        }
+        await page.keyboard.press('Escape');
+        await page.getByRole('button',{name:en?'Panel settings':'Настройки панели',exact:true}).click();
+        const installed=fs.readFileSync(path.join(www,file),'utf8').match(/class="manager-version">([^<]+)/)[1];
+        assert((await page.locator('dialog[open]').innerText()).includes(installed));
+        assert(!calls.slice(first).includes('certificate.cgi'));
+        await page.locator('#ca-open').click();
+        await page.locator('#ca-get:enabled').waitFor();
+        assert.match(await page.locator('#ca-sha').innerText(),/^(?:[0-9A-F]{2}:){31}[0-9A-F]{2}$/);
+        assert(await page.locator('#ca-info').evaluate(e=>e.scrollWidth<=e.clientWidth));
+        await page.locator('#ca-close').click();
+        await page.locator('#ca-info').waitFor({state:'hidden'});
+        assert(await page.locator('dialog[open]').evaluate(e=>e.scrollWidth<=e.clientWidth));
+        const check=page.getByRole('button',{name:en?'Check for updates':'Проверить обновления',exact:true});
+        for (const item of [{status:429},{tag_name:'v1.7.1'}]) {
+            release=item;
+            await check.click();
+            await page.waitForFunction(value=>document.querySelector('dialog[open] [role=status]').textContent.includes(value),
+                String(item.status||item.tag_name));
+            assert(await check.isEnabled());
+        }
+        assert.equal(external.length,before+2);
+        assert.equal(calls.slice(first).filter(name=>name==='certificate.cgi').length,1);
+        assert.deepEqual(errors,[]);
+        console.log('PASS',file,lang,width,'tiles, notifications, certificate, update check');
+    }
+    await page.keyboard.press('Escape');
+    assert(!calls.includes('ad-stats.cgi'));
+    await page.locator('.xkm-nav button').nth(1).click();
+    const stats=page.locator('.xkm-ad-stats');
+    await stats.evaluate(el=>el.parentElement.scrollIntoView({block:'center'}));
+    await stats.waitFor({state:'visible'});
+    assert.equal(await stats.locator('strong').innerText(),'15');
+    const post=sent.length, reset=stats.getByRole('button');
+    await reset.click();
+    await page.keyboard.press('Escape');
+    await page.locator('dialog[open]').waitFor({state:'hidden'});
+    assert.equal(sent.length,post);
+    await reset.click();
+    const since=responses['ad-stats.cgi'].since;
+    responses['ad-stats.cgi']={active:true,hits:0,since:since+60};
+    await page.locator('dialog[open] button.primary').last().click();
+    await page.waitForFunction(()=>document.querySelector('.xkm-ad-stats strong').textContent==='0');
+    assert.equal(sent.length,post+1);
+    assert.deepEqual(sent.at(-1),['ad-stats.cgi',{reset:true,since}]);
+    assert.deepEqual(errors,[]);
+    const ru='ext:geoip_v2fly.dat:ru', priv='ext:geoip_v2fly.dat:private';
+    const rule=(outbound,...sources)=>({outbound,sources,tag:''});
+    const routing=responses['routing-v140.cgi'];
+    routing.rules=[rule('direct',priv),rule('vless-reality',ref),rule('direct',ru)];
+    const db={file:'geoip_v2fly.dat',kind:'ip',aliases:[],size:1024,modified:12345};
+    responses['sources-v140.cgi'].installed=[{...db,categories:[ru,priv].map(ref=>({ref,category:ref.split(':')[2],system:true}))}];
+    await page.locator('.xkm-nav button').nth(2).click();
+    const badge=page.locator('#source-rows .category-item');
+    await page.waitForFunction(()=>document.querySelectorAll('#source-rows .category-item[data-state=direct]').length===2);
+    const colors=await badge.evaluateAll(items=>items.map(e=>getComputedStyle(e).backgroundColor));
+    assert.deepEqual(colors,['rgb(27, 50, 81)','rgb(27, 50, 81)']);
+    const states=await page.evaluate(({ru,priv,ref})=>{
+        const routes={options:{mode:'foreign'},enabled:[ru],sourceAliases:{'alias.dat':'real.dat'},rules:[
+            {outbound:'direct',sources:['ext:alias.dat:RU']},
+            {outbound:'vless-reality',sources:[ref,'ext:real.dat:ru']},
+            {outbound:'xkm-category-block',sources:[ru]},
+            {outbound:'other',sources:['ext:other.dat:foo']}
+        ]};
+        const map=window.xkmCategoryStatus.active(routes);
+        return [ru,priv,ref,'ext:real.dat:ru','ext:other.dat:foo'].map(k=>map.get(k)||'inactive');
+    },{ru,priv,ref});
+    assert.deepEqual(states,['block','inactive','vpn','direct','unknown']);
+    assert.deepEqual(errors,[]);
+    console.log('PASS live category colors, aliases and rule order');
+    console.log('PASS first run, hidden counter, reset cancellation and confirmation');
+}
+
+(async()=>{
+    const browser=await chromium.launch({channel:process.env.XKM_BROWSER_CHANNEL,headless:true});
+    try { await run(browser); } finally { await browser.close(); }
+})().catch(err=>{console.error(err);process.exitCode=1;});

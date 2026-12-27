@@ -66,8 +66,14 @@ if [ "${3:-}" = --custom-stdin ]; then
 else
     REQUESTED_CUSTOM=${3:-}
 fi
+PRIOR=$(printf '%s' "$PREVIOUS_STATE" | jq -Sc '.paused // {}')
+if [ -z "$REQUESTED_CUSTOM" ]; then
+    REQUESTED_CUSTOM=$(printf '%s\n%s\n' "$CURRENT_CUSTOM" "$PRIOR" | jq -cs 'add')
+fi
 CUSTOM=$(printf '%s\n' "${REQUESTED_CUSTOM:-$CURRENT_CUSTOM}" |
     jq -ce -f "$DIR/routing-custom-validate.jq")
+PAUSED=$(printf '%s' "$CUSTOM" | jq -Sc '. as $all | reduce .disabled[]? as $k ({}; .[$k]=($all[$k] // []) | .disabled=$all.disabled)')
+CUSTOM=$(printf '%s' "$CUSTOM" | jq -c 'reduce .disabled[]? as $k (.; del(.[$k])) | del(.disabled) | .vpnDomains //= [] | .vpnIPs //= [] | .directDomains //= [] | .directIPs //= []')
 
 ASN=$(jq -ce '
     [.routing.rules[] | select(.ruleTag == "custom-asn-vpn")] |
@@ -149,7 +155,6 @@ cmp -s "$tmp/expected.norm" "$tmp/live.norm" || {
 }
 
 [ "$verify" = no ] || exit 0
-
 mkdir "$tmp/configs"
 copy_xray_config_snapshot "$CONF" "$tmp/configs"
 
@@ -160,6 +165,10 @@ require_validated_snapshot() {
     }
 }
 
+if [ "$(printf '%s' "$OPTIONS"|jq -r '.mode')" = foreign ]; then
+    PAUSED=$(printf '%s\n' "$PAUSED" "$CUSTOM"|jq -Scs '.[0]+(.[1]|with_entries(select((.key=="vpnDomains" or .key=="vpnIPs") and (.value|length)>0)))')
+    CUSTOM=$(printf '%s' "$CUSTOM"|jq -c '.vpnDomains=[]|.vpnIPs=[]')
+fi
 generate "$ASSIGNMENTS" "$CUSTOM" "$OPTIONS" "$REQUESTED_ASN" > "$tmp/configs/05_routing.json"
 
 if jq -e 'any(.routing.rules[]; .outboundTag == "xkm-category-block")' \
@@ -192,10 +201,7 @@ if jq -e 'any(.routing.rules[]; .outboundTag == "xkm-category-block")' \
 fi
 
 XRAY_LOCATION_ASSET=/opt/etc/xray/dat \
-    xray run -test -confdir "$tmp/configs" || {
-        echo "ERROR: Xray validation failed"
-        exit 1
-    }
+    xray run -test -confdir "$tmp/configs"
 
 echo "Sources:"
 jq -c -L "$DIR" 'include "routing-assignments"; vpn_refs' "$tmp/configs/05_routing.json"
@@ -214,7 +220,7 @@ jq -Sc . "$NEW" > "$tmp/new.norm"
 
 if cmp -s "$tmp/new.norm" "$tmp/live.norm"; then
     require_validated_snapshot
-    if [ "$CURRENT" != "$ASSIGNMENTS" ] || [ "$CURRENT_ASN" != "$REQUESTED_ASN" ]; then
+    if [ "$PAUSED" != "$PRIOR" ] || [ "$CURRENT" != "$ASSIGNMENTS" ] || [ "$CURRENT_ASN" != "$REQUESTED_ASN" ]; then
         write_assignments "$(cat "$tmp/live.norm")" "$(cat "$tmp/new.norm")" "$PREVIOUS_STATE" "$ASSIGNMENTS" "$REQUESTED_ASN"
         echo "Category assignments saved"
     else
@@ -232,53 +238,47 @@ install_routing() (
     mv -f "$target" "$LIVE"
 )
 
-restart_xkeen() {
-    previous="$1"
-
-    XKEEN_FOREGROUND=1 /opt/sbin/xkeen -restart \
-        9>&- >>/opt/var/log/xkeen-manager-routing.log 2>&1 ||
-        return 1
-
-    sleep 3
-
-    current=$(pidof xray 2>/dev/null || :)
-    [ -n "$current" ] && [ "$current" != "$previous" ] ||
-        return 1
-
-    if stats_result=$(timeout 5 /opt/sbin/xray api statsquery \
-        --server=127.0.0.1:10085 \
-        -pattern 'outbound>>>vless-reality>>>traffic>>>' 2>&1); then
-        return 0
-    fi
-    # Keep the API health check mandatory if it was reachable before applying.
-    # An unconfigured StatsService must not veto an otherwise healthy restart.
-    [ "$stats_offline" = yes ] || return 1
-    case "$stats_result" in *'failed to dial 127.0.0.1:10085'*) ;; *) return 1 ;; esac
-    sleep 2
-    [ "$(pidof xray 2>/dev/null || :)" = "$current" ] || return 1
-    echo 'WARN: XKM_STATS_UNREACHABLE'
+wait_routing_api() {
+    previous=$1
+    started=$(date +%s)
+    attempt=0
+    reason=no-new-process
+    while [ "$attempt" -lt 45 ]; do
+        attempt=$((attempt + 1))
+        sleep 1
+        elapsed=$(( $(date +%s) - started ))
+        [ "$elapsed" -lt 45 ] || break
+        current=$(pidof xray 2>/dev/null || :)
+        case "$current" in ''|*[!0-9]*) continue ;; esac
+        case " $previous " in *" $current "*) continue ;; esac
+        reason=stats-not-ready
+        if timeout 3 /opt/sbin/xray api statsquery \
+            --server=127.0.0.1:10085 \
+            -pattern 'outbound>>>vless-reality>>>traffic>>>' \
+            >/dev/null 2>&1 &&
+            [ "$(pidof xray 2>/dev/null || :)" = "$current" ]; then
+            echo "Routing API ready after $(( $(date +%s) - started ))s, attempt $attempt"
+            return 0
+        fi
+    done
+    echo "ERROR: Routing readiness timeout ($reason, attempts=$attempt)"
+    return 1
 }
 
-stats_offline=no
+restart_xkeen() {
+    XKEEN_FOREGROUND=1 /opt/sbin/xkeen -restart \
+        9>&- >>/opt/var/log/xkeen-manager-routing.log 2>&1 || {
+        echo "ERROR: XKeen restart command failed"
+        return 1
+    }
+    wait_routing_api "$1"
+}
+
 old_pid=$(pidof xray 2>/dev/null || :)
 
 if [ -n "$old_pid" ]; then
-    if /opt/etc/xkeen-manager/traffic.sh --locked > "$tmp/traffic.log" 2>&1; then
-        :
-    else
-        code=$?
-        if [ "$code" = 75 ] && grep -qx 'XKM_STATS_UNREACHABLE' "$tmp/traffic.log"; then
-            stats_offline=yes
-        else
-            cat "$tmp/traffic.log" > /opt/var/log/xkeen-manager-traffic.log
-            echo "ERROR: Traffic snapshot failed"
-            exit 1
-        fi
-    fi
-    [ "$(pidof xray 2>/dev/null || :)" = "$old_pid" ] || {
-        echo "ERROR: Xray changed before publication"
-        exit 1
-    }
+    "/opt/etc/xkeen-manager/traffic.sh" --locked \
+        >/opt/var/log/xkeen-manager-traffic.log 2>&1
 fi
 
 require_validated_snapshot

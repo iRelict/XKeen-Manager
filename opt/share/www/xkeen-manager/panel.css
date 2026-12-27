@@ -1,0 +1,269 @@
+/* XKeen Manager 1.7 · shared visual tokens */
+body.x17{--bg:#0d1015;--surface:#161a21;--line:#282e38;--mint:#68e4c1;--muted:#a3afbf;--blue:#a1c4ff;background:var(--bg);color:#f1f4f8;font:15px/1.5 "Segoe UI",system-ui,sans-serif;font-variant-numeric:tabular-nums;margin:0;padding:0;color-scheme:dark;max-width:none}
+.x17 *{box-sizing:border-box}
+.x17 [hidden],.x17 .filtered17,.x17 .compact17{display:none!important}
+.x17 :is(button,input,select,textarea){font:inherit;font-size:14px;color:inherit;background:#202630;border:1px solid #343b46;border-radius:9px;padding:8px 13px;min-width:0;max-width:100%;accent-color:var(--mint)}
+.x17 :is(button,select,summary){cursor:pointer}
+.x17 button{font-weight:500;transition:background .15s;border-color:#343b46;white-space:normal}
+.x17 button:hover:not(:disabled){background:#303845;color:white}
+.x17 button:disabled{opacity:.42;cursor:default}
+.x17 :is(button.primary,#routingDialog .routing-save,#xkm-sources button.primary){background:var(--mint);color:#08241f;border:1px solid transparent;font-weight:650}
+.x17 button.primary:hover:not(:disabled),.x17 #routingDialog .routing-save:hover:not(:disabled){background:#91f5d7;color:#09241e}
+.x17 button.delete{color:#ffa0ac}
+.x17 .plain17{background:transparent;color:var(--muted);border:0;padding:7px}
+.x17 :focus-visible{outline:2px solid #91baff;outline-offset:3px}
+.x17 h1,.x17 h2,.x17 h3,.x17 h4{margin:0;color:inherit;font-weight:600;letter-spacing:-.03em}
+.x17 h2{font-size:23px}.x17 h3{font-size:18px}
+.x17 small,.muted17,.x17 footer{font-size:13px;color:var(--muted)}
+.x17 .mint17,.x17 summary,.x17 a{color:var(--mint)}.blue17{color:var(--blue)}
+.x17 :is(.xkm-page,footer){width:min(1160px,92%);margin:0 auto;padding:0}
+.x17 header.xkm-masthead{display:flex;align-items:center;justify-content:space-between;gap:12px;background:#12151b;border-bottom:1px solid var(--line);margin:0;padding:0 max(4%,(100vw - 1160px)/2);position:sticky;top:0;z-index:20}
+.x17 header.xkm-masthead .brand17{display:flex;align-items:center;gap:8px;font-size:20px;letter-spacing:-.7px;line-height:1.2}
+.brand17 span{font-weight:400;color:var(--muted)}
+.x17 svg{width:19px;height:19px;flex:none;stroke:currentColor;fill:none;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;vertical-align:middle}
+.x17 .brand17 svg{fill:var(--mint);stroke:none;width:31px;height:31px}
+.x17 .xkm-nav,.x17 .xkm-nav button,.row17,.between17,.x17 footer,.bar17,.x17 .toolbar,.tabs17,.tile17,.x17 .xkm-traffic{display:flex;align-items:center;gap:12px}
+.between17,.x17 footer,.bar17,.x17 .xkm-traffic{justify-content:space-between}
+.x17 .xkm-nav{background:none;border:0;margin:0;align-self:stretch;width:auto;gap:8px;padding:0}
+.x17 .xkm-nav button{background:none;border:0;border-bottom:2px solid transparent;border-radius:0;color:var(--muted);height:72px;font-size:15px;gap:8px;white-space:nowrap;justify-content:center}
+.x17 .xkm-nav button.active{background:none;border-color:var(--mint);color:var(--mint)}
+.x17 .language-picker span{display:none}.host17{font-size:13px;color:#c4cedc;max-width:180px;overflow:hidden;text-overflow:ellipsis}
+.x17 footer{margin:24px auto}
+.x17 .page17,.x17 #xkm-sources .source-header h2,.x17 #routingDialog .routing-heading h2{font-size:31px;font-weight:600;margin:0;line-height:1.35;letter-spacing:-1px}
+.x17 .page17,.x17 #xkm-sources .source-header{margin:32px 0 23px}
+.pair17,.tiles17{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+.box17,.x17 button.tile17,.x17 .table-wrap,.x17 #routingDialog :is(.xkm-routing-card,.routing-profiles),.x17 #xkm-sources .xkm-category-form{background:var(--surface);border:1px solid var(--line);border-radius:16px}
+.box17{padding:24px;min-width:0;overflow:hidden}
+.hero17{position:relative;isolation:isolate;background:radial-gradient(ellipse at 86% 90%,#14545066,transparent 58%),linear-gradient(110deg,#142827,#112126);border-color:#24413f;display:flex;flex-direction:column;justify-content:space-between}
+.x17 .wave17{position:absolute;width:100%;height:100%;inset:0;z-index:-1;stroke:#55e8bd;stroke-width:.8;opacity:.65}
+.usage-line17{display:flex;flex-wrap:wrap;align-items:center;gap:4px 16px;margin:16px 0}
+.usage-line17 .number17{margin:0}
+.usage-dates17{display:grid;gap:2px;font-size:14px;color:#c2d3e4;font-variant-numeric:tabular-nums}
+.usage-dates17 small{color:#a6bad1;font-size:12px}
+.plot17 .no-sample17{background:repeating-linear-gradient(135deg,transparent 0 5px,#a6bad110 5px 6px)}
+.number17{font-size:32px;font-weight:600;letter-spacing:-1px;line-height:1.3;margin:16px 0;overflow-wrap:anywhere}
+.hero17 .muted17{color:#bdd1d3;flex-wrap:wrap;font-size:14px;overflow-wrap:anywhere}
+.pill17,.count17,.diff17{border-radius:6px;padding:3px 8px;font-size:12px;background:#223d39;color:var(--mint);font-weight:500;letter-spacing:0}
+.x17 .flow17 .xkm-traffic{margin:0;color:inherit;font-size:15px}
+.x17 .xkm-traffic span:last-child{display:none}.x17 .xkm-traffic select{background:#202630!important;border-radius:8px!important;font-size:13px!important}
+.flow17 .row17{font-size:14px;gap:22px}.ratio17{height:5px;border-radius:8px;overflow:hidden;margin:0 0 10px}.ratio17:has(div){background:var(--blue)}.ratio17 div{height:100%;background:var(--mint)}
+.tiles17{grid-template-columns:repeat(3,minmax(0,1fr));margin:18px 0}
+.x17 .tiles17 button{padding:17px 20px;font-size:15px;border-radius:14px}
+.x17 .tiles17 .tile17{text-align:left;gap:16px}.tile17 span{flex:1;overflow-wrap:anywhere}.tile17 small{display:block;font-weight:400;margin-top:3px}.tile17 svg{color:#b4c2d4}
+.x17 #status{color:var(--blue);margin:12px 0;overflow-wrap:anywhere}
+.list17{padding:0}.x17 .list17 .table-wrap{border:0;border-radius:0}
+.bar17{padding:16px 22px;flex-wrap:wrap}.count17{background:#262e39;color:#b9c9de;margin-left:8px}
+.x17 .toolbar{margin:0;flex-wrap:wrap}.x17 .toolbar button{font-size:13px;padding:7px 10px}
+.x17 .toolbar .auto17{background:none;border:none;color:#b4bfd0!important}
+.auto17[aria-pressed]:after,.xkm-failover-toggle[aria-pressed]:after{content:'';display:inline-block;width:34px;height:20px;vertical-align:middle;margin-left:9px;border-radius:12px;background:radial-gradient(circle at 10px 10px,#ddd 6px,transparent 7px),#495161}
+.x17 [aria-pressed=true]:is(.auto17,.xkm-failover-toggle):after{background:radial-gradient(circle at 24px 10px,#14362f 6px,transparent 7px),var(--mint)}
+.x17 table{width:100%;min-width:0;font-size:14px;border-spacing:0}
+.x17 tr :is(td,th){border:0;border-top:1px solid var(--line);border-bottom:0;background:transparent;padding:16px 12px}
+.x17 tr th{font-weight:400;color:var(--muted);font-size:13px;background:#13171d;padding-block:10px}
+.x17 tr.active td{background:#172524}.x17 tr.active td:nth-child(2){box-shadow:inset 3px 0 var(--mint)}
+.x17 #xkm-vpn tr>:is(:nth-child(1),:nth-child(7),:nth-child(8),:nth-child(9),:nth-child(11)){display:none}
+.x17 #xkm-vpn tr>:nth-child(2){width:95px;padding-left:17px}
+.x17 #xkm-vpn tr>:nth-child(3){width:25%}
+.x17 #xkm-vpn tr>:nth-child(10){white-space:nowrap;text-align:right;font-size:0}
+.x17 #profiles td:nth-child(10) button{font-size:14px;margin:0 2px}
+.x17 #profiles .profile-connect{background:#202630;color:inherit;border-color:#343b46;width:120px}
+.x17 #profiles .disconnect{background:none}
+.x17 #profiles .name{border:1px solid transparent;background:none;padding:4px 0;font-weight:600;width:100%}
+.x17 #profiles .name:is(:hover,:focus){border-color:#405161}
+.x17 #profiles .arrows button{padding:5px 8px;background:transparent;border:none;color:#c3d1df;font-size:17px;margin:0}
+.x17 .dot{width:7px;height:7px}.x17 #profiles small{font-size:12px!important}.x17 .xkm-failover-role{border:0;font-size:12px;margin:0;background:none;color:var(--muted);padding:0}
+.x17 .drawer17,.x17 dialog.xkm-modal{background:#171c24;color:#edf3fa;border:1px solid #323a45;border-radius:15px}
+.x17 .drawer17{margin:0 0 0 auto;max-height:100dvh;height:100dvh;max-width:100%;width:min(480px,100%);border-radius:17px 0 0 17px;padding:24px;overflow:auto}
+.x17 dialog::backdrop{background:#04080dba;backdrop-filter:blur(3px)}
+.drawer17>.between17{margin-bottom:22px}.drawer17 .plain17{font-size:24px}
+.x17 .drawer17 details{display:block;margin:0;border:0;background:transparent;padding:0;color:inherit}
+.x17 .drawer17 summary{display:none}.drawer17 :is(input,select){width:100%}
+.x17 .drawer17 :is(.xkm-failover-fields,.notification-channels,.actions17){display:grid;grid-template-columns:1fr;gap:15px;min-width:0}
+.x17 .drawer17 .notification-channels fieldset{border:0;padding:0}
+.x17 .drawer17 :is(label,p){color:#b5c3d3;font-size:14px}.x17 .drawer17 .notification-device-row{flex-wrap:wrap}
+.x17 .prefs17 .between17{padding:14px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}.prefs17>button{margin-top:20px}
+.x17 .tabs17{flex-wrap:wrap;gap:7px;margin:18px 0}.x17 .tabs17 :is(.on17,[aria-pressed=true]){color:var(--mint);background:#203934;border-color:#346458}
+.x17 #routingDialog{background:transparent;color:inherit;overflow:visible;margin:0;padding:0;font-size:14px}
+.x17 #routingDialog .xkm-routing-actions{background:var(--bg);padding:20px 0 10px;border:none;z-index:10;top:var(--xkm-header-height);position:sticky}
+.x17 #routingDialog .routing-fixed{color:#bac6d6!important;font-size:14px!important;margin:0 0 17px!important}
+.x17 #routingDialog .routing-profiles{padding:16px 20px;display:flex;flex-wrap:wrap;gap:14px;margin:0 0 17px;justify-content:space-between}
+.x17 #routingDialog .routing-profiles .routing-profile-actions{display:flex;flex-wrap:wrap;gap:7px;align-items:center}
+.x17 .chips17{margin:0}.chips17 button{max-width:240px;overflow-wrap:anywhere}
+.x17 #routingDialog button{font-size:13px;padding:8px 12px}.x17 #routingDialog button:not(.routing-save):not([aria-pressed=true]){background:#202630;color:inherit;border-color:#343b46}
+.x17 #routingDialog .routing-profile-delete{color:#ffa5a8!important}
+.x17 #routingDialog .routing-grid,.x17 #routingDialog .xkm-mode-columns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin:0}
+.x17 #routingDialog>.xkm-routing-columns:not(.xkm-mode-columns){display:block}
+.x17 #routingDialog .xkm-routing-card{padding:20px;min-width:0}.x17 #routingDialog h3{color:inherit;font-size:17px;margin:0 0 12px}
+.x17 .xkm-mode-choices,.x17 .xkm-ads-choices{display:flex;flex-wrap:wrap;gap:8px}
+.x17 :is(.xkm-mode-choices,.xkm-ads-choices) label{padding:8px 11px;font-size:14px;border-color:#343b46;background:#202630;color:var(--muted);font-weight:500}
+.x17 :is(.xkm-mode-choices,.xkm-ads-choices) label:has(:checked){background:#203934;color:var(--mint);border-color:#346458}
+.x17 :is(.xkm-mode-choices,.xkm-ads-choices) input{position:absolute;opacity:0;width:1px;height:1px}
+.x17 :is(.xkm-mode-choices,.xkm-ads-choices) label:has(:focus-visible){outline:2px solid var(--blue)}
+.x17 .xkm-mode-choices small{font-weight:400;color:#b6c4d2}
+.x17 .ad17{margin:14px 0 0}.x17 .xkm-ad-sources{margin:6px 0}
+.x17 #routingDialog .routing-group{background:transparent;border:0;padding:0;min-width:0}
+.x17 #routingDialog .routing-profiles{padding:16px 20px;background:var(--surface);border:1px solid var(--line)}
+.x17 #routingDialog .routing-source-categories .between17{margin-bottom:17px;flex-wrap:wrap}
+.x17 #routingDialog .routing-source-categories .between17 h3{margin:0;flex:1}
+.x17 .filter17{width:min(255px,100%);font-size:13px}
+.x17 #routingDialog :is(.routing-domains,.routing-ips){display:flex;flex-direction:column;gap:12px}
+.x17 #routingDialog .routing-source-group{border:none;background:none;padding:0;margin:0}
+.x17 #routingDialog .routing-source-group h4{background:#202630;border-radius:8px;margin:0;display:flex;align-items:center;gap:4px;font-size:14px;padding:5px 8px}
+.x17 #routingDialog .routing-source-group h4 span{flex:1;overflow-wrap:anywhere}
+.x17 #routingDialog .routing-source-group h4 button{padding:4px 7px;color:var(--muted);background:none}
+.x17 #routingDialog .routing-option{display:grid;grid-template-columns:minmax(0,1fr) 145px;align-items:center;gap:10px;padding:9px 10px;margin:0;border:0;border-bottom:1px solid var(--line);background:transparent;font-size:14px}
+.x17 #routingDialog .routing-category-description{font-size:12px;color:var(--muted)}
+.x17 #routingDialog .routing-option.assignment-change{background:#1b2634;box-shadow:inset 2px 0 #83b8ec}
+.x17 #routingDialog .assignment-change .xkm-category-status{background:none;border:none;color:var(--blue);padding:0}
+.x17 #routingDialog select.routing-category-action{font-size:13px;padding:6px 8px;width:100%;border:0;border-radius:8px;min-width:0;background:#282f3a!important;color:#c0c8d6!important}
+.x17 #routingDialog select[data-action=vpn],.x17 #xkm-sources [data-state=vpn]{background:#163c34!important;color:#75ebc7!important}
+.x17 #routingDialog select[data-action=direct],.x17 #xkm-sources [data-state=direct]{background:#1b3251!important;color:#9cc8ff!important}
+.x17 #routingDialog select[data-action=block],.x17 #xkm-sources [data-state=block]{background:#432630!important;color:#ffa1af!important}
+.x17 .delta17:not(:empty){display:block;color:var(--blue);margin-top:10px}.diff17{display:inline-block;margin-left:8px;background:#24374b;color:#9cc8ff}
+.x17 #routingDialog .routing-custom-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.x17 #routingDialog .routing-custom-grid h3{font-size:14px;margin:0}
+.x17 #routingDialog .routing-custom-grid textarea{height:230px;border-radius:8px;background:#10141a}
+.x17 #routingDialog .modified17 textarea,.x17 #routingDialog .xkm-asn.routing-draft-change{border-color:var(--blue)!important}
+.x17 #routingDialog .routing-profile-preview-note{font-size:13px;color:var(--blue);font-weight:400}
+.x17 #xkm-sources .source-header{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap}
+.x17 #xkm-sources .source-routing-hint{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:14px}
+.x17 #xkm-sources .source-routing-hint strong{font-weight:400;color:var(--muted);font-size:13px}
+.x17 #xkm-sources .source-routing-link{margin-left:auto;background:none;color:var(--mint);border:0}
+.x17 #xkm-sources .tabs17 input{margin-left:auto}
+.x17 #xkm-sources>.table-wrap{overflow:auto;background:var(--surface);border:1px solid var(--line);border-radius:15px}
+.x17 #xkm-sources table{min-width:960px}.x17 #xkm-sources td{font-size:13px;overflow-wrap:anywhere;vertical-align:middle;line-height:1.5}
+.x17 #xkm-sources td:first-child{font-weight:600;min-width:150px}.x17 #xkm-sources td:nth-child(3){width:19%}.x17 #xkm-sources td:nth-child(4){width:32%}
+.x17 #xkm-sources .category-item,.x17 #xkm-sources .xkm-category-status{border:0;border-radius:6px;background:#282f3a;color:#c0c8d6;padding:4px 7px;font-size:12px}
+.x17 #xkm-sources .category-item .category-remove{padding:0 3px;background:none;color:inherit;border:0;font-size:15px}
+.x17 #xkm-sources .category-system-note{display:none}
+.x17 #xkm-sources .source-row-actions button{font-size:12px;padding:6px 9px}
+.x17 #xkm-sources .source-repository{color:var(--blue);text-decoration:none}
+.x17 #xkm-sources .xkm-category-form{padding:19px;margin:16px 0}
+@media(max-width:980px){
+.x17 .host17{display:none}.x17 .xkm-nav button{padding:0 7px;font-size:14px}
+.x17 #xkm-vpn table{min-width:850px}.x17 .table-wrap{overflow:auto}
+.x17 #routingDialog .routing-custom-grid{grid-template-columns:1fr}
+}
+@media(max-width:790px){
+.x17 header.xkm-masthead{flex-wrap:wrap;gap:6px;padding:12px 4% 0}
+.x17 .xkm-nav{width:100%;order:3;justify-content:space-between}
+.x17 .xkm-nav button{font-size:13px;padding:0;height:47px}.x17 .xkm-nav svg{display:none}
+.x17 .pair17,.x17 .tiles17,.x17 #routingDialog .routing-grid,.x17 #routingDialog .xkm-mode-columns{grid-template-columns:1fr;gap:12px}
+.x17 .xkm-page .page17,.x17 #routingDialog .routing-heading h2,.x17 #xkm-sources .source-header h2{font-size:24px}
+.x17 #routingDialog .xkm-routing-actions{position:static;flex-wrap:wrap}
+.x17 .tiles17 button{padding:12px 14px}.x17 #routingDialog .xkm-routing-card{padding:13px}
+.x17 #routingDialog .routing-option{grid-template-columns:minmax(0,1fr) 119px;padding:8px 0}
+.x17 #routingDialog .routing-source-group h4{flex-wrap:wrap}
+.x17 .xkm-page .bar17{padding:14px}
+.x17 footer,.x17 .between17,.x17 .row17{flex-wrap:wrap}
+}
+
+.x17 #source-rows td:is(:nth-child(2),:nth-child(5)){white-space:nowrap}
+.x17 #xkm-sources table :is(td,th):nth-child(2){width:82px}
+.x17 footer{padding-top:22px}
+
+.x17 .editor-buttons{flex-wrap:wrap;gap:8px}.x17 #editor-message+small{display:block;margin:8px 0}.x17 .editor-buttons #editor-cancel{margin-left:auto}
+
+.x17 #routingDialog button.rule-switch{display:inline-flex!important;vertical-align:middle;align-items:center;width:34px!important;min-width:34px!important;max-width:34px!important;flex:0 0 34px;height:20px!important;padding:3px!important;margin-left:8px;border:0;border-radius:20px;background:#535f71}
+.x17 .rule-switch:before{content:"";background:white;border-radius:50%;width:14px;height:14px}
+.x17 #routingDialog button.rule-switch[aria-checked=true]{background:var(--mint)}
+.x17 .rule-switch[aria-checked=true]:before{transform:translateX(14px);background:#143633}
+.x17 #routingDialog .paused17 textarea{opacity:.62}
+.x17 #routingDialog .routing-group h3{display:flex;align-items:center;flex-wrap:wrap}
+.x17 .hero17>.pill17{position:absolute;right:24px;top:24px}
+.x17 .details17{display:grid;gap:8px;margin-top:12px;font-size:13px;font-variant-numeric:tabular-nums}
+.x17 .ip17{gap:4px}.ip17 button.plain17{font-size:13px;color:var(--mint)}
+.x17 .device17{display:block;margin:10px 0}.x17 .device17 input{margin-top:6px}.x17 .device17+button{margin:0 10px 12px 0}.x17 .spark17{width:125px;height:32px}
+.x17 .flow17{display:flex;flex-direction:column;justify-content:space-between}
+.x17 .flow17>button{color:var(--mint);align-self:flex-start;padding:8px 0 0}
+.x17 .flow17>button:after{content:"  ↗"}
+.x17 .days17{overflow:auto}.x17 .days17 table{min-width:0;width:100%;font-size:13px}
+.x17 .days17 :is(td,th){padding:10px 5px;text-align:right;white-space:nowrap}
+.x17 .days17 tr>:first-child{text-align:left}
+.x17 .tools17{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:16px}
+.x17 .prefs17 .between17{padding:10px 0;font-size:14px}
+.x17 .prefs17 input[type=checkbox],.x17 .prefs17 select{width:auto}
+.x17 .prefs17 small{display:block;line-height:1.55}
+.x17 .details17 .row17{flex-wrap:wrap}
+.x17 .details17 .between17{flex-wrap:wrap}
+.x17 .hero17>.number17{font-size:28px}
+
+
+.x17 dialog.add17{width:min(720px,94vw);padding:24px;max-height:92vh;overflow:auto}
+.x17 dialog.add17.link17{width:min(510px,94vw)}
+.x17 dialog.add17 h2{font-size:21px;margin:0 0 18px}
+.x17 .add17 .method17{margin:0 0 16px}
+.x17 .add17 label{font-size:13px;font-weight:500;color:#bbc7d5;margin:14px 0 6px}
+.x17 .add17 #new-profile-name,.x17 .add17 #config-file{width:100%;height:auto;padding:10px 12px}
+.x17 .add17 #highlight-wrapper{height:clamp(146px,32vh,340px);margin-top:0}
+.x17 .link17 #highlight-wrapper{height:78px}
+.x17 .link17 #json-highlight{display:none}
+.x17 .link17 #config-text{white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-all;color:#e3edf8;background:#10151d;border:1px solid #354050;font:14px/1.45 monospace;border-radius:9px;padding:10px 12px}
+.x17 .add17 #editor-message:empty,.x17 .add17 #editor-message+small:empty,.x17 .add17 [hidden]{display:none!important}
+.x17 .add17 .editor-buttons{margin-top:20px}
+.x17 .add17 .editor-buttons button{font-size:13px;padding:9px 13px}
+.x17 .add17 #config-file::file-selector-button{background:#263542;color:#a6e8d9;border:0;border-radius:5px;padding:6px 12px;margin-right:10px}
+
+.server17:empty{display:none}.server17{font-size:13px;color:#ceeee5;overflow-wrap:anywhere}.x17 .details17 .ip17{gap:9px;font-size:14px}.x17 .ip17 .plain17{padding:5px 8px;background:#22473f;border-radius:7px}
+
+.x17 #xkm-sources>h3{display:none}
+.x17 #xkm-sources .dbbar17{margin:14px 0 16px;flex-wrap:wrap}
+.x17 #xkm-sources .dbbar17 input{margin-left:auto}
+.x17 #xkm-sources .source-routing-hint{border:0;background:transparent;padding:0;gap:9px;margin:12px 0 18px}
+.x17 #xkm-sources table{min-width:880px;table-layout:auto}
+.x17 #xkm-sources table :is(td,th){padding:15px 14px;text-align:left}
+.x17 #xkm-sources table :is(td,th):first-child{width:24%;font-size:14px}
+.x17 #xkm-sources table :is(td,th):nth-child(3){width:auto}
+.x17 #xkm-sources table :is(td,th):nth-child(4){width:124px;white-space:nowrap}
+.x17 #xkm-sources table :is(td,th):last-child{width:175px}
+.x17 #xkm-sources table td small,.dbdesc17{display:block;font-weight:400;font-size:12px;color:#acb8ca;margin-top:3px}
+.dbdesc17 a{display:inline-block;margin-top:3px}
+.x17 #xkm-sources .source-row-actions{gap:4px;justify-items:start}
+.x17 #xkm-sources .source-row-actions button{width:auto;border:0;background:none;text-align:left;padding:4px 6px;color:var(--mint);font-size:13px}
+.x17 #xkm-sources .source-row-actions .delete{color:#ff979f}
+.x17 #xkm-sources .source-row-actions button:disabled{color:#99a5b6;opacity:.65}
+.x17 #xkm-sources .source-row-actions button:enabled:hover{background:#26303c}
+.x17 #xkm-sources .category-item{gap:6px;margin:3px 4px 3px 0;padding:5px 9px;border-radius:7px;font-size:13px}
+.x17 #xkm-sources .gold17{color:#efc76c}
+.x17 #xkm-sources .category-item .category-remove:disabled{display:none}
+.x17 #xkm-sources .source-routing-hint small.gold17{color:#b6c1d0}
+.x17 #xkm-sources .source-routing-hint small.gold17::first-letter{color:#efc76c}
+.x17 #xkm-sources .source-row-actions button[disabled]{pointer-events:none}
+
+.x17 #routingDialog .routing-profiles .routing-profile-select{display:block;width:100%;flex:0 0 100%;min-width:0;max-width:100%;text-overflow:ellipsis}
+.x17 #routingDialog .routing-profiles .routing-profile-actions{min-width:0;max-width:100%;flex:0 1 551px}
+.x17 #routingDialog .routing-profile-actions button{flex:1 0 auto}
+.x17 #routingDialog .routing-source-group{border:1px solid #394451;border-radius:12px;overflow:hidden;background:#141920}
+.x17 #routingDialog .routing-source-group h4{border-radius:0;border-bottom:1px solid var(--line)}
+.x17 #routingDialog .routing-source-group .routing-option:last-child{border-bottom:0}
+.x17 #routingDialog .assignment-change .xkm-category-status{color:#ffd27b;font-size:14px;line-height:1.45;font-weight:600;white-space:normal}
+.x17 #routingDialog .routing-option.assignment-change{box-shadow:inset 3px 0 #eabe63}
+.x17 #routingDialog .routing-source-categories > p.routing-category-description{font-size:16px;line-height:1.55;color:#d0dbe7;margin:12px 0 20px}
+.x17 #routingDialog .routing-source-categories > p.pending17{color:#ffd27b}
+.x17 #xkm-sources .source-routing-hint small.gold17{color:#ffd27b;font-weight:600}
+.x17 #xkm-sources button.country17{background:#1b4238;color:#75f0c9;border-color:#388671;font-weight:600}
+.x17 #xkm-sources button.country17:hover{background:#255446}
+.x17 .dbbar17 .filter17{width:min(300px,100%)}
+
+.foreign17{opacity:.48;pointer-events:none}
+#routingDialog .routing-save:disabled{opacity:.44!important;background:#313843!important;color:#bdc8d6!important;cursor:default}
+.xkm-ad-stats:not([hidden]){display:flex}
+.history17{min-width:0;color:#a6bad1;font-size:12px;width:100%}
+.plot17{display:flex;height:58px;align-items:stretch;border-bottom:1px solid #495568}
+.plot17>div{flex:1;display:flex;align-items:end;justify-content:center}
+.plot17>div:hover{background:#ffffff14}
+.plot17>div>div{width:85%;max-width:38px;border-radius:3px 3px 0 0}
+.history17 .between17{display:flex;justify-content:space-between;margin-top:3px}
+dialog .plot17{height:115px}
+
+/* HTTPS certificate instructions share the settings drawer's theme. */
+.x17 #ca-info{box-sizing:border-box;width:min(680px,94vw);max-height:90dvh;overflow:auto;padding:22px;line-height:1.55;overflow-wrap:anywhere}
+.x17 #ca-info h2{margin:0 0 12px;font-size:21px}
+.x17 #ca-info pre{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:12px;user-select:all;font-size:13px}
+.x17 #ca-info ol{padding-inline-start:22px}
+.x17 #ca-info a{color:var(--mint)}
+.x17 #ca-info form{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:8px}
+
+.tile17 .fail-live17:not([hidden]){display:block;margin-top:4px;font-size:.9em;color:#ffca70}
+.tile17 .fail-live17[data-tone=ok]{color:var(--mint,#6be4bd)}
+.tile17 .fail-live17[data-tone=error]{color:#ff929d}

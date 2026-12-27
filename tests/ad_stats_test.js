@@ -81,6 +81,11 @@ async function visible(value) {
     assert(!panel.stats.hidden);
     assert.equal(panel.stats.items[0].textContent,'47');
     assert(panel.stats.items[2].textContent.includes('ad_stats_paused'));
+    assert(timer, 'paused totals can resume while the routing tab stays open');
+    data={active:true, hits:48, since:1798308961};
+    await timer();
+    assert.equal(panel.stats.items[0].textContent,'48');
+    assert(panel.stats.items[2].textContent.includes('ad_stats_since'));
     await visible(false);
     assert(!timer);
     console.log('PASS persistent hits, hidden tab, inactive collector');

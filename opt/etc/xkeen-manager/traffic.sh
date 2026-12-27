@@ -1,4 +1,20 @@
 #!/bin/sh
+# Entware pidof also reports xkm-probe when its executable is a symlink.
+service_pids() {
+    found=
+    for candidate in $(pidof xray 2>/dev/null); do
+        case "$candidate" in ''|*[!0-9]*) continue;; esac
+        comm=
+        if [ -r "/proc/$candidate/comm" ]; then
+            read -r comm < "/proc/$candidate/comm" || continue
+        fi
+        [ "$comm" != xkm-probe ] || continue
+        found="${found:+$found }$candidate"
+    done
+    [ -n "$found" ] || return 1
+    echo "$found"
+}
+
 
 export PATH=/opt/sbin:/opt/bin:/opt/usr/sbin:/opt/usr/bin:/usr/sbin:/usr/bin:/sbin:/bin
 umask 077
@@ -14,7 +30,7 @@ if [ "$1" != "--locked" ]; then
 fi
 
 session_id() {
-    set -- $(pidof xray)
+    set -- $(service_pids)
     [ "$#" = 1 ] || return 1
     printf '%s:%s:%s\n' \
         "$(cat /proc/sys/kernel/random/boot_id)" \
@@ -22,7 +38,7 @@ session_id() {
         "$(awk '{print $22}' "/proc/$1/stat")"
 }
 
-pidof xray >/dev/null 2>&1 || exit 0
+service_pids >/dev/null 2>&1 || exit 0
 
 SESSION=$(session_id)
 HASH=$(md5sum "$ACTIVE" | awk '{print $1}')
@@ -54,14 +70,7 @@ done
 
 raw=$(timeout 8 /opt/sbin/xray api statsquery \
     --server=127.0.0.1:10085 \
-    -pattern 'outbound>>>vless-reality>>>traffic>>>' 9>&- 2>&1) || {
-    case "$raw" in
-        *"failed to dial 127.0.0.1:10085"*)
-            echo "XKM_STATS_UNREACHABLE" >&2
-            exit 75 ;;
-        *) echo "Xray statsquery failed" >&2; exit 1 ;;
-    esac
-}
+    -pattern 'outbound>>>vless-reality>>>traffic>>>' 9>&-)
 
 sample=$(printf '%s' "$raw" | jq -ce '
     .stat as $s |
@@ -76,7 +85,9 @@ sample=$(printf '%s' "$raw" | jq -ce '
 [ "$SESSION" = "$(session_id)" ] || exit 1
 [ "$HASH" = "$(md5sum "$ACTIVE" | awk '{print $1}')" ] || exit 1
 
-DAY=$(date +%Y-%m-%d)
+STAMP=$(date +%Y-%m-%dT%H)
+DAY=${STAMP%T*}
+HOUR=${STAMP#*T}
 
 source=/dev/null
 [ ! -f "$DATA" ] || source="$DATA"
@@ -88,7 +99,7 @@ jq -es \
     --arg name "$NAME" \
     --arg session "$SESSION" \
     --arg hash "$HASH" \
-    --arg day "$DAY" \
+    --arg day "$DAY" --arg hour "$HOUR" \
     --argjson sample "$sample" '
     (.[0] // {profiles:{},session:null}) |
     .session as $last |
@@ -110,6 +121,10 @@ jq -es \
     .profiles[$name].days[$day].up += $delta.up |
     .profiles[$name].days[$day].down += $delta.down |
 
+    # Keep one local day of hourly samples. Never spread historical totals over hours.
+    (if .hourDate != $day then .profiles |= map_values(del(.hours)) | .hourDate=$day else . end) |
+    .profiles[$name].hours[$hour].up += $delta.up |
+    .profiles[$name].hours[$hour].down += $delta.down |
     .session = {
         id:$session,
         profile:$name,

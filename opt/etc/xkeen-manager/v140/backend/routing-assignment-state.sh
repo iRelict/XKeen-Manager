@@ -23,6 +23,7 @@ read_assignments() (
         {
             assignments: ($saved // active_assignments),
             asn: ($store["asn:" + $key] // {enabled:false, entries:[]}),
+            paused: ($store["paused:" + $key] // {}),
             saved: ($saved != null)
         }
     '
@@ -34,10 +35,10 @@ write_assignments() (
     target=$(mktemp "$ASSIGNMENT_DIR/.routing-assignments.XXXXXX") || exit 1
     trap 'rm -f "$target"' EXIT
 
-    printf '%s\n%s\n%s\n' "$3" "$4" "$5" |
+    printf '%s\n%s\n%s\n%s\n' "$3" "$4" "$5" "$PAUSED" |
         jq -se --arg old "$old_key" --arg new "$new_key" '
-            (if .[0].saved then {($old): .[0].assignments, ("asn:" + $old): .[0].asn} else {} end) +
-            {($new): .[1], ("asn:" + $new): .[2]}
+            (if .[0].saved then {($old): .[0].assignments, ("asn:" + $old): .[0].asn, ("paused:" + $old): .[0].paused} else {} end) +
+            {($new): .[1], ("asn:" + $new): .[2], ("paused:" + $new): .[3]}
         ' > "$target" &&
         mv -f "$target" "$ASSIGNMENT_DIR/routing-assignments.json"
 )

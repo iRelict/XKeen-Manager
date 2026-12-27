@@ -258,6 +258,7 @@ async function refreshCheckStatuses() {
             copy.cells[5].removeAttribute('title');
 
             enableCheckActions(copy, profile);
+            row.profileData=profile;
 
             for (const i of [3, 5]) {
                 row.cells[i].replaceChildren(...copy.cells[i].childNodes);

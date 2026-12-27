@@ -59,17 +59,25 @@
     }
 
     function active(routing) {
-        const states = new Map(routing.enabled.map(ref => [ref, 'vpn']));
+        const states = new Map();
+        const actions = new Map([
+            ['direct', 'direct'],
+            ['vless-reality', 'vpn'],
+            ['xkm-category-block', 'block']
+        ]);
+        function key(ref) {
+            const [prefix, file, code] = ref.split(':');
+            return [prefix, routing.sourceAliases?.[file] || file, code?.toLowerCase()].join(':');
+        }
+        // Process the live configuration in Xray order, including untagged rules.
         for (const rule of routing.rules) {
-            const tag = rule.tag;
-            if (tag === 'xkm-category-direct-domain' || tag === 'xkm-category-direct-ip') {
-                for (const ref of rule.sources) states.set(ref, 'direct');
-            } else if (tag === 'xkm-category-block-domain' || tag === 'xkm-category-block-ip' ||
-                       tag === 'xkm-category-ads-domain') {
-                for (const ref of rule.sources) states.set(ref, 'block');
+            const action = actions.get(rule.outbound) || 'unknown';
+            for (const ref of rule.sources) {
+                const id = key(ref);
+                if (!states.has(id)) states.set(id, action);
             }
         }
-        return states;
+        return {get: ref => states.get(key(ref))};
     }
 
     window.xkmCategoryStatus = {badge, legend, active};
