@@ -699,8 +699,19 @@
 
     async function removeCategory(category, button, cell) {
         if (loading || categoryBusy || categoryRemoveBusy || uploadBusy || sourceRemoveBusy) return;
-        if (!await xkmDialog.confirm(xkmT("remove_category") + category.category +
+        const owners=button.profileOwners || [];
+        const payload={action:'remove', ref:category.ref};
+        if (owners.length) {
+            const ru=document.documentElement.lang==='ru';
+            const names=owners.map(p=>ru?'«'+p.name+'»':'“'+p.name+'”').join(', ');
+            const message=ru
+                ? 'Категория «'+category.category+'» ('+category.ref.split(':')[1]+') будет удалена из каталога и из '+(owners.length===1?'профиля ':'профилей ')+names+'. Сами профили, действующие маршруты и файл DAT сохранятся.'
+                : 'Remove '+category.category+' ('+category.ref.split(':')[1]+') from the catalog and '+(owners.length===1?'profile ':'profiles ')+names+'. The profiles, active routes and DAT file will be kept.';
+            if (!await xkmDialog.confirm(message,ru?'Удалить категорию':'Remove category')) return;
+            Object.assign(payload,{action:'remove-linked',owners,confirmed:true});
+        } else if (!await xkmDialog.confirm(xkmT("remove_category") + category.category +
                      xkmT("from_the_routing_catalog_the_dat_file_will_be_kept"))) return;
+        if (button.disabled || (button.profileOwners && button.profileOwners !== owners)) return;
         if (!button.isConnected || loading || categoryBusy || categoryRemoveBusy || uploadBusy || sourceRemoveBusy) return;
 
         categoryRemoveBusy = true;
@@ -724,7 +735,7 @@
                     'Content-Type':'application/json',
                     'X-XKeen-Manager':'1'
                 },
-                body:JSON.stringify({action:'remove', ref:category.ref})
+                body:JSON.stringify(payload)
             });
             const result = await response.json();
             if (!response.ok)

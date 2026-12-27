@@ -566,22 +566,30 @@ async function sources(){
   for(const profile of presets?.profiles||[]){
    for(const ref of refs(profile)){
     if(!owners.has(ref))owners.set(ref,[]);
-    owners.get(ref).push(profile.name);
+    owners.get(ref).push({id:profile.id,name:profile.name});
    }
   }
   for(const el of items){
    const ref=el.dataset.ref.toLowerCase();
    const state=map.get(ref)||'inactive';
    const reasons=[];
-   if(live.has(ref)||state!=='inactive')reasons.push(text('Используется в действующем маршруте.','Used by the current route.'));
-   const names=owners.get(ref)||[];
+   if(live.has(ref)||state!=='inactive')reasons.push(text('Отключите категорию в разделе «Маршрутизация» и нажмите «Применить настройки».','Disable this category in the current route and apply the settings.'));
+   const profiles=owners.get(ref)||[];
+   const names=profiles.map(p=>p.name);
    if(names.length){
     const label=names.length===1?text('Используется в профиле ','Used by profile '):text('Используется в профилях ','Used by profiles ');
     reasons.push(label+names.map(n=>text('«'+n+'»','“'+n+'”')).join(', ')+'.');
    }
    const unknown=!Array.isArray(presets?.profiles);
    if(unknown)reasons.push(unavailable);
-   categoryReason(el,reasons.join(' '),unknown&&!live.has(ref)&&state==='inactive');
+   const remove=q('.category-remove',el);
+   if(remove)remove.profileOwners=[];
+   if(remove&&!unknown&&!live.has(ref)&&state==='inactive'&&profiles.length){
+    remove.profileOwners=profiles;
+    remove.disabled=false;
+    remove.title=reasons.join(' ')+' '+text('Убрать из профилей и каталога','Remove from profiles and catalog');
+    el.title+=' · '+remove.title;
+   }else categoryReason(el,reasons.join(' '),unknown&&!live.has(ref)&&state==='inactive');
    el.dataset.state=state;el.title+=' · '+xkmCategoryStatus.badge(state).textContent;
   }
  }catch{

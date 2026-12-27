@@ -26,7 +26,7 @@ case "${CONTENT_LENGTH:-}" in
 esac
 
 [ "$CONTENT_LENGTH" -gt 0 ] &&
-[ "$CONTENT_LENGTH" -le 4096 ] ||
+[ "$CONTENT_LENGTH" -le 32768 ] ||
     reply "400 Bad Request" "Некорректный размер запроса"
 
 body=$(dd bs=1 count="$CONTENT_LENGTH" 2>/dev/null)
@@ -34,7 +34,10 @@ body=$(dd bs=1 count="$CONTENT_LENGTH" 2>/dev/null)
 data=$(printf '%s' "$body" | jq -sce '
     select(length == 1) | .[0] |
     select(type == "object") |
-    select(.action == "edit" or .action == "remove") |
+    select(.action == "edit" or .action == "remove" or .action == "remove-linked") |
+    select(.action != "remove-linked" or
+        (.confirmed == true and (.owners | type=="array" and length>0 and length<=50) and
+         all(.owners[]; (.id|type=="string") and (.name|type=="string")))) |
     select((.ref | type) == "string") |
     select((.ref | length) <= 256) |
     select((.name // "" | type) == "string") |
@@ -48,9 +51,15 @@ ref=$(printf '%s' "$data" | jq -r '.ref')
 name=$(printf '%s' "$data" | jq -r '.name')
 description=$(printf '%s' "$data" | jq -r '.description')
 
+owners='[]'
+if [ "$action" = remove-linked ]; then
+    owners=$(printf '%s' "$body" | jq -ce '.owners | map({id,name})') ||
+        reply "400 Bad Request" "Некорректный список профилей"
+fi
+
 if result=$(
     /opt/etc/xkeen-manager/v140/backend/routing-catalog-edit.sh \
-        "$action" "$ref" "$name" "$description" 2>&1
+        "$action" "$ref" "$name" "$description" "$owners" 2>&1
 ); then
 
     if [ "$action" = edit ]; then
@@ -71,7 +80,10 @@ else
             ;;
         4)
             case "$result" in
-                "Category is used in active routing")
+                "Profile list changed")
+                    reply "409 Conflict" "Список профилей изменился. Обновите источники и повторите удаление."
+                    ;;
+                "Category is used in active routing"|"Category is assigned in routing")
                     reply "409 Conflict" "Категория используется в действующей маршрутизации"
                     ;;
                 "Category is used in saved profiles")
