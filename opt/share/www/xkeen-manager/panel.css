@@ -292,3 +292,18 @@ dialog .plot17{height:115px}
 .releaseActions17{display:flex;flex-wrap:wrap;gap:8px}
 .release17 small{color:#f4c274}
 .x17 .release17 p{margin:0}
+
+.x17 .versionCard17{padding:14px;border:1px solid #32655c;border-radius:12px;background:#152b2a;margin-bottom:10px}
+.versionRow17{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px}
+.versionRow17 strong{font-size:15px}
+.versionRow17 strong span{display:block;color:var(--mint);font-size:19px}
+.versionResult17:not(:empty){border-top:1px solid #32655c;padding-top:10px;margin-top:12px;color:#edfffa;font-size:15px;font-weight:600;overflow-wrap:anywhere}
+.versionResult17[data-state=error]{color:#ffaaa6}
+.x17 .versionCard17 .release17{margin:12px 0 0;padding:12px}
+.transferTitle17{display:block;margin-top:18px;font-size:15px}
+.x17 .transfer17{margin:10px 0}
+.x17 .transfer17 button{background:#1b324d;border-color:#365b83;color:#b5d8ff}
+.x17 .transfer17 button:hover:not(:disabled){background:#25466b;color:#fff}
+.x17 .prefs17 .tools17 button{min-width:0;white-space:normal;overflow-wrap:anywhere}
+.x17 .prefs17>p:empty{display:none}
+@media(max-width:520px){.x17 .versionRow17 button{width:100%}.x17 .prefs17 .tools17 button{padding:9px 5px}}

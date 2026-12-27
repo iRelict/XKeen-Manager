@@ -849,7 +849,6 @@ function settings(){
  line(T('Внешний IP без VPN','Public IP without VPN'),address('wan'));
  settingsTimers={router:line(T('Роутер в работе','Router uptime'),'—'),vpn:line(T('Сеанс Xray','Xray uptime'),'—'),page:line(T('Панель открыта','Panel open'),'—')};time17();
  line(T('Соединение','Connection'),location.protocol.toUpperCase().replace(':',''));
- line('XKeen Manager',managerVersion);
  if(location.protocol==='https:'){
   certificate.textContent=T('Сертификат HTTPS','HTTPS certificate');
   certificate.hidden=false;
@@ -858,20 +857,37 @@ function settings(){
  const language=q('#xkm-language'),picker=language.cloneNode(true);picker.removeAttribute('id');picker.value=language.value;
  picker.onchange=()=>{drawer.close();language.value=picker.value;language.dispatchEvent(new Event('change'))};
  line(T('Язык','Language'),picker);
- function task(title,fn){
-  const btn=action(title,async()=>{btn.disabled=true;status.textContent='…';
-   try{status.textContent=await fn();record(status.textContent)}
-   catch(e){status.textContent=e.message;record(title+' · '+missing)}finally{btn.disabled=false}});
+ function task(title,fn,out=status){
+  const btn=action(title,async()=>{
+   btn.disabled=true;
+   out.dataset.state='pending';
+   out.textContent=out===status?'…':T('Проверяем обновления…','Checking for updates…');
+   try{out.textContent=await fn();out.dataset.state='ok';record(out.textContent)}
+   catch(e){out.textContent=e.message;out.dataset.state='error';record(title+' · '+missing)}
+   finally{btn.disabled=false}
+  });
   return btn;
  }
  const file=node('input');file.type='file';file.accept='.json';file.hidden=true;
  file.onchange=async()=>{try{const f=file.files[0];if(!f)return;if(f.size>16*1024*1024)throw Error('Max 16 MB');restorePreview(JSON.parse(await f.text()))}catch(e){status.textContent=e.message}file.value=''};
  const releaseBox=node('section','release17');releaseBox.hidden=true;
- const controls=node('div','tools17');
+ const updates=node('section','versionCard17'),row=node('div','versionRow17'),result=node('div','versionResult17');
+ result.role='status';
+ const label=node('strong','','XKeen Manager');
+ label.append(node('span','',managerVersion));
+ const check=task(T('Проверить обновления','Check for updates'),()=>checkUpdates(releaseBox),result);
+ check.classList.add('primary');
+ row.append(label,check);
+ updates.append(row,result,releaseBox);
+ panel.prepend(updates);
+ const controls=node('div','tools17 transfer17');
  const exp=task(T('Экспорт настроек','Export settings'),download17),imp=action(T('Импорт настроек','Import settings'),()=>file.click());
  exp.disabled=imp.disabled=location.protocol!=='https:';
- controls.append(task(T('Проверить обновления','Check for updates'),()=>checkUpdates(releaseBox)),action(T('Журнал событий','Event log'),log17),exp,imp);
- panel.append(controls,file,status,releaseBox,node('small','muted17',T('Только HTTPS. JSON содержит ключи VPN в открытом виде. Храните файл в защищённом месте. Файлы DAT, пароли уведомлений, токены и статистика не входят в копию.','HTTPS only. JSON includes plaintext VPN credentials. Store it securely. DAT files, notification secrets and statistics are excluded.')),action(T('Перезагрузить панель','Reload panel'),reload17));
+ controls.append(exp,imp);
+ panel.append(node('strong','transferTitle17',T('Перенос настроек','Transfer settings')),controls,file,status,node('small','muted17',T('Только HTTPS. JSON содержит ключи VPN в открытом виде. Храните файл в защищённом месте. Файлы DAT, пароли уведомлений, токены и статистика не входят в копию.','HTTPS only. JSON includes plaintext VPN credentials. Store it securely. DAT files, notification secrets and statistics are excluded.')));
+ const tools=node('div','tools17');
+ tools.append(action(T('Журнал событий','Event log'),log17),action(T('Перезагрузить панель','Reload panel'),reload17));
+ panel.append(tools);
  openDrawer(pref.title,panel);
 }
 

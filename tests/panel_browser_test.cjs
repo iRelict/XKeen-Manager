@@ -173,9 +173,11 @@ async function run(browser) {
         for (const item of [{status:429},{tag_name:'v1.7.1'}]) {
             release=item;
             await check.click();
-            await page.waitForFunction(value=>document.querySelector('dialog[open] [role=status]').textContent.includes(value),
+            await page.waitForFunction(value=>document.querySelector('dialog[open] .versionCard17 [role=status]').textContent.includes(value),
                 String(item.status||item.tag_name));
             assert(await check.isEnabled());
+            assert(await page.locator('.versionCard17').evaluate(e=>e.scrollWidth<=e.clientWidth && e.querySelector('strong span').textContent.startsWith('v')));
+            assert.equal(await page.locator('.transfer17 button').count(),2);
         }
         assert.equal(external.length,before+2);
         assert.equal(calls.slice(first).filter(name=>name==='certificate.cgi').length,1);
