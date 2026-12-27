@@ -128,6 +128,12 @@ user_policies=''
                     for fw in ('iptables','ip6tables'):
                         rules=sp.check_output([fw,'-t','mangle','-S','PREROUTING'],text=True)
                         assert ('-j XKM_OFFLINE' in rules) != result
+                        if not result:
+                            chain=sp.check_output([fw,'-t','mangle','-S','XKM_OFFLINE'],text=True)
+                            assert 'addrtype' not in chain
+                            if fw=='iptables':
+                                assert '-d 127.0.0.1/32 -j RETURN' in chain
+                                assert '-d 192.168.0.0/16 -j RETURN' in chain
             for tool in ('iptables','ip6tables'):
                 sp.check_call([tool,'-D','FORWARD','-j','XKM_GUARD'])
                 assert not call()['ready']

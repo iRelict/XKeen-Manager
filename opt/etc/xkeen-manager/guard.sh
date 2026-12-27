@@ -94,11 +94,23 @@ write_hook() {
 }
 # A forwarded packet can become local INPUT after REDIRECT or TPROXY.
 # When strict protection trips, stop it before the transparent proxy.
+# Some Keenetic kernels accept addrtype in restore --test but reject
+# the actual commit. Use individual router addresses, never WAN subnets.
+local_addresses() {
+    case "$tool" in
+        iptables) version=-4; kind=inet ;;
+        ip6tables) version=-6; kind=inet6 ;;
+    esac
+    addresses=$(ip "$version" addr show) || return 1
+    locals=$(printf '%s\n' "$addresses" | awk -v kind="$kind" '
+        $1==kind {split($2,a,"/"); if(a[1] ~ /^[0-9A-Fa-f:.]+$/ && !seen[a[1]]++) print a[1]}')
+    [ "$tool" != iptables ] || [ -n "$locals" ]
+}
 trip_rules() {
     echo '*mangle'
     echo ':XKM_OFFLINE - [0:0]'
     echo '-F XKM_OFFLINE'
-    echo '-A XKM_OFFLINE -m addrtype --dst-type LOCAL -j RETURN'
+    for addr in $locals; do echo "-A XKM_OFFLINE -d $addr -j RETURN"; done
     for net in $nets; do echo "-A XKM_OFFLINE -d $net -j RETURN"; done
     for mark in $marks; do
         echo "-A XKM_OFFLINE -m conntrack --ctdir ORIGINAL -m connmark --mark $mark -j DROP"
@@ -122,6 +134,12 @@ health() {
 trip_ok() {
     first=$("$tool" -w -t mangle -S PREROUTING | awk '$1=="-A"{print;exit}')
     [ "$first" = "-A PREROUTING -j XKM_OFFLINE" ] || return 1
+    for addr in $locals $nets; do
+        "$tool" -w -t mangle -C XKM_OFFLINE -d "$addr" -j RETURN || return 1
+    done
+    count=$("$tool" -w -t mangle -S XKM_OFFLINE | grep -c '^-A ') || return 1
+    set -- $locals $nets $marks
+    [ "$count" = "$#" ] || return 1
     for mark in $marks; do
         "$tool" -w -t mangle -C XKM_OFFLINE -m conntrack --ctdir ORIGINAL -m connmark --mark "$mark" -j DROP || return 1
     done
@@ -131,6 +149,7 @@ sync_trip() {
     for fw in iptables ip6tables; do
         family "$fw"
         if [ "$tripped" = true ]; then
+            local_addresses
             if ! trip_ok 2>/dev/null; then
                 trip_rules | "$fw-restore" --noflush
                 if [ "$first" != "-A PREROUTING -j XKM_OFFLINE" ]; then
@@ -190,7 +209,7 @@ case "$1" in
         for fw in iptables ip6tables; do
             family "$fw"
             rules | "$fw-restore" --test --noflush
-            if [ "$1" = strict ]; then trip_rules | "$fw-restore" --test --noflush; fi
+            if [ "$1" = strict ]; then local_addresses; trip_rules | "$fw-restore" --test --noflush; fi
         done
         mode=$1
         tmp=$(mktemp "$base/.guard.XXXXXX")
@@ -231,7 +250,7 @@ if [ "$mode" = strict ]; then
     for fw in iptables ip6tables; do
         family "$fw"
         if [ "$tripped" = true ]; then
-            trip_ok 2>/dev/null || ready=false
+            local_addresses && trip_ok 2>/dev/null || ready=false
         elif "$fw" -w -t mangle -C PREROUTING -j XKM_OFFLINE 2>/dev/null; then
             ready=false
         fi
