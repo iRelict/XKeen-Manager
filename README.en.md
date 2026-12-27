@@ -10,7 +10,9 @@
 
 Install Entware and XKeen with the Xray core first. A fresh XKeen install with both stock configuration templates also works. [Back up the router and XKeen](INSTALL.md#перед-запуском), check the available space on `/opt` and open an interactive Entware SSH session as `root`. Copy the entire line. It verifies the 1.7.1 installer against its SHA-256 digest before running it.
 
-[Copy the SSH command](https://github.com/iRelict/XKeen-Manager/releases/download/v1.7.1/xkeen-manager-v1.7.1-command.txt)
+```sh
+sh -c 'set -eu;umask 077;export PATH=/opt/bin:/opt/sbin:$PATH;f=$(mktemp /opt/tmp/xkm.XXXXXX);trap "rm -f \"$f\"" EXIT;u=https://github.com/iRelict/XKeen-Manager/releases/download/v1.7.1/xkeen-manager-v1.7.1-setup.sh;if command -v curl >/dev/null;then curl -q -fSL --max-time 120 --proto =https --proto-redir =https -o "$f" "$u";else wget -O "$f" "$u";fi;echo "831a47885e07abfc4bd1e9258f2f7b455f0c99994607eee66e4458d39de06017  $f"|sha256sum -c - && sh "$f"'
+```
 
 - **First install.** Enter the router's LAN IPv4 address, choose an available HTTPS port (default `8443`) and set a password for the panel's `admin` account. Open the URL printed by the wizard. [Verify the certificate fingerprint](HTTPS.md) before signing in.
 - **First connection.** If the wizard prints a first-run link, open it, select a saved profile or add a `vless://` link or JSON with one VLESS outbound. Choose a routing mode and run the connection test to start XKeen.

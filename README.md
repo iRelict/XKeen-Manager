@@ -14,7 +14,9 @@
 
 Скопируйте блок целиком и выполните в SSH на роутере. Команда загружает установщик **1.7.1** с GitHub и проверяет его SHA-256 перед запуском.
 
-[Скачать команду для SSH](https://github.com/iRelict/XKeen-Manager/releases/download/v1.7.1/xkeen-manager-v1.7.1-command.txt)
+```sh
+sh -c 'set -eu;umask 077;export PATH=/opt/bin:/opt/sbin:$PATH;f=$(mktemp /opt/tmp/xkm.XXXXXX);trap "rm -f \"$f\"" EXIT;u=https://github.com/iRelict/XKeen-Manager/releases/download/v1.7.1/xkeen-manager-v1.7.1-setup.sh;if command -v curl >/dev/null;then curl -q -fSL --max-time 120 --proto =https --proto-redir =https -o "$f" "$u";else wget -O "$f" "$u";fi;echo "831a47885e07abfc4bd1e9258f2f7b455f0c99994607eee66e4458d39de06017  $f"|sha256sum -c - && sh "$f"'
+```
 
 - **Первая установка.** Укажите локальный IPv4-адрес роутера, выберите свободный порт HTTPS (по умолчанию `8443`) и задайте пароль панели для `admin`. Откройте адрес, который напечатает мастер, и [сверьте отпечаток сертификата](HTTPS.md) перед входом.
 - **Если VPN ещё не настроен**, откройте ссылку первого запуска из SSH, добавьте ссылку `vless://` или JSON с одним выходом VLESS, выберите режим ниже и нажмите **«Проверить и запустить»**. [Подробнее о первом подключении](INSTALL.md#первый-vpn-после-чистой-установки-xkeen).
