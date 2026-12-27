@@ -47,7 +47,7 @@ sh -c 'set -eu;umask 077;export PATH=/opt/bin:/opt/sbin:$PATH;f=$(mktemp /opt/tm
 
 ## Скриншоты
 
-XKeen Manager 1.7.0 на Netcraze NC-1012. Адреса подключения скрыты. Разверните нужный раздел, чтобы посмотреть подробности.
+Интерфейс XKeen Manager 1.7.0. Адреса подключения скрыты. Разверните нужный раздел, чтобы посмотреть подробности.
 
 <details>
 <summary>Маршрутизация и блокировка рекламы</summary>
@@ -80,6 +80,15 @@ XKeen Manager 1.7.0 на Netcraze NC-1012. Адреса подключения �
 <summary>Настройки панели, журнал, экспорт и импорт</summary>
 
 <img src="docs/screenshots/ru/panel-settings.png" width="420" alt="Настройки панели с версией 1.7.0 и кнопками экспорта и импорта">
+
+</details>
+
+<details>
+<summary>Уведомления о переключении VPN через Telegram и почту (SMTP)</summary>
+
+| Telegram | SMTP |
+| --- | --- |
+| ![Telegram — имя роутера, токен бота, получение ID чата и тестовое сообщение](docs/screenshots/ru/notifications-telegram.png) | ![Почта — сервер SMTP, порт, выбор сетевого интерфейса и шифрование STARTTLS](docs/screenshots/ru/notifications-smtp.png) |
 
 </details>
 

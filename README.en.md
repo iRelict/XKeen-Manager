@@ -72,7 +72,7 @@ The offline suite covers fresh installation, upgrades from 1.6.17 with existing 
 
 ## Screenshots
 
-The dashboard above and the screenshots below show the Russian interface on a Netcraze NC-1012 running 1.7.0. Connection addresses are hidden.
+The screenshots show the Russian interface of XKeen Manager 1.7.0. Connection addresses are hidden.
 
 <details>
 <summary>Routing, ad blocking and category assignments</summary>
@@ -98,6 +98,15 @@ The dashboard above and the screenshots below show the Russian interface on a Ne
 <summary>Panel settings, export and import</summary>
 
 <img src="docs/screenshots/ru/panel-settings.png" width="420" alt="Panel settings and transfer options in version 1.7.0">
+
+</details>
+
+<details>
+<summary>VPN failover notifications via Telegram and email (SMTP)</summary>
+
+| Telegram | SMTP |
+| --- | --- |
+| ![Telegram settings with router name, bot token, chat ID and test message](docs/screenshots/ru/notifications-telegram.png) | ![Email settings with SMTP server, port, network interface and STARTTLS](docs/screenshots/ru/notifications-smtp.png) |
 
 </details>
 
