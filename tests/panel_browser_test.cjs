@@ -227,6 +227,24 @@ async function run(browser) {
     console.log('PASS live category colors, aliases and rule order');
     console.log('PASS first run, hidden counter, reset cancellation and confirmation');
 
+    responses['guard.cgi']={mode:'off',ready:false,paused:false};
+    await page.goto(origin+'index.html?xkm-language=ru');
+    const toggle=page.locator('.guard17 input');
+    await page.locator('.guard17 select').selectOption('strict');
+    await toggle.click();
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(()=>!document.querySelector('.guard17 input').disabled);
+    assert.equal(await toggle.isChecked(),false);
+    await toggle.click();
+    responses['guard.cgi']={mode:'strict',ready:true,paused:false};
+    await page.locator('dialog[open] button.primary').last().click();
+    await page.locator('.guard17[data-tone=on] input:enabled').waitFor();
+    assert.deepEqual(sent.at(-1),['guard.cgi',{mode:'strict'}]);
+    responses['guard.cgi'].ready=false;
+    await page.evaluate(()=>window.refreshGuard());
+    await page.locator('.guard17[data-tone=error]').waitFor();
+    console.log('PASS KillSwitch cancel, strict mode and missing rules');
+
     // Drive the real dashboard with a simulated router clock and visibility.
     const active = responses['profiles.cgi'][0];
     const failover = responses['failover.cgi'].config;

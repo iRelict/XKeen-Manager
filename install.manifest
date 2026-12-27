@@ -59,6 +59,8 @@
 644 share/www/xkeen-manager/checks.js
 755 share/www/xkeen-manager/configs.cgi
 644 share/www/xkeen-manager/configs.js
+755 etc/xkeen-manager/guard.sh
+755 share/www/xkeen-manager/guard.cgi
 755 share/www/xkeen-manager/control.cgi
 644 share/www/xkeen-manager/control.js
 644 share/www/xkeen-manager/dat-reference-v140.js

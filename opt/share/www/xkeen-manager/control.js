@@ -44,6 +44,7 @@ async function switchProfile(name, action = 'connect') {
         await xkmDialog.alert(xkmT("xkeen_control_error") + e.message);
     } finally {
         switching = false;
+        window.refreshGuard?.();
     }
 
     if (success && action === 'connect') {

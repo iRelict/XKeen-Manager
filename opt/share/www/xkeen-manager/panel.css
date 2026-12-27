@@ -47,7 +47,7 @@ body.x17{--bg:#0d1015;--surface:#161a21;--line:#282e38;--mint:#68e4c1;--muted:#a
 .x17 .flow17 .xkm-traffic{margin:0;color:inherit;font-size:15px}
 .x17 .xkm-traffic span:last-child{display:none}.x17 .xkm-traffic select{background:#202630!important;border-radius:8px!important;font-size:13px!important}
 .flow17 .row17{font-size:14px;gap:22px}.ratio17{height:5px;border-radius:8px;overflow:hidden;margin:0 0 10px}.ratio17:has(div){background:var(--blue)}.ratio17 div{height:100%;background:var(--mint)}
-.tiles17{grid-template-columns:repeat(3,minmax(0,1fr));margin:18px 0}
+.tiles17{margin:18px 0}
 .x17 .tiles17 button{padding:17px 20px;font-size:15px;border-radius:14px}
 .x17 .tiles17 .tile17{text-align:left;gap:16px}.tile17 span{flex:1;overflow-wrap:anywhere}.tile17 small{display:block;font-weight:400;margin-top:3px}.tile17 svg{color:#b4c2d4}
 .x17 #status{color:var(--blue);margin:12px 0;overflow-wrap:anywhere}
@@ -267,3 +267,18 @@ dialog .plot17{height:115px}
 .tile17 .fail-live17:not([hidden]){display:block;margin-top:4px;font-size:.9em;color:#ffca70}
 .tile17 .fail-live17[data-tone=ok]{color:var(--mint,#6be4bd)}
 .tile17 .fail-live17[data-tone=error]{color:#ff929d}
+
+.x17 .tiles17{grid-template-columns:repeat(4,minmax(0,1fr))}
+.guard17{display:grid;align-content:center;gap:7px;padding:14px 20px;background:#171b21;border:1px solid #29313c;border-radius:14px}
+.guard17 label{cursor:pointer;font-size:15px;font-weight:600}
+.guard17 input[role=switch]{appearance:none;min-width:0;width:34px;height:20px;padding:3px;margin:0;border:none;border-radius:20px;background:#495364;cursor:pointer}
+.guard17 input:before{content:"";display:block;width:14px;height:14px;background:white;border-radius:50%}
+.guard17 input:checked{background:#65dec0}
+.guard17 input:checked:before{transform:translateX(14px);background:#123a33}
+.guard17 input:indeterminate:before{transform:translateX(7px)}
+.x17 .guard17 select{width:100%;min-width:0;padding:4px 8px;font-size:13px}
+.guard17 small{color:#a7b3c4}
+.guard17[data-tone=on] small{color:#65dec0}
+.guard17[data-tone=error] small{color:#ff8585}
+@media(max-width:1050px){.x17 .tiles17{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:680px){.x17 .tiles17{grid-template-columns:1fr}}

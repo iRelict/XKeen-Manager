@@ -177,6 +177,69 @@ function selectChannel(i){
 new MutationObserver(()=>selectChannel(channel)).observe(q('.notification-channels',notify),{childList:true});
 tiles.append(tile(4,xkmT('failover_title'),fail,failText),tile(5,text('Уведомления','Notifications'),notify,noteText),add);
 failText.before(failLive);
+const guardBox=node('section','guard17');
+const guardToggle=node('input'),guardLabel=node('label','between17');
+guardToggle.type='checkbox';
+guardToggle.setAttribute('role','switch');
+guardToggle.disabled=true;
+guardLabel.append('KillSwitch',guardToggle);
+const guardMode=node('select'),guardStatus=node('small');
+guardMode.setAttribute('aria-label',text('Режим KillSwitch','KillSwitch mode'));
+guardMode.add(new Option(text('Выборочный','Selective'),'selective'));
+guardMode.add(new Option(text('Строгий','Strict'),'strict'));
+guardStatus.setAttribute('role','status');
+guardBox.append(guardLabel,guardMode,guardStatus);
+tiles.insertBefore(guardBox,add);
+let guardBusy=false,guardState;
+function renderGuard(data){
+ const known=data && ['off','selective','strict'].includes(data.mode);
+ const enabled=known && data.mode!=='off';
+ guardState=known?data:null;
+ guardToggle.checked=!!enabled;
+ guardToggle.indeterminate=!known;
+ guardToggle.disabled=guardBusy||!known;
+ guardMode.disabled=guardBusy||!known||data.paused;
+ if(enabled)guardMode.value=data.mode;
+ guardBox.dataset.tone=!known||enabled&&!data.ready?'error':enabled?'on':'off';
+ guardStatus.textContent=!known?text('Статус неизвестен','Status unknown'):
+   !enabled?text('Выключен','Off'):
+   !data.ready?text('Правила не подтверждены','Rules not verified'):
+   data.paused?text('VPN отключён · блокировка','VPN disconnected · blocking'):
+   text('Правила установлены','Rules installed');
+}
+async function readGuard(){
+ if(guardBusy||document.hidden)return;
+ guardBusy=true;
+ let data;
+ try{data=await request17('guard.cgi')}catch{}
+ guardBusy=false;
+ renderGuard(data);
+}
+async function changeGuard(){
+ if(!guardState||guardBusy)return;
+ const mode=guardToggle.checked?guardMode.value:'off';
+ const notice=mode==='off'?text('Отключить KillSwitch? Прямой выход через провайдера станет возможен.','Disable KillSwitch? Direct internet access may resume.'):
+   (mode==='strict'?text('После ручного отключения VPN блокировать и прямые маршруты Xray?','Also block direct Xray routes after manual VPN disconnect?'):
+    text('После ручного отключения VPN оставить прямые маршруты Xray и блокировать VPN-маршруты?','Keep direct Xray routes and block VPN routes after manual disconnect?'))+
+    text(' Для обеих политик XKeen будет заблокирован внешний трафик в обход Xray. Сначала подключите VPN.','External forwarding outside Xray will be blocked for both XKeen policies. Connect a VPN first.');
+ guardBusy=true;
+ renderGuard(guardState);
+ try{
+  if(await xkmDialog.confirm(notice)){
+   const data=await request17('guard.cgi',{mode});
+   renderGuard(data);
+   await loadProfiles();
+  }
+ }catch{
+  await xkmDialog.alert(text('Не удалось подтвердить правила KillSwitch. Проверьте подключение и поддержку обеих версий IP.','Cannot verify KillSwitch rules. Check the VPN and support for both IP versions.'));
+ }finally{guardBusy=false;await readGuard()}
+}
+guardToggle.onchange=changeGuard;
+guardMode.onchange=()=>{if(guardToggle.checked)changeGuard()};
+window.refreshGuard=readGuard;
+document.addEventListener('visibilitychange',readGuard);
+setInterval(readGuard,60000);
+setTimeout(readGuard,0);
 auto.classList.add('auto17');toolbar.replaceChildren(auto,check,refresh);
 refresh.title=refresh.textContent;refresh.textContent='↻';refresh.setAttribute('aria-label',refresh.title);
 vpn.replaceChildren(heading,dashboard,tiles,statusNode,shell);

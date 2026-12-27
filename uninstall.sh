@@ -20,6 +20,9 @@ command -v flock >/dev/null || fail 'Missing dependency: flock'
 
 manager=etc/xkeen-manager
 web=share/www/xkeen-manager
+if [ -e "$prefix/$manager/killswitch.json" ]; then
+    fail 'Перед удалением панели отключите KillSwitch в XKeen Manager.'
+fi
 private=no
 if [ -e "$prefix/etc/xkm-web" ] || [ -L "$prefix/etc/xkm-web" ]; then
     [ -f "$prefix/etc/xkm-web/managed" ] && [ ! -L "$prefix/etc/xkm-web" ] ||

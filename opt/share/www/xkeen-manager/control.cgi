@@ -106,9 +106,19 @@ cleanup() {
 
 trap cleanup EXIT
 
+guard=off
+if [ -e /opt/etc/xkeen-manager/killswitch.json ]; then
+    guard=$(/opt/etc/xkeen-manager/guard.sh prepare) ||
+        reply "409 Conflict" "KillSwitch: правила защиты не подтверждены. Переключение отменено."
+    case "$guard" in selective|strict) ;; *) reply "409 Conflict" "KillSwitch: неизвестный режим" ;; esac
+fi
+
 if [ "$action" = disconnect ]; then
     cmp -s "$file" "$ACTIVE" ||
         reply "409 Conflict" "Профиль больше не активен"
+fi
+
+if [ "$action" = disconnect ] && [ "$guard" = off ]; then
     rm -f "$owner" || reply "500 Internal Server Error" "Ошибка сброса автовозврата"
     /opt/etc/xkeen-manager/traffic.sh --locked >/opt/var/log/xkeen-manager-traffic.log 2>&1 || : # XKM_TRAFFIC_HOOK
     if XKEEN_FOREGROUND=1 /opt/sbin/xkeen -stop 9>&- >"$LOG" 2>&1 && ! pidof xray >/dev/null 2>&1; then
@@ -126,8 +136,29 @@ helper=/opt/etc/xkeen-manager/v140/backend/xray-config-snapshot.sh
 . "$helper"
 original="$dir/.original-outbounds"
 copy_xray_config_snapshot "$BASE/configs" "$dir" 04_outbounds.json "$original" &&
-cp "$file" "$dir/04_outbounds.json" ||
-    reply "500 Internal Server Error" "Ошибка копирования"
+{
+    if [ "$action" = disconnect ]; then
+        # Keep the transparent proxy and routing rules, remove VPN credentials.
+        # Reject custom layouts rather than leaving an unrecognised exit.
+        cmp -s "$original" "$file" && jq -e --arg mode "$guard" '
+            select((.outbounds|length)==2 and
+                any(.outbounds[]; .tag=="direct" and .protocol=="freedom") and
+                any(.outbounds[]; .tag=="vless-reality" and .protocol=="vless")) |
+            {outbounds:[.outbounds[] |
+                if .tag=="direct" and $mode=="selective" then .
+                else {tag:.tag,protocol:"blackhole",settings:{}} end]}
+        ' "$original" > "$dir/04_outbounds.json"
+    else
+        if [ "$guard" != off ]; then
+            jq -e '(.outbounds|length)==2 and
+                any(.outbounds[];.tag=="direct" and .protocol=="freedom") and
+                any(.outbounds[];.tag=="vless-reality" and .protocol=="vless")' "$file" >/dev/null ||
+                reply "409 Conflict" "KillSwitch: неподдерживаемые выходы профиля"
+        fi
+        cp "$file" "$dir/04_outbounds.json"
+    fi
+} ||
+    reply "500 Internal Server Error" "Не удалось подготовить конфигурацию Xray"
 
 if ! XRAY_LOCATION_ASSET="$BASE/dat" \
      /opt/sbin/xray run -test -confdir "$dir" >/dev/null 2>&1; then
@@ -183,6 +214,13 @@ if restart_xkeen "$old_pid"; then
         boot=$(cat /proc/sys/kernel/random/boot_id) && [ -n "$boot" ] &&
             printf '%s\n' "$boot $new_pid $XKM_FAILOVER_FROM_HASH $XKM_FAILOVER_TO_HASH" > "$owner" ||
             echo 'Cannot record automatic backup session' >>"$LOG"
+    fi
+    if [ "$guard" != off ]; then
+        /opt/etc/xkeen-manager/guard.sh prepare >/dev/null ||
+            reply "503 Service Unavailable" "Xray перезапущен, но правила KillSwitch не подтверждены"
+    fi
+    if [ "$action" = disconnect ]; then
+        reply "200 OK" "VPN отключён. KillSwitch включён"
     fi
     reply "200 OK" "Перезапуск XKeen завершён"
 fi
