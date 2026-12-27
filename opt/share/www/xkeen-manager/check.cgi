@@ -36,6 +36,14 @@ case "$name" in
 esac
 
 file="/opt/etc/xray/04_outbounds_${name}.bak"
+dashboard=false
+printf '%s' "$body" | jq -e '.dashboard == true' >/dev/null 2>&1 && dashboard=true
+
+dashboard_allowed() {
+    { [ ! -f "$DIR/failover.json" ] || jq -e '.enabled == false' "$DIR/failover.json" >/dev/null 2>&1; } &&
+    pidof xray >/dev/null 2>&1 &&
+    cmp -s "$file" /opt/etc/xray/configs/04_outbounds.json
+}
 
 # Only the scheduled failover job may wait. A probe takes up to 30 s,
 # while the statistics writer has an 8 s Xray timeout. Keep manual checks fast.
@@ -85,6 +93,18 @@ acquire 9 10 || reply "409 Conflict" "Другая операция уже вы�
 fingerprint=$(md5sum "$file") ||
     reply "500 Internal Server Error" "Ошибка чтения профиля"
 fingerprint=${fingerprint%% *}
+
+# Both locks are held. Concurrent tabs either see a busy probe or reuse its result.
+started=$(date +%s)
+if [ "$dashboard" = true ]; then
+    dashboard_allowed || reply "200 OK" "skipped"
+    if jq -e --arg name "$name" --arg hash "$fingerprint" --argjson now "$started" '
+        .[$name] | select(.fingerprint == $hash) |
+        ($now - (.started_at // .checked_at)) as $age | $age >= 0 and $age < 60
+    ' "$RESULTS" >/dev/null 2>&1; then
+        reply "200 OK" "cached"
+    fi
+fi
 
 jq '{
     log:{loglevel:"warning"},
@@ -168,11 +188,16 @@ acquire 9 10 ||
     [ "$fingerprint" = "${current_fingerprint%% *}" ] ||
     reply "409 Conflict" "Профиль изменён во время проверки, результат пропущен"
 
+if [ "$dashboard" = true ]; then
+    dashboard_allowed || reply "200 OK" "skipped"
+fi
+
 tmp=$(mktemp "$DIR/.results.XXXXXX") ||
     reply "500 Internal Server Error" "Ошибка создания файла"
 
 jq --arg name "$name" \
    --arg fingerprint "$fingerprint" \
+   --argjson started_at "$started" \
    --argjson available "$available" \
    --argjson latency "$latency" \
    --argjson checked_at "$(date +%s)" \
@@ -181,6 +206,7 @@ jq --arg name "$name" \
        history:(($old + [{at:$checked_at,ms:$latency}])[-32:]),
        available:$available,
        latency:$latency,
+       started_at:$started_at,
        checked_at:$checked_at,
        fingerprint:$fingerprint
    }' "$RESULTS" > "$tmp" &&

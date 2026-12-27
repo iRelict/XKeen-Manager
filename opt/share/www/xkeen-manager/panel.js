@@ -283,13 +283,23 @@ function sync(){
  }else{
   failText.textContent=fail.dataset.enabled==='false'?offLabel:failDefault;
  }
- activeLabel.replaceChildren(icon(glyphs[0]),node('span','',current?text('VPN подключён','VPN connected'):text('VPN отключён','VPN disconnected')));
+ const health = current?.dataset.health;
+ let description = text('VPN отключён','VPN disconnected');
+ if(current){
+  if(health==='online') description=text('VPN подключён','VPN connected');
+  else if(health==='offline') description=text('VPN недоступен','VPN unreachable');
+  else description='VPN · '+current.dataset.healthLabel;
+ }
+ activeLabel.style.color=current?q('.dot',current.cells[3]).style.backgroundColor:'var(--muted)';
+ activeLabel.replaceChildren(icon(glyphs[0]),node('span','',description));
  activeName.textContent=current?q('.name',current).value:'—';
  activeInfo.replaceChildren();
  if(current){
  const badge=q('.xkm-failover-role',current);
  if(badge)activeInfo.append(node('span','pill17',badge.textContent));
  activeInfo.append(node('span','',xkmT('latency')+' · '+current.cells[5].textContent));
+ const checked=q('small',current.cells[3]);
+ if(checked)activeInfo.append(node('span','',text('Проверка · ','Checked · ')+checked.textContent));
  const note=q('input',current.cells[6]).value;if(note)activeInfo.append(node('span','',note));
  }
 }
@@ -782,7 +792,7 @@ function settings(){
 
 
 window.panelUI={profile,sync,traffic,routing,profiles,groups,tab,sources,sourceTab};
-for(const row of all('#profiles tr'))profile(row,{name:row.dataset.profile,active:row.classList.contains('active'),title:q('.name',row).value});
+for(const row of all('#profiles tr'))profile(row,row.profileData||{name:row.dataset.profile,active:row.classList.contains('active'),title:q('.name',row).value});
 sync();traffic();
 new MutationObserver(()=>{statusNode.hidden=!!q('#profiles tr')&&[xkmT('active_profile'),xkmT('no_active_profile')].some(s=>statusNode.textContent.startsWith(s))}).observe(statusNode,{childList:true});
 if(q('#profiles tr'))statusNode.hidden=true;

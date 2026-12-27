@@ -112,7 +112,7 @@ input{width:100%;min-width:110px;background:#151515;color:#e5e9f0;border:1px sol
 <script src="metadata.js?v=1.7.0-7"></script>
 <script src="configs.js?v=1.7.0-9a"></script>
 <script src="import.js?v=1.7.0-9a"></script>
-<script src="checks.js?v=1.7.0-7"></script>
+<script src="checks.js?v=1.7.1-dev1"></script>
 <script src="highlight.js?v=1.7.0-7"></script>
 <script src="traffic.js?v=1.7.0-12"></script>
 <script>
@@ -164,6 +164,7 @@ async function loadProfiles(){
                 btn.classList.add("profile-connect");
                 btn.onclick = () => switchProfile(p.name, p.active ? 'disconnect' : 'connect');
             }
+            row.profileData=p;
             enableCheckActions(row, p);
             tbody.appendChild(row);
             window.panelUI?.profile(row, p);
@@ -171,6 +172,7 @@ async function loadProfiles(){
 
         window.xkmPaintFailoverRoles?.();
         window.panelUI?.sync();
+        startActiveChecks(profiles);
         const active=profiles.find(p=>p.active);
         status.textContent=active
             ? xkmT("active_profile")+active.title
@@ -178,6 +180,7 @@ async function loadProfiles(){
 
     } catch(e){
         status.textContent=xkmT("load_error_2")+e.message;
+        if (!startedMonitoring) scheduleRefresh(checkInterval);
     }
 }
 
@@ -204,6 +207,6 @@ loadProfiles();
 </dialog>
 <script src="certificate.js?v=1.7.0-9a"></script>
 <script src="updates.js?v=1.7.0-9a"></script>
-<script src="panel.js?v=1.7.0-13"></script>
+<script src="panel.js?v=1.7.1-dev1"></script>
 </body>
 </html>

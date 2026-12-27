@@ -226,6 +226,80 @@ async function run(browser) {
     assert.deepEqual(errors,[]);
     console.log('PASS live category colors, aliases and rule order');
     console.log('PASS first run, hidden counter, reset cancellation and confirmation');
+
+    // Drive the real dashboard with a simulated router clock and visibility.
+    const active = responses['profiles.cgi'][0];
+    const failover = responses['failover.cgi'].config;
+    failover.enabled = false;
+    active.failoverEnabled = false;
+    active.serverTime = 1800000000;
+    active.check = null;
+    let probes = 0;
+    let complete;
+    await page.route(origin+'check.cgi', async route => {
+        probes++;
+        assert.deepEqual(route.request().postDataJSON(), {name:'A',dashboard:true});
+        await new Promise(resolve => { complete = resolve; });
+        active.check = {available:false, latency:null, checked_at:active.serverTime};
+        await route.fulfill({json:{available:false}});
+    });
+    await page.clock.install();
+    const firstProbe = page.waitForRequest(origin+'check.cgi');
+    await page.goto(origin+'index.html?xkm-language=ru');
+    await firstProbe;
+    const health = state => page.locator('#profiles tr.active[data-health='+state+']').waitFor();
+    await health('checking');
+    await page.getByText('VPN · Проверяем…',{exact:true}).waitFor();
+    assert.equal(probes,1);
+    complete();
+    await health('offline');
+    await page.getByText('VPN недоступен',{exact:true}).waitFor();
+    await page.waitForFunction(()=>!statusRefreshing);
+    const visibility = hidden => page.evaluate(value => {
+        Object.defineProperty(document,'hidden',{configurable:true,value});
+        document.dispatchEvent(new Event('visibilitychange'));
+    },hidden);
+    await visibility(true);
+    active.serverTime += 20;
+    await visibility(false);
+    await page.waitForFunction(()=>!statusRefreshing);
+    assert.equal(probes,1);
+    active.serverTime += 40;
+    const second = page.waitForRequest(origin+'check.cgi');
+    await page.clock.fastForward(41000);
+    await second;
+    await health('checking');
+    assert.equal(probes,2);
+    complete();
+    await health('offline');
+    await page.waitForFunction(()=>!statusRefreshing);
+    await visibility(true);
+    active.serverTime += 120;
+    await page.clock.fastForward(120000);
+    assert.equal(probes,2);
+    await health('unknown');
+    const resumed = page.waitForRequest(origin+'check.cgi');
+    await visibility(false);
+    await resumed;
+    await health('checking');
+    assert.equal(probes,3);
+    complete();
+    await health('offline');
+    await page.waitForFunction(()=>!statusRefreshing);
+    await visibility(true);
+    failover.enabled = active.failoverEnabled = true;
+    active.check = {available:true,latency:35,checked_at:active.serverTime};
+    await visibility(false);
+    await health('online');
+    await page.getByText('VPN подключён',{exact:true}).waitFor();
+    await page.waitForFunction(()=>!statusRefreshing);
+    active.serverTime += 120;
+    await page.clock.fastForward(120000);
+    await health('unknown');
+    await page.waitForFunction(()=>!statusRefreshing);
+    assert.equal(probes,3);
+    assert.deepEqual(errors,[]);
+    console.log('PASS active probe, status, visibility, freshness and failover');
 }
 
 (async()=>{

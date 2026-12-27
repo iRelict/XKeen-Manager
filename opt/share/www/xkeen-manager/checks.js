@@ -20,16 +20,18 @@ checkAllButton.onclick = () => {
     );
 };
 
-async function checkRequest(name) {
+async function checkRequest(name, dashboard = false) {
     const response = await fetch('check.cgi', {
         method:'POST',
         headers:{
             'Content-Type':'application/json',
             'X-XKeen-Manager':'1'
         },
-        body:JSON.stringify({name})
+        signal: dashboard ? AbortSignal.timeout(35000) : undefined,
+        body:JSON.stringify(dashboard ? {name, dashboard} : {name})
     });
 
+    if (dashboard) return response;
     const result = await response.json();
 
     if (!response.ok) throw new Error(xkmApiMessage(result.message));
@@ -38,70 +40,70 @@ async function checkRequest(name) {
 function enableCheckActions(row, profile) {
     row.dataset.profile = profile.name;
 
-    const cell = row.cells[3];
-    const delay = row.cells[5];
     const btn = row.cells[8].querySelector('button');
-
     btn.disabled = checking;
     btn.onclick = () => checkProfiles([profile.name]);
-
-    cell.replaceChildren();
-
-    const dot = document.createElement('span');
-    dot.className = 'dot';
-
-    let label = profile.active ? xkmT("active") : xkmT("untested");
-
-    if (profile.active) dot.style.background = '#28df71';
-
-    if (profile.check) {
-        const c = profile.check;
-        const state = c.available ? xkmT("reachable") : xkmT("unreachable");
-
-        label = profile.active ? xkmT("active_2") + state : state;
-
-        dot.style.background = c.available ? '#28df71' : '#f06464';
-
-        delay.textContent = c.latency === null
-            ? '—'
-            : xkmNumber(c.latency) + xkmT("ms");
-
-        const checkedAt = new Date(c.checked_at * 1000);
-
-        cell.title = xkmT("last_independent_check") +
-            checkedAt.toLocaleString(xkmLocale());
-
-        if (Date.now() - checkedAt.getTime() > 90 * 60 * 1000) {
-            dot.style.background = '#e4b83a';
-            label += xkmT("stale");
-        }
-
-        delay.title = xkmT("https_request_time_through_the_profile");
-
-        cell.append(dot, document.createTextNode(label));
-
-        const timestamp = document.createElement('small');
-
-        timestamp.style.cssText =
-            'display:block;margin:5px 0 0 18px;font-size:11px;color:#99a7b8';
-
-        timestamp.textContent = checkedAt.toLocaleString(xkmLocale(), {
-            day:'2-digit',
-            month:'2-digit',
-            hour:'2-digit',
-            minute:'2-digit'
-        });
-
-        cell.appendChild(timestamp);
-
-    } else {
-        cell.append(dot, document.createTextNode(label));
-    }
+    paintCheck(row, profile);
 
     if (checking) {
         row.querySelectorAll('button').forEach(b => b.disabled = true);
         row.querySelectorAll('input').forEach(i => i.readOnly = true);
     }
+}
+
+const checkInterval = 60;
+const activeExpiry = 90; // One minute plus the two HTTPS timeouts and Xray startup.
+
+function paintCheck(row, profile) {
+    const cell = row.cells[3];
+    const delay = row.cells[5];
+    const result = profile.check;
+    const age = routerNow(profile) - result?.checked_at;
+    const ru = document.documentElement.lang === 'ru';
+    const dot = document.createElement('span');
+    dot.className = 'dot';
+    let state = 'unknown';
+    let message = xkmT('untested');
+    let color = '#99a7b8';
+
+    if (profile.active && pendingProfile === profile.name) {
+        state = 'checking';
+        message = ru ? 'Проверяем…' : 'Checking…';
+        color = '#e4b83a';
+    } else if (result?.checked_at) {
+        if (profile.active && (age < 0 || age >= activeExpiry)) {
+            message = ru ? 'Данные устарели' : 'Outdated';
+        } else {
+            state = result.available ? 'online' : 'offline';
+            message = result.available ? xkmT('reachable') : xkmT('unreachable');
+            color = result.available ? '#28df71' : '#f06464';
+            if (!profile.active && age > 90 * 60) {
+                color = '#e4b83a';
+                message += xkmT('stale');
+            }
+        }
+    }
+
+    row.dataset.health = state;
+    row.dataset.healthLabel = message;
+    dot.style.backgroundColor = color;
+    cell.replaceChildren(dot, (profile.active ? xkmT('active_2') : '') + message);
+    cell.removeAttribute('title');
+    delay.removeAttribute('title');
+    delay.textContent = '—';
+    if (!result?.checked_at) return;
+    if (state === 'online' && result.latency != null) {
+        delay.textContent = xkmNumber(result.latency) + xkmT('ms');
+        delay.title = xkmT('https_request_time_through_the_profile');
+    }
+    const checkedAt = new Date(result.checked_at * 1000);
+    cell.title = xkmT('last_independent_check') + checkedAt.toLocaleString(xkmLocale());
+    const timestamp = document.createElement('small');
+    timestamp.style.cssText = 'display:block;margin:5px 0 0 18px;font-size:11px;color:#99a7b8';
+    timestamp.textContent = checkedAt.toLocaleString(xkmLocale(), {
+        day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit'
+    });
+    cell.appendChild(timestamp);
 }
 
 async function checkProfiles(names) {
@@ -150,6 +152,8 @@ async function checkProfiles(names) {
             }
 
             try {
+                // A manual batch shares the single test port with the dashboard.
+                if (dashboardRequest) await dashboardRequest.catch(() => {});
                 await checkRequest(name);
             } catch (e) {
                 errors.push(title + ': ' + e.message);
@@ -219,61 +223,119 @@ async function checkProfiles(names) {
     update();
 })();
 
-/* STATUS REFRESH */
+/* Reading saved results never starts a probe by itself. */
+let pendingProfile = '';
+let dashboardRequest;
 let statusRefreshing = false;
+let startedMonitoring = false;
+let nextRefresh;
+let expiryTimer;
 
-async function refreshCheckStatuses() {
-    if (checking || switching || statusRefreshing || document.hidden) return;
+function routerNow(profile) {
+    return profile.serverTime == null ? Date.now() / 1000 :
+        profile.serverTime + (Date.now() - (profile.receivedAt ?? Date.now())) / 1000;
+}
 
-    statusRefreshing = true;
-
-    try {
-        const response = await fetch('profiles.cgi', {cache: 'no-store'});
-        if (!response.ok) return;
-
-        const profiles = await response.json();
-
-        if (checking || switching) return;
-
-        const byName = new Map(profiles.map(p => [p.name, p]));
-        const activeNames = new Set(profiles.filter(p => p.active).map(p => p.name));
-        const displayedActive = [...document.querySelectorAll('#profiles tr.active')];
-        if (activeNames.size !== displayedActive.length || displayedActive.some(row => !activeNames.has(row.dataset.profile))) {
-            if (!document.activeElement?.matches('#profiles input')) await loadProfiles();
-            return;
-        }
-
-        for (const row of document.querySelectorAll('#profiles tr')) {
-            const profile = byName.get(row.dataset.profile);
-            if (!profile) continue;
-
-            const active = row.classList.contains('active');
-
-            if (active !== profile.active) continue;
-
-            const copy = row.cloneNode(true);
-
-            copy.cells[5].textContent = '—';
-            copy.cells[3].removeAttribute('title');
-            copy.cells[5].removeAttribute('title');
-
-            enableCheckActions(copy, profile);
-            row.profileData=profile;
-
-            for (const i of [3, 5]) {
-                row.cells[i].replaceChildren(...copy.cells[i].childNodes);
-                row.cells[i].title = copy.cells[i].title;
-            }
-        }
-    } catch (e) {
-        console.warn('Status refresh:', e);
-    } finally {
-        statusRefreshing = false;
+function scheduleRefresh(seconds) {
+    clearTimeout(nextRefresh);
+    if (!document.hidden) {
+        nextRefresh = setTimeout(() => refreshCheckStatuses(true), seconds * 1000);
     }
 }
 
-setInterval(refreshCheckStatuses, 60000);
+function expireActiveStatus() {
+    clearTimeout(expiryTimer);
+    const row = document.querySelector('#profiles tr.active');
+    const profile = row?.profileData;
+    if (!profile?.check?.checked_at) return;
+    const remaining = profile.check.checked_at + activeExpiry - routerNow(profile);
+    if (remaining > 0 && remaining <= activeExpiry) {
+        expiryTimer = setTimeout(() => {
+            if (row.isConnected && row.profileData === profile) paintCheck(row, profile);
+        }, remaining * 1000 + 50);
+    }
+}
+
+function startActiveChecks(profiles) {
+    for (const profile of profiles) profile.receivedAt = Date.now();
+    expireActiveStatus();
+    if (startedMonitoring) return;
+    startedMonitoring = true;
+    if (!document.hidden) refreshCheckStatuses(true, profiles);
+}
+
+async function readProfiles() {
+    const response = await fetch('profiles.cgi', {cache:'no-store', signal:AbortSignal.timeout(10000)});
+    if (!response.ok) throw Error(response.status);
+    const profiles = await response.json();
+    for (const profile of profiles) profile.receivedAt = Date.now();
+    return profiles;
+}
+
+async function updateRows(profiles) {
+    if (checking || switching) return;
+    const byName = new Map(profiles.map(p => [p.name, p]));
+    const active = profiles.filter(p => p.active);
+    const displayed = [...document.querySelectorAll('#profiles tr.active')];
+    if (active.length !== displayed.length || displayed.some(row => !byName.get(row.dataset.profile)?.active)) {
+        if (!document.activeElement?.matches('#profiles input')) await loadProfiles();
+        return;
+    }
+    for (const row of document.querySelectorAll('#profiles tr')) {
+        const profile = byName.get(row.dataset.profile);
+        if (!profile) continue;
+        row.profileData = profile;
+        paintCheck(row, profile);
+    }
+    expireActiveStatus();
+}
+
+async function refreshCheckStatuses(monitor = false, initial) {
+    if (document.hidden) return;
+    if (checking || switching || statusRefreshing) {
+        if (monitor) scheduleRefresh(5);
+        return;
+    }
+    statusRefreshing = true;
+    let delay = checkInterval;
+    let profiles;
+    try {
+        profiles = initial || await readProfiles();
+        const active = profiles.find(p => p.active);
+        if (monitor && active?.failoverEnabled && active.check?.checked_at) {
+            // Read the cron result before the previous sample expires.
+            const age = routerNow(active) - active.check.checked_at;
+            if (age >= 0 && age < activeExpiry) delay = Math.min(checkInterval, Math.max(10, checkInterval + 5 - age));
+        }
+        if (monitor && active?.failoverEnabled === false && !document.hidden && !checking && !switching) {
+            const age = routerNow(active) - (active.check?.started_at ?? active.check?.checked_at);
+            if (age >= 0 && age < checkInterval) {
+                delay = Math.max(1, checkInterval - age);
+            } else {
+                pendingProfile = active.name;
+                await updateRows(profiles);
+                if (!document.hidden && !checking && !switching) {
+                    const started = Date.now();
+                    dashboardRequest = checkRequest(active.name, true);
+                    const response = await dashboardRequest;
+                    if (response.status === 409) delay = 5;
+                    else if (response.ok) delay = Math.max(1, checkInterval - (Date.now() - started) / 1000);
+                    profiles = await readProfiles();
+                }
+            }
+        }
+    } catch (error) {
+        console.warn('Status refresh:', error);
+    } finally {
+        dashboardRequest = undefined;
+        pendingProfile = '';
+        statusRefreshing = false;
+        if (monitor) scheduleRefresh(delay);
+        if (profiles) await updateRows(profiles);
+    }
+}
 
 document.addEventListener('visibilitychange', () => {
-    if (!document.hidden) refreshCheckStatuses();
+    clearTimeout(nextRefresh);
+    if (!document.hidden) refreshCheckStatuses(true);
 });
