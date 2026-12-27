@@ -1,6 +1,6 @@
-# XKeen Manager v1.7.0
+# XKeen Manager v1.7.1
 
-[Установка](#установка-и-обновление) · [Скриншоты](#скриншоты) · [Инструкция](INSTALL.md) · [Релиз 1.7.0](https://github.com/iRelict/XKeen-Manager/releases/tag/v1.7.0) · [Форум Keenetic](https://forum.keenetic.ru/topic/31891-xkeen-manager-%E2%80%94-%D0%BF%D1%80%D0%BE%D1%81%D1%82%D0%BE%D0%B9-%D0%B2%D0%B5%D0%B1-%D0%B8%D0%BD%D1%82%D0%B5%D1%80%D1%84%D0%B5%D0%B9%D1%81-%D0%B4%D0%BB%D1%8F-%D1%83%D0%BF%D1%80%D0%B0%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D1%8F-xkeen-%D0%BD%D0%B0-keenetic-netcraze/) · [English](README.en.md)
+[Установка](#установка-и-обновление) · [Скриншоты](#скриншоты) · [Инструкция](INSTALL.md) · [Релиз 1.7.1](https://github.com/iRelict/XKeen-Manager/releases/tag/v1.7.1) · [Форум Keenetic](https://forum.keenetic.ru/topic/31891-xkeen-manager-%E2%80%94-%D0%BF%D1%80%D0%BE%D1%81%D1%82%D0%BE%D0%B9-%D0%B2%D0%B5%D0%B1-%D0%B8%D0%BD%D1%82%D0%B5%D1%80%D1%84%D0%B5%D0%B9%D1%81-%D0%B4%D0%BB%D1%8F-%D1%83%D0%BF%D1%80%D0%B0%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D1%8F-xkeen-%D0%BD%D0%B0-keenetic-netcraze/) · [English](README.en.md)
 
 **XKeen Manager** — веб-панель для управления XKeen и Xray на роутерах Keenetic и Netcraze. В браузере можно добавить VPN-профиль, проверить соединение и выбрать, какие сайты открывать через VPN. Для повседневной настройки не нужно править JSON вручную.
 
@@ -12,11 +12,9 @@
 
 **Понадобятся** Entware, установленный XKeen с ядром Xray и SSH-доступ к Entware под `root`. Подойдёт и свежая установка XKeen со штатными заготовками конфигурации. Сначала [сохраните настройки роутера и XKeen](INSTALL.md#перед-запуском) и [проверьте свободное место](INSTALL.md#базы-при-установке-и-обновлении).
 
-Скопируйте блок целиком и выполните в SSH на роутере. Команда загружает установщик **1.7.0** с GitHub и проверяет его SHA-256 перед запуском.
+Скопируйте блок целиком и выполните в SSH на роутере. Команда загружает установщик **1.7.1** с GitHub и проверяет его SHA-256 перед запуском.
 
-```sh
-sh -c 'set -eu;umask 077;export PATH=/opt/bin:/opt/sbin:$PATH;f=$(mktemp /opt/tmp/xkm.XXXXXX);trap "rm -f \"$f\"" EXIT;u=https://github.com/iRelict/XKeen-Manager/releases/download/v1.7.0/xkeen-manager-v1.7.0-setup.sh;if command -v curl >/dev/null;then curl -q -fSL --max-time 120 --proto =https --proto-redir =https -o "$f" "$u";else wget -O "$f" "$u";fi;echo "287bc062b9ffc7c98e03ffbdd106393fb1d485977b81ffdfd9569e5101ccb1c3  $f"|sha256sum -c - && sh "$f"'
-```
+[Скачать команду для SSH](https://github.com/iRelict/XKeen-Manager/releases/download/v1.7.1/xkeen-manager-v1.7.1-command.txt)
 
 - **Первая установка.** Укажите локальный IPv4-адрес роутера, выберите свободный порт HTTPS (по умолчанию `8443`) и задайте пароль панели для `admin`. Откройте адрес, который напечатает мастер, и [сверьте отпечаток сертификата](HTTPS.md) перед входом.
 - **Если VPN ещё не настроен**, откройте ссылку первого запуска из SSH, добавьте ссылку `vless://` или JSON с одним выходом VLESS, выберите режим ниже и нажмите **«Проверить и запустить»**. [Подробнее о первом подключении](INSTALL.md#первый-vpn-после-чистой-установки-xkeen).
@@ -98,7 +96,7 @@ sh -c 'set -eu;umask 077;export PATH=/opt/bin:/opt/sbin:$PATH;f=$(mktemp /opt/tm
 
 Если попробовали панель на другом роутере, поделитесь результатом [на форуме Keenetic](https://forum.keenetic.ru/topic/31891-xkeen-manager-%E2%80%94-%D0%BF%D1%80%D0%BE%D1%81%D1%82%D0%BE%D0%B9-%D0%B2%D0%B5%D0%B1-%D0%B8%D0%BD%D1%82%D0%B5%D1%80%D1%84%D0%B5%D0%B9%D1%81-%D0%B4%D0%BB%D1%8F-%D1%83%D0%BF%D1%80%D0%B0%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D1%8F-xkeen-%D0%BD%D0%B0-keenetic-netcraze/) или [в GitHub Issues](https://github.com/iRelict/XKeen-Manager/issues). Укажите модель, версии ПО, шаги и текст ошибки. Удалите из сообщения адреса, ключи и токены. Не прикладывайте файл экспорта.
 
-[Новое в 1.7.0](RELEASE_NOTES.md) · [История изменений](CHANGELOG.md) · [Локальные проверки](INSTALL.md#локальные-проверки)
+[Новое в 1.7.1](RELEASE_NOTES.md) · [История изменений](CHANGELOG.md) · [Локальные проверки](INSTALL.md#локальные-проверки)
 
 ## Лицензия
 
