@@ -1,38 +1,45 @@
 # XKeen Manager v1.7.0
 
-[Русский README](README.md) · [Detailed guide in Russian](INSTALL.md) · [Changelog](CHANGELOG.md) · [Screenshots](#screenshots) · [MIT license](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md)
+[Русский](README.md) · [Setup](#one-command-setup) · [Screenshots](#screenshots) · [Release 1.7.0](https://github.com/iRelict/XKeen-Manager/releases/tag/v1.7.0) · [Keenetic forum (Russian)](https://forum.keenetic.ru/topic/31891-xkeen-manager-%E2%80%94-%D0%BF%D1%80%D0%BE%D1%81%D1%82%D0%BE%D0%B9-%D0%B2%D0%B5%D0%B1-%D0%B8%D0%BD%D1%82%D0%B5%D1%80%D1%84%D0%B5%D0%B9%D1%81-%D0%B4%D0%BB%D1%8F-%D1%83%D0%BF%D1%80%D0%B0%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D1%8F-xkeen-%D0%BD%D0%B0-keenetic-netcraze/) · [Changelog](CHANGELOG.md)
 
-XKeen Manager is a local web interface for an existing XKeen and Xray setup on Keenetic and Netcraze devices with Entware. The interface uses lighttpd and CGI. You can switch between Russian and English, and the browser remembers your choice.
+**XKeen Manager** runs on Keenetic and Netcraze routers with Entware, XKeen and Xray. Use a browser on your home network to add VPN profiles, check connections and route individual sites without editing JSON by hand. The interface supports English and Russian. Your browser remembers the language you choose.
 
-## [One-command setup](INSTALL.md#мастер-установки-одной-командой)
+![Dashboard showing the active VPN, latency, monthly traffic and failover status](docs/screenshots/ru/vpn-profiles.png)
 
-Copy the entire line from the [v1.7.0 command file](https://github.com/iRelict/XKeen-Manager/releases/download/v1.7.0/xkeen-manager-v1.7.0-command.txt) and run it as `root` in an interactive Entware SSH session on the router. Back up your configuration first.
+## One-command setup
 
-Run `sh install.sh auto` inside the extracted package for a first install or an upgrade. It checks Entware dependencies, preserves existing HTTPS and keeps custom cron intervals.
+Install Entware and XKeen with the Xray core first. A fresh XKeen install with both stock configuration templates also works. [Back up the router and XKeen](INSTALL.md#перед-запуском), check the available space on `/opt` and open an interactive Entware SSH session as `root`. Copy the entire line. It verifies the 1.7.0 installer against its SHA-256 digest before running it.
 
-## Quick start
+```sh
+sh -c 'set -eu;umask 077;export PATH=/opt/bin:/opt/sbin:$PATH;f=$(mktemp /opt/tmp/xkm.XXXXXX);trap "rm -f \"$f\"" EXIT;u=https://github.com/iRelict/XKeen-Manager/releases/download/v1.7.0/xkeen-manager-v1.7.0-setup.sh;if command -v curl >/dev/null;then curl -q -fSL --max-time 120 --proto =https --proto-redir =https -o "$f" "$u";else wget -O "$f" "$u";fi;echo "287bc062b9ffc7c98e03ffbdd106393fb1d485977b81ffdfd9569e5101ccb1c3  $f"|sha256sum -c - && sh "$f"'
+```
 
-Download **`xkeen-manager-v1.7.0.tar.gz`** and the matching `.sha256` file. Verify the archive with `sha256sum -c xkeen-manager-v1.7.0.tar.gz.sha256`. Back up your configuration and follow the [installation checklist](INSTALL.md#перед-запуском). Run one command from the extracted directory:
+- **First install.** Enter the router's LAN IPv4 address, choose an available HTTPS port (default `8443`) and set a password for the panel's `admin` account. Open the URL printed by the wizard. [Verify the certificate fingerprint](HTTPS.md) before signing in.
+- **First connection.** If the wizard prints a first-run link, open it, select a saved profile or add a `vless://` link or JSON with one VLESS outbound. Choose a routing mode and run the connection test to start XKeen.
+- **Upgrade.** Run the same command, type **1** and press Enter. Pressing Enter alone exits. Refresh with **Ctrl+F5** and check the version in the footer, VPN profiles and routes. The wizard preserves existing HTTPS credentials and custom cron intervals.
+- **Manual download.** Verify the release archive with `sha256sum -c xkeen-manager-v1.7.0.tar.gz.sha256` and extract it to an empty directory. Run `sh install.sh auto` there for the same wizard. See [manual setup](#install-update-and-remove) for existing web servers.
 
-| Task | Command |
-| --- | --- |
-| First install on a working XKeen and Xray system | `sh install.sh install` |
-| Update an existing installation, including 1.6.16, or reinstall with retained state | `sh install.sh update` |
-| Configure HTTPS for an installed panel | `sh install.sh https` |
-| Remove program files and retain user data | `sh uninstall.sh` |
+## Routing and profiles
 
-### What's new in 1.7.0
+| Mode | Through the VPN | Direct |
+| --- | --- | --- |
+| Selective | Selected categories, domains and IPs | Other traffic by default |
+| All foreign traffic | Foreign traffic by default | Russian IPs and local networks |
 
-The dashboard shows VPN speed, traffic dates and failover progress. Source colors follow Xray rule order. Settings include HTTPS profile export and import, a manual update check and an activity log.
+Save routing profiles to switch between rule sets. Applying changes and updating a saved profile are separate actions. Manager preserves the `xkeen_full` policy. On first setup, selective mode enables available Re:filter categories. You can disable individual lists without losing entries, add exceptions and block ads and trackers.
 
-## Features
+- **VPN and traffic.** Test a backup while the active VPN stays connected. View latency, current speed and traffic per profile for the selected period.
+- **[Failover](INSTALL.md#резервирование-vpn).** After three consecutive failures, Manager tests the backup before switching. Optional automatic return requires six successful primary checks in a row at two-minute intervals. Selecting the backup manually keeps it active. Failover alone does not guarantee that traffic is blocked if Xray stops.
+- **GeoSite and GeoIP.** Add a DAT file from disk, the repository catalog or an HTTPS URL with an optional SHA-256 digest. Search by name or country code and hide country entries to find services. Category colors follow Xray rule order and the default route.
+- **Panel settings.** View the certificate and session log. The update button checks stable releases. Find release candidates on [GitHub](https://github.com/iRelict/XKeen-Manager/releases).
 
-- **VPN profiles.** Create and edit profiles, switch VPN connections manually, check availability, and view traffic statistics. [VPN failover](INSTALL.md#резервирование-vpn) switches to a verified backup after three consecutive failures. Optional automatic return requires six consecutive successful checks of the primary VPN at two-minute intervals. Manually selecting the backup keeps it active. Configure [Telegram and SMTP](INSTALL.md#уведомления-о-переключении-vpn) independently.
-- **Routing.** Use `selective` or `foreign` mode, save routing profiles, and apply draft settings separately from updating a saved profile. Assign categories to VPN, direct, block, or disabled. In `foreign` mode, selective VPN assignments are kept for when you return to `selective`.
-- **Custom rules.** Route domains and IPs via VPN, route them directly, or block them. Import and list selection are available for all six fields. Optional ad and tracker blocking uses available DAT categories and the Xray `blackhole` outbound. The routing editor shows the live `private` and `ru` exceptions next to the sources.
-- **DAT sources.** View descriptions and repository links, browse categories, search by country code or name, and validate or update databases. Databases can be removed when nothing depends on them.
+## Export and import settings
 
-## Requirements
+Over HTTPS, open **Panel settings → Export settings**. **The JSON contains plaintext VPN credentials and recipient addresses.** Store it privately. Keep a separate backup of Xray files, DAT databases, certificates, notification secrets and statistics.
+
+Install the required databases and categories on the destination router. Choose **Import settings**, select the JSON and the sections to transfer, then click **Start import**. Existing VPN IDs, routing profile names and list names are skipped. Changes are saved individually. Check the report before refreshing. Live rules are saved as a separate profile. Import leaves the active VPN and routing unchanged. Replacing failover and auto-check settings is optional. Review notification drafts, re-enter secrets and test both channels.
+
+## Requirements for manual installation
 
 - A working Entware installation, existing `/opt/sbin/xkeen` and `/opt/sbin/xray`, a supported `/opt/etc/xray/configs/05_routing.json`, and the DAT files referenced by the routing rules and template in `/opt/etc/xray/dat`.
 - Administrator access to Entware and enough space under `/opt` for the installed files, temporary files, and backup copies. Install and update require `sh`, `jq`, `flock`, and standard filesystem utilities. Removal uses `sh`, `flock`, and filesystem utilities.
@@ -51,34 +58,51 @@ Install and update check `geosite_v2fly.dat` and `geosite_xkm_v2fly-geosite.dat`
 
 Install and update validate the live configuration and the routing template with Xray before writing. If a file cannot be installed or removed, the script attempts to restore affected files and reports the backup location if rollback is incomplete.
 
-Removal keeps the live Xray configuration and DAT files in place. It keeps `99_xkm-category-tail.json` so active rules can still reach `xkm-category-block` on the next Xray start. User profiles, lists, and statistics stay in their original locations. The scripts do not restart XKeen. Disable only the manager's web route and scheduled jobs when removing it.
+Removal keeps the live Xray configuration and DAT files in place. It keeps `99_xkm-category-tail.json` so active rules can still reach `xkm-category-block` on the next Xray start. User profiles, lists, and statistics stay in their original locations. When enabling traffic statistics for the first time, the installer may restart XKeen briefly. Disable only the manager's web route and scheduled jobs when removing it.
 
 ## VPN failover notifications
 
-Open **VPN profiles → VPN failover → VPN failover notifications** over HTTPS. Save Telegram and SMTP separately and use **Send test message** for each channel. The SMTP interface is specific to the device. Leave it on automatic routing unless you need a particular connection. To route outgoing Telegram messages through the active VLESS Reality VPN, run `touch /opt/etc/xkeen-manager/telegram-via-vpn.enabled` via SSH. This mode requires a free loopback port 18082 and stops delivery if the VPN is unavailable. Remove the flag to restore ordinary routing.
+Open **VPN profiles → Notifications** over HTTPS. Choose a device name to identify this router. Save Telegram and SMTP separately and use **Send test message** for each channel. The SMTP interface is specific to the device. Leave it on automatic routing unless you need a particular connection. To route outgoing Telegram messages through the active VLESS Reality VPN, run `touch /opt/etc/xkeen-manager/telegram-via-vpn.enabled` via SSH. This mode requires a free loopback port 18082 and stops delivery if the VPN is unavailable. Remove the flag to restore ordinary routing.
 
 ## Verification
+
+Tested on Keenetic Giga KN-1011 and Netcraze NC-1012. The KN-1011 also completed the upgrade to 1.7.0 and a settings export and import. Other models have limited coverage. [Report an issue](https://github.com/iRelict/XKeen-Manager/issues) without posting credentials or exported files.
 
 The offline suite covers fresh installation, upgrades from 1.6.17 with existing HTTPS and custom cron intervals, repeated runs, and rollback on CGI or crontab failure. See the [test instructions](INSTALL.md#локальные-проверки).
 
 ## Screenshots
 
-The screenshots show an earlier version of the interface with demo data.
+The dashboard above and the screenshots below show the Russian interface on a Netcraze NC-1012 running 1.7.0. Connection addresses are hidden.
 
-### VPN profiles
+<details>
+<summary>Routing, ad blocking and category assignments</summary>
 
-![VPN profiles with sample statuses, latency, and traffic statistics](docs/screenshots/en/vpn-profiles.png)
+![Routing profiles, routing modes and ad blocking counter](docs/screenshots/ru/routing.png)
 
-### Routing
+![Separate actions for GeoSite domains and GeoIP networks](docs/screenshots/ru/routing-categories.png)
 
-![Routing editor with a saved profile, category assignments, and custom rules](docs/screenshots/en/routing.png)
+</details>
 
-### Sources
+<details>
+<summary>Sources, database installation and category search</summary>
 
-![DAT sources with category assignments and a sample custom list](docs/screenshots/en/sources.png)
+![Blue direct routes for private and ru, green VPN routes for Re:filter](docs/screenshots/ru/sources.png)
+
+![Database catalog with V2Fly and Loyalsoldier downloads](docs/screenshots/ru/sources-repository.png)
+
+![GeoIP services with country entries hidden](docs/screenshots/ru/sources-category.png)
+
+</details>
+
+<details>
+<summary>Panel settings, export and import</summary>
+
+<img src="docs/screenshots/ru/panel-settings.png" width="420" alt="Panel settings and transfer options in version 1.7.0">
+
+</details>
 
 ## License
 
 The source code and original materials in this release, including documentation, synthetic test data, screenshots, and the XKeen Manager icon, are available under the [MIT License](LICENSE). See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for the terms of third-party components and DAT databases, and the [provenance record](docs/licensing/PROVENANCE.md) for the origin of release materials.
 
-Project idea: Relict. The code, interface, and icon were created with ChatGPT.
+Relict conceived the project. ChatGPT and Codex assisted with development.
