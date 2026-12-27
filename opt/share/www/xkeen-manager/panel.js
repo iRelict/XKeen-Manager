@@ -490,6 +490,9 @@ const dbSearch=node('input','filter17');dbSearch.type='search';dbSearch.placehol
 const legend=q('.source-routing-hint',sourcePage);
 q('strong',legend).textContent=text('Маршрут категории','Category route');
 const link=q('button',legend);link.before(xkmCategoryStatus.badge('inactive'),node('small','gold17',text('◆ Системная','◆ System')));
+const lockIcon=()=>icon('M5 10h14v11H5z M8 10V7a4 4 0 0 1 8 0v3 M12 14v3');
+const lockLegend=node('small','lockLegend17',text('Используется','In use'));
+lockLegend.prepend(lockIcon());link.before(lockLegend);
 const dbTable=q('.table-wrap',sourcePage);
 const searchEmpty=node('p','muted17',text('Среди установленных баз и добавленных категорий совпадений нет','No matching installed databases or registered categories'));
 searchEmpty.hidden=true;dbTable.before(searchEmpty);
@@ -525,35 +528,64 @@ function filterDatabases(){
 dbSearch.oninput=filterDatabases;
 q('.source-routing-link').addEventListener('click',()=>{search.value='';filter()});
 let sourceRevision=0;
+function categoryReason(item,reason,unknown=false){
+ const remove=q('.category-remove',item);
+ if(!remove)return;
+ remove.disabled=!!reason;
+ if(!reason)return;
+ const message=item.dataset.ref.split(':').pop()+' — '+reason;
+ const info=action('',()=>xkmDialog.alert(message),'categoryLock17');
+ info.append(unknown?icon('M3 12a9 9 0 1 0 18 0 9 9 0 1 0-18 0 M12 8v.1 M12 12v4'):lockIcon());
+ info.title=reason;
+ info.setAttribute('aria-label',message);
+ info.setAttribute('aria-haspopup','dialog');
+ item.title+=' · '+reason;
+ item.append(info);
+}
 async function sources(){
  const revision=++sourceRevision;
  filterDatabases();
  for(const a of all('#source-rows .source-repository')){a.title=a.textContent;a.textContent=text('Репозиторий ↗','Repository ↗')}
  const items=all('#source-rows .category-item');
  for(const item of items){
- const note=q('.category-system-note',item);
- if(note){item.title+=' · '+note.textContent;item.prepend(node('span','gold17','◆'))}
- const remove=q('.category-remove',item);if(remove){remove.title=remove.textContent;remove.textContent='×';remove.disabled=true}
+  item.dataset.baseTitle??=item.title;
+  item.title=item.dataset.baseTitle;
+  q('.categoryLock17',item)?.remove();
+  const note=q('.category-system-note',item);
+  if(note){item.title+=' · '+note.textContent;if(!q('.gold17',item))item.prepend(node('span','gold17','◆'))}
+  const remove=q('.category-remove',item);
+  if(remove){remove.title=xkmT('source_remove_category');remove.textContent='×';remove.disabled=true}
  }
+ const unavailable=text('Не удалось проверить маршруты и профили. Обновите список.','Could not check routes and profiles. Refresh the list.');
  try{
- const [data,presets]=await Promise.all([request17('routing-v140.cgi'),request17('routing-profiles-v140.cgi').catch(()=>null)]);
- const map=xkmCategoryStatus.active(data);
- const refs=o=>[...(o.enabled||[]),...Object.values(o.assignments||{}).flat()].map(s=>s.toLowerCase());
- const locked=new Set([...refs(data),...(presets?.profiles||[]).flatMap(refs)]);
- if(revision!==sourceRevision)return;
- for(const el of items){
- const ref=el.dataset.ref;
- const state=map.get(ref)||'inactive';
- const remove=q('.category-remove',el);
- if(remove){
-  if(!presets){remove.disabled=true;remove.title=xkmT('status_unavailable')}
-  else remove.disabled=state!=='inactive'||locked.has(ref.toLowerCase());
-  if(presets&&remove.disabled){remove.title=text('Категория используется в маршруте или профиле','In use by routing or a profile');el.title+=' · '+remove.title}
- }
- el.dataset.state=state;el.title+=' · '+xkmCategoryStatus.badge(state).textContent;
- }
+  const [data,presets]=await Promise.all([request17('routing-v140.cgi'),request17('routing-profiles-v140.cgi').catch(()=>null)]);
+  if(revision!==sourceRevision)return;
+  const map=xkmCategoryStatus.active(data);
+  const refs=o=>new Set([...(o.enabled||[]),...Object.values(o.assignments||{}).flat()].map(s=>s.toLowerCase()));
+  const live=refs(data),owners=new Map();
+  for(const profile of presets?.profiles||[]){
+   for(const ref of refs(profile)){
+    if(!owners.has(ref))owners.set(ref,[]);
+    owners.get(ref).push(profile.name);
+   }
+  }
+  for(const el of items){
+   const ref=el.dataset.ref.toLowerCase();
+   const state=map.get(ref)||'inactive';
+   const reasons=[];
+   if(live.has(ref)||state!=='inactive')reasons.push(text('Используется в действующем маршруте.','Used by the current route.'));
+   const names=owners.get(ref)||[];
+   if(names.length){
+    const label=names.length===1?text('Используется в профиле ','Used by profile '):text('Используется в профилях ','Used by profiles ');
+    reasons.push(label+names.map(n=>text('«'+n+'»','“'+n+'”')).join(', ')+'.');
+   }
+   const unknown=!Array.isArray(presets?.profiles);
+   if(unknown)reasons.push(unavailable);
+   categoryReason(el,reasons.join(' '),unknown&&!live.has(ref)&&state==='inactive');
+   el.dataset.state=state;el.title+=' · '+xkmCategoryStatus.badge(state).textContent;
+  }
  }catch{
- if(revision===sourceRevision)for(const el of items){el.dataset.state='unknown';el.title+=' · '+xkmT('status_unavailable')}
+  if(revision===sourceRevision)for(const el of items){el.dataset.state='unknown';categoryReason(el,unavailable,true)}
  }
 }
 

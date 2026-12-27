@@ -307,3 +307,9 @@ dialog .plot17{height:115px}
 .x17 .prefs17 .tools17 button{min-width:0;white-space:normal;overflow-wrap:anywhere}
 .x17 .prefs17>p:empty{display:none}
 @media(max-width:520px){.x17 .versionRow17 button{width:100%}.x17 .prefs17 .tools17 button{padding:9px 5px}}
+
+.x17 #xkm-sources .category-item .categoryLock17,.x17 .lockLegend17{display:inline-flex;align-items:center;justify-content:center;gap:4px}
+.x17 #xkm-sources .category-item .categoryLock17{background:none;color:inherit;border:0;padding:0;width:24px;height:24px;min-height:0;margin:-3px -4px -3px -2px;cursor:help;border-radius:5px}
+.x17 #xkm-sources .category-item .categoryLock17:is(:hover,:focus-visible){background:#ffffff24;outline:1px solid currentColor}
+.x17 .categoryLock17 svg,.x17 .lockLegend17 svg{width:15px;height:15px}
+.x17 #xkm-dialog-message{overflow-wrap:anywhere;max-height:60vh;overflow:auto}
