@@ -278,6 +278,7 @@ dialog .plot17{height:115px}
 .guard17 input:indeterminate:before{transform:translateX(7px)}
 .x17 .guard17 select{width:100%;min-width:0;padding:4px 8px;font-size:13px}
 .guard17 small{color:#a7b3c4}
+.x17 .guard17 .guard-hint17{color:#bac7d6;font-size:12px;line-height:1.4}
 .guard17[data-tone=on] small{color:#65dec0}
 .guard17[data-tone=error] small{color:#ff8585}
 @media(max-width:1050px){.x17 .tiles17{grid-template-columns:repeat(2,minmax(0,1fr))}}

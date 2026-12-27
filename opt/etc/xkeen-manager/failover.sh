@@ -13,6 +13,19 @@ RECOVERY_LIMIT=6
 INTERVAL=120
 owner=/opt/var/run/xkeen-manager-auto-reserve
 
+# The existing minute job also covers strict mode when failover is off.
+# Leave primary probes to failover; check.cgi serializes dashboard probes.
+if [ -f "$DIR/killswitch.json" ] && jq -e '.mode=="strict"' "$DIR/killswitch.json" >/dev/null; then
+    "$DIR/guard.sh" restore || logger -t xkm-guard 'Cannot refresh strict rules'
+    body=$("$WEB/profiles.cgi" | sed '1,3d' | jq -ce '
+        [.[]|select(.active and .dashboardProbeAllowed)]|first|select(.!=null)|
+        {name:.name,dashboard:true}') || body=''
+    if [ -n "$body" ]; then
+        printf '%s' "$body" | env XKM_STRICT_TICK=1 REMOTE_USER=admin REQUEST_METHOD=POST HTTP_X_XKEEN_MANAGER=1 \
+            HTTP_HOST=localhost XKM_ALLOWED_HOST=localhost CONTENT_LENGTH="${#body}" "$WEB/check.cgi" >/dev/null
+    fi
+fi
+
 [ -f "$DIR/failover.json" ] || exit 0
 exec 7>>/opt/var/run/xkeen-manager-failover.flock || exit 1
 flock -n 7 || exit 0

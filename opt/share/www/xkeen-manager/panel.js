@@ -188,7 +188,17 @@ guardMode.setAttribute('aria-label',text('Режим KillSwitch','KillSwitch mod
 guardMode.add(new Option(text('Выборочный','Selective'),'selective'));
 guardMode.add(new Option(text('Строгий','Strict'),'strict'));
 guardStatus.setAttribute('role','status');
-guardBox.append(guardLabel,guardMode,guardStatus);
+const guardHint=node('small','guard-hint17');
+guardHint.id='guard-hint';
+guardMode.setAttribute('aria-describedby',guardHint.id);
+guardToggle.setAttribute('aria-describedby',guardHint.id);
+function guardExplain(){
+ guardHint.textContent=guardMode.value==='strict'
+  ? text('При отключении VPN или неудачной проверке блокируется и прямой выход в интернет. Проверка раз в минуту, даже при закрытой панели.','Disconnecting or failing a VPN check also blocks direct internet access. Checks run every minute, even with the panel closed.')
+  : text('Без VPN сайты из списка VPN блокируются. Сайты с прямым маршрутом остаются доступны.','Without VPN, sites routed through it are blocked. Direct routes stay available.');
+}
+guardExplain();
+guardBox.append(guardLabel,guardMode,guardHint,guardStatus);
 tiles.insertBefore(guardBox,add);
 let guardBusy=false,guardState;
 function renderGuard(data){
@@ -200,11 +210,13 @@ function renderGuard(data){
  guardToggle.disabled=guardBusy||!known;
  guardMode.disabled=guardBusy||!known||data.paused;
  if(enabled)guardMode.value=data.mode;
- guardBox.dataset.tone=!known||enabled&&!data.ready?'error':enabled?'on':'off';
+ guardExplain();
+ guardBox.dataset.tone=!known||enabled&&(!data.ready||data.tripped)?'error':enabled?'on':'off';
  guardStatus.textContent=!known?text('Статус неизвестен','Status unknown'):
    !enabled?text('Выключен','Off'):
    !data.ready?text('Правила не подтверждены','Rules not verified'):
    data.paused?text('VPN отключён · блокировка','VPN disconnected · blocking'):
+   data.tripped?text('Нет подтверждения связи · интернет заблокирован','VPN unverified · internet blocked'):
    text('Правила установлены','Rules installed');
 }
 async function readGuard(){
@@ -217,15 +229,23 @@ async function readGuard(){
 }
 async function changeGuard(){
  if(!guardState||guardBusy)return;
+ if(guardToggle.checked&&!q('#profiles tr.active')){
+  renderGuard(guardState);
+  await xkmDialog.alert(text('Для включения KillSwitch подключите VPN.','Connect a VPN before enabling KillSwitch.'));
+  return;
+ }
  const mode=guardToggle.checked?guardMode.value:'off';
- const notice=mode==='off'?text('Отключить KillSwitch? Прямой выход через провайдера станет возможен.','Disable KillSwitch? Direct internet access may resume.'):
-   (mode==='strict'?text('После ручного отключения VPN блокировать и прямые маршруты Xray?','Also block direct Xray routes after manual VPN disconnect?'):
-    text('После ручного отключения VPN оставить прямые маршруты Xray и блокировать VPN-маршруты?','Keep direct Xray routes and block VPN routes after manual disconnect?'))+
-    text(' Для обеих политик XKeen будет заблокирован внешний трафик в обход Xray. Сначала подключите VPN.','External forwarding outside Xray will be blocked for both XKeen policies. Connect a VPN first.');
+ const label=mode==='off'?text('Выключить','Disable'):
+    guardState.mode==='off'?text('Включить','Enable'):text('Применить','Apply');
+ const notice=mode==='off'?text('Защита KillSwitch будет выключена. При отключении VPN устройства смогут выходить в интернет через провайдера.','KillSwitch will be disabled. Devices can use the ISP directly when VPN disconnects.'):
+   (mode==='strict'?text('Строгий режим. ','Strict mode. '):text('Выборочный режим. ','Selective mode. '))+
+   guardHint.textContent+
+   (mode==='strict'?text(' До обнаружения сбоя прямой доступ сохраняется. Если свежей проверки нет, доступ откроется после успешной проверки.','Direct access continues until a failure is detected. If no fresh result exists, access opens after a successful check.'):'')+
+   text(' Настройка действует на устройства в обеих политиках XKeen. Доступ к панели роутера сохраняется.','The setting applies to devices in both XKeen policies. The router panel remains accessible.');
  guardBusy=true;
  renderGuard(guardState);
  try{
-  if(await xkmDialog.confirm(notice)){
+  if(await xkmDialog.confirm(notice,label)){
    const data=await request17('guard.cgi',{mode});
    renderGuard(data);
    await loadProfiles();
@@ -235,9 +255,10 @@ async function changeGuard(){
  }finally{guardBusy=false;await readGuard()}
 }
 guardToggle.onchange=changeGuard;
-guardMode.onchange=()=>{if(guardToggle.checked)changeGuard()};
+guardMode.onchange=()=>{guardExplain();if(guardToggle.checked)changeGuard()};
 window.refreshGuard=readGuard;
 document.addEventListener('visibilitychange',readGuard);
+document.addEventListener('xkm-probe-finished',()=>{if(guardState?.mode==='strict')readGuard()});
 setInterval(readGuard,60000);
 setTimeout(readGuard,0);
 auto.classList.add('auto17');toolbar.replaceChildren(auto,check,refresh);

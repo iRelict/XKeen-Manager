@@ -231,7 +231,10 @@ async function run(browser) {
     await page.goto(origin+'index.html?xkm-language=ru');
     const toggle=page.locator('.guard17 input');
     await page.locator('.guard17 select').selectOption('strict');
+    assert.match(await page.locator('#guard-hint').innerText(),/раз в минуту/);
     await toggle.click();
+    assert.doesNotMatch(await page.locator('#xkm-dialog-message').innerText(),/\?/);
+    assert.equal(await page.locator('dialog[open] button.primary').last().innerText(),'Включить');
     await page.keyboard.press('Escape');
     await page.waitForFunction(()=>!document.querySelector('.guard17 input').disabled);
     assert.equal(await toggle.isChecked(),false);

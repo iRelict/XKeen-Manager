@@ -100,9 +100,12 @@ fingerprint=${fingerprint%% *}
 started=$(date +%s)
 if [ "$dashboard" = true ]; then
     dashboard_allowed || reply "200 OK" "skipped"
-    if jq -e --arg name "$name" --arg hash "$fingerprint" --argjson now "$started" '
+    # Allow for a few seconds of cron jitter without skipping a whole minute.
+    reuse=60
+    if [ "${XKM_STRICT_TICK:-}" = 1 ]; then reuse=55; fi
+    if jq -e --arg name "$name" --arg hash "$fingerprint" --argjson now "$started" --argjson reuse "$reuse" '
         .[$name] | select(.fingerprint == $hash) |
-        ($now - (.started_at // .checked_at)) as $age | $age >= 0 and $age < 60
+        ($now - (.started_at // .checked_at)) as $age | $age >= 0 and $age < $reuse
     ' "$RESULTS" >/dev/null 2>&1; then
         reply "200 OK" "cached"
     fi
@@ -214,6 +217,13 @@ jq --arg name "$name" \
    }' "$RESULTS" > "$tmp" &&
 mv -f "$tmp" "$RESULTS" ||
     reply "500 Internal Server Error" "Ошибка сохранения результата"
+
+# Only an active profile can change strict protection. Release the probe
+# lock descriptor in the child (guard.sh uses its own lock on fd 8).
+if [ -f "$DIR/killswitch.json" ] && cmp -s "$file" /opt/etc/xray/configs/04_outbounds.json &&
+    jq -e '.mode=="strict"' "$DIR/killswitch.json" >/dev/null; then
+    "$DIR/guard.sh" restore 8>&- || logger -t xkm-guard 'Cannot apply active probe result'
+fi
 
 printf 'Status: 200 OK\r\nContent-Type: application/json\r\nCache-Control: no-store\r\n\r\n'
 jq -n --argjson available "$available" --arg fingerprint "$fingerprint" \

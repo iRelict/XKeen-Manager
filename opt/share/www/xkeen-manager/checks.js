@@ -31,6 +31,7 @@ async function checkRequest(name, dashboard = false) {
         body:JSON.stringify(dashboard ? {name, dashboard} : {name})
     });
 
+    if (response.ok) document.dispatchEvent(new Event('xkm-probe-finished'));
     if (dashboard) return response;
     const result = await response.json();
 

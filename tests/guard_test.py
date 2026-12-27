@@ -3,6 +3,8 @@ import json
 import os
 import sys
 import socket
+import hashlib
+import time
 from pathlib import Path
 import shutil
 import subprocess as sp
@@ -114,6 +116,18 @@ user_policies=''
         script(restore, original)
         for mode in ('selective','strict'):
             assert call(mode=mode)['ready']
+            if mode=='strict':
+                assert call()['tripped']
+                for result in (True,False,True):
+                    (base/'results.json').write_text(json.dumps({'Test':{
+                        'fingerprint':hashlib.md5(active.read_bytes()).hexdigest(),
+                        'checked_at':int(time.time()),'available':result}}))
+                    sp.check_call([base/'guard.sh','restore'])
+                    state=call()
+                    assert state['ready'] and state['tripped'] != result
+                    for fw in ('iptables','ip6tables'):
+                        rules=sp.check_output([fw,'-t','mangle','-S','PREROUTING'],text=True)
+                        assert ('-j XKM_OFFLINE' in rules) != result
             for tool in ('iptables','ip6tables'):
                 sp.check_call([tool,'-D','FORWARD','-j','XKM_GUARD'])
                 assert not call()['ready']

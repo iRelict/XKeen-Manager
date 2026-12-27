@@ -92,6 +92,64 @@ write_hook() {
     chmod 755 "$tmp"
     mv -f "$tmp" "$1"
 }
+# A forwarded packet can become local INPUT after REDIRECT or TPROXY.
+# When strict protection trips, stop it before the transparent proxy.
+trip_rules() {
+    echo '*mangle'
+    echo ':XKM_OFFLINE - [0:0]'
+    echo '-F XKM_OFFLINE'
+    echo '-A XKM_OFFLINE -m addrtype --dst-type LOCAL -j RETURN'
+    for net in $nets; do echo "-A XKM_OFFLINE -d $net -j RETURN"; done
+    for mark in $marks; do
+        echo "-A XKM_OFFLINE -m conntrack --ctdir ORIGINAL -m connmark --mark $mark -j DROP"
+    done
+    echo COMMIT
+}
+tripped=false
+health() {
+    tripped=false
+    [ "$mode" = strict ] || return 0
+    tripped=true
+    pidof xray >/dev/null 2>&1 || return 0
+    hash=$(md5sum "$active") || return 0
+    # Match the exact active config. Neither a backup probe nor an older
+    # successful sample can release the block after a failed check.
+    if jq -e --arg h "${hash%% *}" --argjson t "$(date +%s)" '
+        [.[] | select(.fingerprint==$h)] | max_by(.checked_at) |
+        .available==true and .checked_at<=$t and .checked_at>($t-100)
+    ' "$base/results.json" >/dev/null 2>&1; then tripped=false; fi
+}
+trip_ok() {
+    first=$("$tool" -w -t mangle -S PREROUTING | awk '$1=="-A"{print;exit}')
+    [ "$first" = "-A PREROUTING -j XKM_OFFLINE" ] || return 1
+    for mark in $marks; do
+        "$tool" -w -t mangle -C XKM_OFFLINE -m conntrack --ctdir ORIGINAL -m connmark --mark "$mark" -j DROP || return 1
+    done
+}
+sync_trip() {
+    health
+    for fw in iptables ip6tables; do
+        family "$fw"
+        if [ "$tripped" = true ]; then
+            if ! trip_ok 2>/dev/null; then
+                trip_rules | "$fw-restore" --noflush
+                if [ "$first" != "-A PREROUTING -j XKM_OFFLINE" ]; then
+                    "$fw" -w -t mangle -I PREROUTING 1 -j XKM_OFFLINE
+                fi
+                trip_ok
+            fi
+        else
+            "$fw" -w -t mangle -S PREROUTING >/dev/null
+            while "$fw" -w -t mangle -C PREROUTING -j XKM_OFFLINE 2>/dev/null; do
+                "$fw" -w -t mangle -D PREROUTING -j XKM_OFFLINE
+            done
+            if "$fw" -w -t mangle -S XKM_OFFLINE >/dev/null 2>&1; then
+                "$fw" -w -t mangle -F XKM_OFFLINE
+                "$fw" -w -t mangle -X XKM_OFFLINE
+            fi
+        fi
+    done
+}
 paused=false
 if [ "$mode" != off ] && [ -s "$active" ] && jq -e '.outbounds[]|select(.tag=="vless-reality" and .protocol=="blackhole")' "$active" >/dev/null; then
     paused=true
@@ -100,11 +158,13 @@ case "$1" in
     restore)
         [ "$mode" != off ] || exit 0
         ensure
+        sync_trip
         exit 0 ;;
     prepare)
         [ "$mode" != off ] || exit 1
         [ "$(current_marks)" = "$marks" ] || exit 1
         ensure
+        sync_trip
         echo "$mode"
         exit 0 ;;
     selective|strict)
@@ -121,6 +181,7 @@ case "$1" in
         if [ "$mode" = off ]; then
             for fw in iptables ip6tables; do
                 "$fw" -w -S FORWARD >/dev/null
+                if "$fw" -w -t mangle -S XKM_OFFLINE >/dev/null 2>&1; then exit 1; fi
                 if "$fw" -w -S "$chain" >/dev/null 2>&1; then exit 1; fi
             done
         fi
@@ -129,6 +190,7 @@ case "$1" in
         for fw in iptables ip6tables; do
             family "$fw"
             rules | "$fw-restore" --test --noflush
+            if [ "$1" = strict ]; then trip_rules | "$fw-restore" --test --noflush; fi
         done
         mode=$1
         tmp=$(mktemp "$base/.guard.XXXXXX")
@@ -136,7 +198,8 @@ case "$1" in
         mv -f "$tmp" "$state"
         write_hook "$hook"
         write_hook "$boot"
-        ensure ;;
+        ensure
+        sync_trip ;;
     off)
         if [ "$mode" != off ]; then
             if [ "$paused" = true ]; then
@@ -146,6 +209,8 @@ case "$1" in
             for f in "$hook" "$boot"; do
                 if [ -f "$f" ]; then grep -qx '# XKeen Manager guard' "$f" && rm -f "$f" || exit 1; fi
             done
+            mode=off
+            sync_trip
             remove_rules
             rm -f "$state"
             mode=off
@@ -161,5 +226,16 @@ if [ "$mode" != off ] && [ -x "$hook" ] && [ -x "$boot" ] && [ "$(current_marks)
         if verify 2>/dev/null; then ready=true; fi
     fi
 fi
-jq -cn --arg mode "$mode" --argjson ready "$ready" --argjson paused "$paused" \
-    '{mode:$mode,ready:$ready,paused:($paused and $mode!="off")}'
+if [ "$mode" = strict ]; then
+    health
+    for fw in iptables ip6tables; do
+        family "$fw"
+        if [ "$tripped" = true ]; then
+            trip_ok 2>/dev/null || ready=false
+        elif "$fw" -w -t mangle -C PREROUTING -j XKM_OFFLINE 2>/dev/null; then
+            ready=false
+        fi
+    done
+fi
+jq -cn --argjson tripped "$tripped" --arg mode "$mode" --argjson ready "$ready" --argjson paused "$paused" \
+    '{mode:$mode,tripped:$tripped,ready:$ready,paused:($paused and $mode!="off")}'
