@@ -16,7 +16,8 @@ mode=off
 marks=
 if [ -e "$state" ]; then
     mode=$(jq -er '.mode | select(.=="strict" or .=="selective")' "$state")
-    marks=$(jq -er '.marks | select(length>0 and all(.[];test("^0x[0-9a-fA-F]{1,8}$"))) | join(" ")' "$state")
+    marks=$(jq -er '.marks | select(length>0 and all(.[];type=="string" and startswith("0x") and length>=3 and length<=10 and
+        (.[2:] | explode | all(.[]; (.>=48 and .<=57) or (.>=65 and .<=70) or (.>=97 and .<=102))))) | join(" ")' "$state")
 fi
 
 # Never source the generated proxy hook. Unknown policy formats are unsupported.
