@@ -18,6 +18,7 @@ async function run(browser) {
     const ref='ext:geosite_refilter.dat:refilter', available=[ref,'ext:geosite_v2fly.dat:whatsapp','ext:geoip_zkeenip.dat:telegram'];
     const live={enabled:[ref],options:{mode:'selective',asnEnabled:false},custom:{vpnDomains:[],directDomains:[],vpnIPs:[],directIPs:[],blockDomains:[],blockIPs:[]}};
     const responses={
+        'update.cgi?daily':{tag_name:'v1.7.0'},
         'monitor.cgi':{model:'KN-1011',wan:'eth0',protocol:'vless',age:8000,uptime:200000,session:'1234',counters:{up:1,down:2},server:'edge.example.org:443',ip:'192.0.2.1'},
         'configs.cgi':{config:{outbounds:[{protocol:'vless'}]}},
         'profiles.cgi':['Alpha','Beta'].map((title,i)=>({name:i?'B':'A',title,active:i===0,comment:'',check:{available:true,history:[],latency:48}})),
@@ -34,7 +35,7 @@ async function run(browser) {
 
     await page.route('**/*',async route=>{
         const req=route.request(), url=new URL(req.url());
-        if (url.hostname==='api.github.com') {
+        if (url.pathname.endsWith('/update.cgi') && url.search==='?manual') {
             external.push(url.href);
             return route.fulfill({status:release.status||200, json:release,
                 headers:{'Access-Control-Allow-Origin':'*'}});
@@ -247,6 +248,39 @@ async function run(browser) {
     await page.evaluate(()=>window.refreshGuard());
     await page.locator('.guard17[data-tone=error]').waitFor();
     console.log('PASS KillSwitch cancel, strict mode and missing rules');
+
+    const updatePage=origin+'index.html?xkm-language=ru';
+    const notice=page.locator('section.release17').first();
+    const testRelease={tag_name:'v1.7.2',digest:'sha256:'+'a'.repeat(64),body:'<img> Исправления'};
+    responses['update.cgi?daily']=testRelease;
+    await page.goto(updatePage);
+    await notice.waitFor();
+    assert.equal(await notice.locator('img').count(),0);
+    assert.match(await notice.innerText(),/<img> Исправления/);
+    await notice.locator('.primary').click();
+    await page.locator('dialog[open] button.primary').last().waitFor();
+    await page.keyboard.press('Escape');
+    await notice.getByText('Напомнить позже').click();
+    await page.reload();
+    await page.waitForTimeout(300);
+    assert.equal(await notice.isVisible(),false);
+    testRelease.tag_name='v1.7.3';
+    await page.reload();
+    await notice.getByText('Пропустить версию').click();
+    await page.reload();
+    await page.waitForTimeout(300);
+    assert.equal(await notice.isVisible(),false);
+    assert.equal(sent.filter(([file])=>file==='update.cgi').length,0);
+    testRelease.tag_name='v1.7.4';
+    responses['update.cgi']={job:'test-id'};
+    responses['update.cgi?status']={job:'test-id',stage:'rolledback'};
+    await page.reload();
+    await notice.locator('.primary').click();
+    await page.locator('dialog[open] button.primary').last().click();
+    await notice.getByText(/Предыдущая версия восстановлена/).waitFor();
+    assert.deepEqual(sent.filter(([file])=>file==='update.cgi'),[['update.cgi',{tag:'v1.7.4',digest:'a'.repeat(64),confirmed:true}]]);
+    responses['update.cgi?daily']={tag_name:'v1.7.0'};
+    console.log('PASS release notes, defer, skip, explicit consent and rollback');
 
     // Drive the real dashboard with a simulated router clock and visibility.
     const active = responses['profiles.cgi'][0];

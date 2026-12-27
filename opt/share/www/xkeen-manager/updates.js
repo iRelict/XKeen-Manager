@@ -1,30 +1,155 @@
-// Settings in 1.7 checks stable releases only, on explicit request.
-async function xkmCheckRelease(installed, translate) {
+// The router caches the automatic check across devices. A manual check bypasses it.
+async function xkmCheckRelease(installed, translate, manual=true) {
     const unavailable = translate('Не удалось определить версию.', 'Could not determine the version.');
     function parse(tag) {
-        const match = typeof tag === 'string' && /^v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.exec(tag);
-        if (!match) throw new Error(unavailable);
+        const match = typeof tag==='string' && /^v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.exec(tag);
+        if (!match) throw Error(unavailable);
         const parts = match.slice(1).map(Number);
-        if (!parts.every(Number.isSafeInteger)) throw new Error(unavailable);
+        if (!parts.every(Number.isSafeInteger)) throw Error(unavailable);
         return parts;
     }
-    const current = parse(installed);
+    const current=parse(installed);
     let response;
     try {
-        response = await fetch('https://api.github.com/repos/iRelict/XKeen-Manager/releases/latest', {
-            credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store',
-            signal: AbortSignal.timeout(10000)
+        response=await fetch('update.cgi?'+(manual?'manual':'daily'),{
+            headers:{'X-XKeen-Manager':'1'}, cache:'no-store',signal:AbortSignal.timeout(25000)
         });
     } catch {
-        throw new Error(translate('Не удалось связаться с GitHub. Повторите попытку.', 'Could not reach GitHub. Try again.'));
+        throw Error(translate('Не удалось связаться с GitHub. Повторите попытку.', 'Could not reach GitHub. Try again.'));
     }
-    if (!response.ok) throw new Error('GitHub · HTTP ' + response.status);
-    const release = await response.json().catch(() => null);
-    if (!release || release.draft || release.prerelease) throw new Error(unavailable);
-    const latest = parse(release.tag_name);
-    const diff = latest.findIndex((value, index) => value !== current[index]);
-    const newer = diff >= 0 && latest[diff] > current[diff];
-    const message = newer ? translate('Доступно обновление', 'Update available')
-                          : translate('Новых версий нет', 'No newer release');
-    return message + ' · GitHub ' + release.tag_name;
+    if (!response.ok) throw Error('GitHub · HTTP '+response.status);
+    const release=await response.json().catch(()=>null);
+    if (!release || release.draft || release.prerelease) throw Error(unavailable);
+    const latest=parse(release.tag_name);
+    const index=latest.findIndex((value,i)=>value!==current[i]);
+    const newer=index>=0 && latest[index]>current[index];
+    const message=newer?translate('Доступно обновление','Update available'):translate('Новых версий нет','No newer release');
+    return {newer, message:message+' · GitHub '+release.tag_name, tag:release.tag_name,
+        notes:typeof release.body==='string'?release.body.trim():'',
+        digest:/^sha256:[a-f0-9]{64}$/.test(release.digest)?release.digest.slice(7):''};
+}
+
+function xkmUpdates(installed,T,anchor,request) {
+    const box=document.createElement('section');
+    box.className='release17';
+    box.hidden=true;
+    anchor.after(box);
+    const key='xkm.release.';
+    const get=name=>{try{return localStorage.getItem(key+name)}catch{return null}};
+    const save=(name,value)=>{try{localStorage.setItem(key+name,value)}catch{}};
+    let busy=false, revision=0, settingsBox;
+    function element(tag,value,cls=''){
+        const el=document.createElement(tag);
+        el.className=cls;
+        el.textContent=value;
+        return el;
+    }
+    function hide(){
+        box.hidden=true;
+        if(settingsBox)settingsBox.hidden=true;
+    }
+    function show(container,release){
+        const {tag,notes,digest}=release;
+        const title=element('strong',T('Обновление XKeen Manager','XKeen Manager update'));
+        const version=element('span',installed+' → '+tag,'releaseVersion17');
+        const details=element('details','');
+        details.open=true;
+        details.append(element('summary',T('Что нового','What’s new')),
+            element('div',notes||T('Автор не добавил описание выпуска.','No release notes provided.'),'releaseNotes17'));
+        const link=element('a',T('Открыть выпуск на GitHub ↗','View release on GitHub ↗'));
+        link.href='https://github.com/iRelict/XKeen-Manager/releases/tag/'+encodeURIComponent(tag);
+        link.target='_blank';
+        link.rel='noopener noreferrer';
+        const buttons=element('div','','releaseActions17');
+        function button(label,fn,cls){
+            const b=element('button',label,cls);
+            b.type='button';
+            b.onclick=fn;
+            buttons.append(b);
+            return b;
+        }
+        const install=button(T('Установить обновление','Install update'),async()=>{
+            if(busy)return;
+            busy=true;
+            install.disabled=true;
+            try{
+                if(!await xkmDialog.confirm(T(
+                    'Установить '+tag+' вместо '+installed+'? Панель создаст резервную копию и проверит установку. Сохраните изменения перед перезагрузкой страницы.',
+                    'Install '+tag+' over '+installed+'? The panel will back up files and verify installation. Save your changes before the page reloads.'),
+                    T('Установить','Install')))return;
+                const data=await request('update.cgi',{tag,digest,confirmed:true});
+                if(!data.job)throw Error();
+                save('job',data.job);
+                await follow(data.job);
+            }catch(e){
+                await xkmDialog.alert(e.status===409?T('Обновление уже выполняется.','Update already running.'):
+                    T('Не удалось подтвердить запуск. Проверьте состояние панели.','Could not confirm startup. Check panel status.'));
+            }finally{busy=false;install.disabled=false}
+        },'primary');
+        const secure=location.protocol==='https:';
+        install.disabled=!secure||!digest;
+        button(T('Напомнить позже','Remind me later'),()=>{
+            save('later',tag);save('until',String(Date.now()+86400000));hide();
+        });
+        button(T('Пропустить версию','Skip version'),()=>{save('skip',tag);hide()});
+        container.replaceChildren(title,version,details,link,buttons);
+        if(install.disabled)container.append(element('small',!secure?
+            T('Откройте панель по HTTPS для установки.','Use HTTPS to install.'):
+            T('Нет проверяемого пакета для этой версии.','No verifiable package for this release.')));
+        container.hidden=false;
+    }
+    async function follow(job){
+        const progress=element('p','','releaseProgress17');
+        progress.role='status';
+        const stages={
+            checking:T('Проверяем выпуск…','Verifying release…'),
+            downloading:T('Скачиваем пакет и проверяем SHA-256…','Downloading and checking SHA-256…'),
+            installing:T('Создаём копию и устанавливаем обновление…','Backing up and installing…'),
+            integrity:T('Проверка пакета не пройдена. Установка отменена.','Package verification failed. Installation cancelled.'),
+            rolledback:T('Ошибка установки. Предыдущая версия восстановлена.','Installation failed. Previous version restored.'),
+            recovery:T('Откат не завершён. Проверьте /opt/var/log/xkm-update.log через SSH.','Rollback incomplete. Check /opt/var/log/xkm-update.log over SSH.'),
+            failed:T('Обновление не установлено. Проверьте журнал /opt/var/log/xkm-update.log.','Update failed. Check /opt/var/log/xkm-update.log.'),
+            done:T('Обновление установлено. Перезагружаем панель…','Updated. Reloading panel…')
+        };
+        progress.textContent=stages.checking;
+        if(settingsBox)settingsBox.hidden=true;
+        settingsBox?.closest('dialog[open]')?.close();
+        box.replaceChildren(progress);box.hidden=false;
+        box.scrollIntoView({block:'nearest'});
+        const deadline=Date.now()+300000;
+        while(Date.now()<deadline){
+            await new Promise(resolve=>setTimeout(resolve,1500));
+            let state;
+            try{
+                const r=await fetch('update.cgi?status',{headers:{'X-XKeen-Manager':'1'},cache:'no-store',signal:AbortSignal.timeout(8000)});
+                state=await r.json();
+            }catch{continue}
+            if(state.job!==job||!Object.hasOwn(stages,state.stage))continue;
+            progress.textContent=stages[state.stage];
+            if(['checking','downloading','installing'].includes(state.stage))continue;
+            save('job','');
+            if(state.stage==='done')location.reload();
+            return;
+        }
+        save('job','');
+        progress.textContent=T('Нет ответа. Обновите страницу для проверки состояния.','No response. Reload to check progress.');
+    }
+    async function check(target){
+        if(busy)return T('Идёт обновление','Update in progress');
+        const seq=++revision;
+        const data=await xkmCheckRelease(installed,T,!!target);
+        if(seq!==revision||busy)return data.message;
+        hide();
+        if(data.newer){
+            if(target){settingsBox=target;show(target,data)}
+            else if(get('skip')!==data.tag && !(get('later')===data.tag&&Number(get('until'))>Date.now()))show(box,data);
+        }
+        return data.message;
+    }
+    const pending=get('job');
+    if(pending){
+        busy=true;
+        follow(pending).finally(()=>{busy=false});
+    }else check().catch(()=>{});
+    return check;
 }

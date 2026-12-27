@@ -94,6 +94,10 @@ cleanup() {
             fi
         done < "$work/started"
     fi
+    if [ "$rollback_failed" = no ] && [ "$committed" = no ] &&
+        [ -s "$work/started" ] && [ -n "${XKM_PANEL_BACKUP:-}" ]; then
+        touch "$XKM_PANEL_BACKUP/rolled-back" || :
+    fi
     if [ "$rollback_failed" = yes ]; then
         status=2
         printf 'Rollback incomplete. Backups: %s\n' "$work/backup" >&2
@@ -516,6 +520,13 @@ if [ "$automatic" = yes ]; then
     if [ -d "$work/backup" ]; then cp -Rp "$work/backup" "$saved/files"; fi
 fi
 
+# The panel retains the exact files the transaction can replace.
+if [ -n "${XKM_PANEL_BACKUP:-}" ]; then
+    [ "$action" = update ] && [ -d "$XKM_PANEL_BACKUP" ] || fail 'Invalid backup directory'
+    cp "$work/files" "$XKM_PANEL_BACKUP/manifest"
+    cp -Rp "$work/backup" "$XKM_PANEL_BACKUP/files"
+fi
+
 # User prompts and backups can take time. Revalidate immediately before publishing.
 if [ "$automatic" = yes ]; then
     xray_config_snapshot_matches "$conf" "$work/configs" "$tail" "$original_tail" ||
@@ -536,11 +547,23 @@ if [ "$automatic" = yes ]; then
     activate_schedule
     echo 'Вход: admin. HTTPS и расписание проверены.'
 fi
+# Keep rollback armed until all files and a read-only CGI have been checked.
+if [ -n "${XKM_PANEL_BACKUP:-}" ]; then
+    while read -r mode path; do
+        cmp -s "$work/staged/$path" "$prefix/$path" || fail "Verification failed: $path"
+        case "$path" in *.sh|*.cgi) sh -n "$prefix/$path" || fail "Syntax error: $path" ;; esac
+    done < "$work/files"
+    grep -Fq "class=\"manager-version\">${XKM_PANEL_VERSION}</span>" "$prefix/$web/index.html" ||
+        fail 'Installed version mismatch'
+    REMOTE_USER=admin REQUEST_METHOD=GET "$prefix/$web/profiles.cgi" >"$work/health" ||
+        fail 'Panel did not respond'
+    sed '1,3d' "$work/health" | jq -e 'type=="array"' >/dev/null || fail 'Invalid panel response'
+fi
 # The setup wizard owns a separate rollback for Xray. Never roll back the
 # working HTTPS panel when the user skips a link, retries or loses SSH.
 committed=yes
 # Use only the known Entware service layout. Unknown launchers keep their original config.
-if [ "$prefix" = /opt ] && [ -f "$prefix/etc/init.d/S05xkeen" ]; then
+if [ -z "${XKM_PANEL_BACKUP:-}" ] && [ "$prefix" = /opt ] && [ -f "$prefix/etc/init.d/S05xkeen" ]; then
     if sh "$prefix/$backend/ad-stats.sh" enable; then
         echo 'Счётчик блокировок подключён. Сбор начнётся при следующем запуске Xray с включённой блокировкой.'
     else

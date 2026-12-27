@@ -866,15 +866,17 @@ function settings(){
  }
  const file=node('input');file.type='file';file.accept='.json';file.hidden=true;
  file.onchange=async()=>{try{const f=file.files[0];if(!f)return;if(f.size>16*1024*1024)throw Error('Max 16 MB');restorePreview(JSON.parse(await f.text()))}catch(e){status.textContent=e.message}file.value=''};
+ const releaseBox=node('section','release17');releaseBox.hidden=true;
  const controls=node('div','tools17');
  const exp=task(T('Экспорт настроек','Export settings'),download17),imp=action(T('Импорт настроек','Import settings'),()=>file.click());
  exp.disabled=imp.disabled=location.protocol!=='https:';
- controls.append(task(T('Проверить обновления','Check for updates'),()=>xkmCheckRelease(managerVersion,T)),action(T('Журнал событий','Event log'),log17),exp,imp);
- panel.append(controls,file,status,node('small','muted17',T('Только HTTPS. JSON содержит ключи VPN в открытом виде. Храните файл в защищённом месте. Файлы DAT, пароли уведомлений, токены и статистика не входят в копию.','HTTPS only. JSON includes plaintext VPN credentials. Store it securely. DAT files, notification secrets and statistics are excluded.')),action(T('Перезагрузить панель','Reload panel'),reload17));
+ controls.append(task(T('Проверить обновления','Check for updates'),()=>checkUpdates(releaseBox)),action(T('Журнал событий','Event log'),log17),exp,imp);
+ panel.append(controls,file,status,releaseBox,node('small','muted17',T('Только HTTPS. JSON содержит ключи VPN в открытом виде. Храните файл в защищённом месте. Файлы DAT, пароли уведомлений, токены и статистика не входят в копию.','HTTPS only. JSON includes plaintext VPN credentials. Store it securely. DAT files, notification secrets and statistics are excluded.')),action(T('Перезагрузить панель','Reload panel'),reload17));
  openDrawer(pref.title,panel);
 }
 
 
+const checkUpdates=xkmUpdates(managerVersion,T,heading,request17);
 window.panelUI={profile,sync,traffic,routing,profiles,groups,tab,sources,sourceTab};
 for(const row of all('#profiles tr'))profile(row,row.profileData||{name:row.dataset.profile,active:row.classList.contains('active'),title:q('.name',row).value});
 sync();traffic();

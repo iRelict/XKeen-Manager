@@ -31,7 +31,7 @@ Save routing profiles to switch between rule sets. Applying changes and updating
 - **VPN and traffic.** Test a backup while the active VPN stays connected. View latency, current speed and traffic per profile for the selected period.
 - **[Failover](INSTALL.md#резервирование-vpn).** After three consecutive failures, Manager tests the backup before switching. Optional automatic return requires six successful primary checks in a row at two-minute intervals. Selecting the backup manually keeps it active. Failover alone does not guarantee that traffic is blocked if Xray stops.
 - **GeoSite and GeoIP.** Add a DAT file from disk, the repository catalog or an HTTPS URL with an optional SHA-256 digest. Search by name or country code and hide country entries to find services. Category colors follow Xray rule order and the default route.
-- **Panel settings.** View the certificate and session log. The update button checks stable releases. Find release candidates on [GitHub](https://github.com/iRelict/XKeen-Manager/releases).
+- **Panel settings.** View the certificate and session log. When opened, the panel checks for stable releases once a day and shows release notes. Installation requires clicking “Install update” and confirming. Use “Check for updates” to check immediately. Find release candidates on [GitHub](https://github.com/iRelict/XKeen-Manager/releases).
 
 ## Export and import settings
 

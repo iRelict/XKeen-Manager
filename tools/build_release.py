@@ -58,6 +58,10 @@ def build(tag, output):
             lambda m: m[1] + version + m[2], buffers[page])
         if count != 1:
             raise ValueError('Expected exactly one panel version')
+        twin = 'opt/share/www/xkeen-manager/index-v140.html'
+        if twin in buffers:
+            buffers[twin] = re.sub(rb'(<span class="manager-version">)[^<]+(</span>)',
+                                   lambda m: m[1] + version + m[2], buffers[twin])
 
     # Older release tags predate the optional HTTPS wizard.
     if b'tools/https.sh' in buffers['install.sh']:

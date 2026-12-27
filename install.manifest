@@ -1,3 +1,5 @@
+755 etc/xkeen-manager/release.sh
+755 share/www/xkeen-manager/update.cgi
 755 etc/xkeen-manager/autocheck.sh
 755 etc/xkeen-manager/failover-notify.sh
 755 etc/xkeen-manager/failover.sh

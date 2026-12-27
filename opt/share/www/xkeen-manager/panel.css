@@ -283,3 +283,12 @@ dialog .plot17{height:115px}
 .guard17[data-tone=error] small{color:#ff8585}
 @media(max-width:1050px){.x17 .tiles17{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:680px){.x17 .tiles17{grid-template-columns:1fr}}
+
+.x17 .release17:not([hidden]){display:grid;grid-template-columns:minmax(0,1fr);gap:10px;background:#151f22;border:1px solid #335953;border-radius:14px;padding:18px 20px;margin:12px 0 18px;overflow-wrap:anywhere}
+.release17 strong{font-size:17px}
+.releaseVersion17,.release17 a{color:var(--accent,#69e1c2)}
+.release17 summary{cursor:pointer;font-weight:600}
+.releaseNotes17{white-space:pre-wrap;max-height:14em;overflow:auto;line-height:1.55;color:#c7d4e0;margin-top:8px;font-size:14px}
+.releaseActions17{display:flex;flex-wrap:wrap;gap:8px}
+.release17 small{color:#f4c274}
+.x17 .release17 p{margin:0}

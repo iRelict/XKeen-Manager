@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const root = 'opt/share/www/xkeen-manager/';
 const script = fs.readFileSync(root+'updates.js','utf8');
-const expected = 'https://api.github.com/repos/iRelict/XKeen-Manager/releases/latest';
+const expected = 'update.cgi?manual';
 
 for (const page of ['index.html','index-v140.html']) {
     const html = fs.readFileSync(root+page,'utf8');
@@ -33,13 +33,12 @@ function checker(locale) {
         next=typeof reply==='string'?{tag_name:reply}:reply;
         const before=requests.length;
         try {
-            return await context.xkmCheckRelease(current,translate);
+            return (await context.xkmCheckRelease(current,translate)).message;
         } finally {
             assert.equal(requests.length,before+1);
             const {url,opts}=requests.at(-1);
             assert.equal(url,expected);
-            assert.equal(opts.credentials,'omit');
-            assert.equal(opts.referrerPolicy,'no-referrer');
+            assert.equal(opts.headers['X-XKeen-Manager'],'1');
             assert.equal(opts.cache,'no-store');
             assert.ok(opts.signal instanceof AbortSignal);
         }
