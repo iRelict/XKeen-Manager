@@ -1,6 +1,6 @@
-# XKeen Manager v1.7.1
+# XKeen Manager v1.7.2
 
-[Русский](README.md) · [Setup](#one-command-setup) · [Screenshots](#screenshots) · [Release 1.7.1](https://github.com/iRelict/XKeen-Manager/releases/tag/v1.7.1) · [Keenetic forum (Russian)](https://forum.keenetic.ru/topic/31891-xkeen-manager-%E2%80%94-%D0%BF%D1%80%D0%BE%D1%81%D1%82%D0%BE%D0%B9-%D0%B2%D0%B5%D0%B1-%D0%B8%D0%BD%D1%82%D0%B5%D1%80%D1%84%D0%B5%D0%B9%D1%81-%D0%B4%D0%BB%D1%8F-%D1%83%D0%BF%D1%80%D0%B0%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D1%8F-xkeen-%D0%BD%D0%B0-keenetic-netcraze/) · [Changelog](CHANGELOG.md)
+[Русский](README.md) · [Setup](#one-command-setup) · [Screenshots](#screenshots) · [Release 1.7.2](https://github.com/iRelict/XKeen-Manager/releases/tag/v1.7.2) · [Keenetic forum (Russian)](https://forum.keenetic.ru/topic/31891-xkeen-manager-%E2%80%94-%D0%BF%D1%80%D0%BE%D1%81%D1%82%D0%BE%D0%B9-%D0%B2%D0%B5%D0%B1-%D0%B8%D0%BD%D1%82%D0%B5%D1%80%D1%84%D0%B5%D0%B9%D1%81-%D0%B4%D0%BB%D1%8F-%D1%83%D0%BF%D1%80%D0%B0%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D1%8F-xkeen-%D0%BD%D0%B0-keenetic-netcraze/) · [Changelog](CHANGELOG.md)
 
 **XKeen Manager** runs on Keenetic and Netcraze routers with Entware, XKeen and Xray. Use a browser on your home network to add VPN profiles, check connections and route individual sites without editing JSON by hand. The interface supports English and Russian. Your browser remembers the language you choose.
 
@@ -8,16 +8,14 @@
 
 ## One-command setup
 
-Install Entware and XKeen with the Xray core first. A fresh XKeen install with both stock configuration templates also works. [Back up the router and XKeen](INSTALL.md#перед-запуском), check the available space on `/opt` and open an interactive Entware SSH session as `root`. Copy the entire line. It verifies the 1.7.1 installer against its SHA-256 digest before running it.
+Install Entware and XKeen with the Xray core first. A fresh XKeen install with both stock configuration templates also works. [Back up the router and XKeen](INSTALL.md#перед-запуском), check the available space on `/opt` and open an interactive Entware SSH session as `root`. Copy the entire line. It verifies the 1.7.2 installer against its SHA-256 digest before running it.
 
-```sh
-sh -c 'set -eu;umask 077;export PATH=/opt/bin:/opt/sbin:$PATH;f=$(mktemp /opt/tmp/xkm.XXXXXX);trap "rm -f \"$f\"" EXIT;u=https://github.com/iRelict/XKeen-Manager/releases/download/v1.7.1/xkeen-manager-v1.7.1-setup.sh;if command -v curl >/dev/null;then curl -q -fSL --max-time 120 --proto =https --proto-redir =https -o "$f" "$u";else wget -O "$f" "$u";fi;echo "831a47885e07abfc4bd1e9258f2f7b455f0c99994607eee66e4458d39de06017  $f"|sha256sum -c - && sh "$f"'
-```
+[Download the verified installation command](https://github.com/iRelict/XKeen-Manager/releases/download/v1.7.2/xkeen-manager-v1.7.2-command.txt)
 
 - **First install.** Enter the router's LAN IPv4 address, choose an available HTTPS port (default `8443`) and set a password for the panel's `admin` account. Open the URL printed by the wizard. [Verify the certificate fingerprint](HTTPS.md) before signing in.
 - **First connection.** If the wizard prints a first-run link, open it, select a saved profile or add a `vless://` link or JSON with one VLESS outbound. Choose a routing mode and run the connection test to start XKeen.
 - **Upgrade.** Run the same command, type **1** and press Enter. Pressing Enter alone exits. Refresh with **Ctrl+F5** and check the version in the footer, VPN profiles and routes. The wizard preserves existing HTTPS credentials and custom cron intervals.
-- **Manual download.** Verify the release archive with `sha256sum -c xkeen-manager-v1.7.1.tar.gz.sha256` and extract it to an empty directory. Run `sh install.sh auto` there for the same wizard. See [manual setup](#install-update-and-remove) for existing web servers.
+- **Manual download.** Verify the release archive with `sha256sum -c xkeen-manager-v1.7.2.tar.gz.sha256` and extract it to an empty directory. Run `sh install.sh auto` there for the same wizard. See [manual setup](#install-update-and-remove) for existing web servers.
 
 ## Routing and profiles
 
@@ -28,16 +26,16 @@ sh -c 'set -eu;umask 077;export PATH=/opt/bin:/opt/sbin:$PATH;f=$(mktemp /opt/tm
 
 Save routing profiles to switch between rule sets. Applying changes and updating a saved profile are separate actions. Manager preserves the `xkeen_full` policy. On first setup, selective mode enables available Re:filter categories. You can disable individual lists without losing entries, add exceptions and block ads and trackers.
 
-- **VPN and traffic.** Test a backup while the active VPN stays connected. View latency, current speed and traffic per profile for the selected period.
+- **VPN and traffic.** Test a backup while the active VPN stays connected. Compare weekly and monthly totals in Statistics, inspect individual days, or view the last 7 or 30 days per profile.
 - **[Failover](INSTALL.md#резервирование-vpn).** After three consecutive failures, Manager tests the backup before switching. Optional automatic return requires six successful primary checks in a row at two-minute intervals. Selecting the backup manually keeps it active. Failover alone does not guarantee that traffic is blocked if Xray stops.
 - **GeoSite and GeoIP.** Add a DAT file from disk, the repository catalog or an HTTPS URL with an optional SHA-256 digest. Search by name or country code and hide country entries to find services. Category colors follow Xray rule order and the default route.
 - **Panel settings.** View the certificate and session log. When opened, the panel checks for stable releases once a day and shows release notes. Installation requires clicking “Install update” and confirming. Use “Check for updates” to check immediately. Find release candidates on [GitHub](https://github.com/iRelict/XKeen-Manager/releases).
 
 ## Export and import settings
 
-Over HTTPS, open **Panel settings → Export settings**. **The JSON contains plaintext VPN credentials and recipient addresses.** Store it privately. Keep a separate backup of Xray files, DAT databases, certificates, notification secrets and statistics.
+Over HTTPS, open **Panel settings → Export settings**. **The JSON contains plaintext VPN credentials and recipient addresses.** Store it privately. The backup includes VPN traffic history and KillSwitch mode. Keep separate copies of Xray files, DAT databases, certificates and notification secrets.
 
-Install the required databases and categories on the destination router. Choose **Import settings**, select the JSON and the sections to transfer, then click **Start import**. Existing VPN IDs, routing profile names and list names are skipped. Changes are saved individually. Check the report before refreshing. Live rules are saved as a separate profile. Import leaves the active VPN and routing unchanged. Replacing failover and auto-check settings is optional. Review notification drafts, re-enter secrets and test both channels.
+Install the required databases and categories on the destination router. Choose **Import settings**, select the JSON and the sections to transfer, then click **Start import**. Matching VPN IDs and configurations restore missing names and comments. Existing routing profiles and lists are skipped. Traffic history and KillSwitch mode are optional. Changing KillSwitch requires confirmation. Changes are saved individually. Check the report before refreshing. Live rules are saved as a separate profile. Import leaves the active VPN and routing unchanged. Replacing failover and auto-check settings is optional. Review notification drafts, re-enter secrets and test both channels.
 
 ## Requirements for manual installation
 

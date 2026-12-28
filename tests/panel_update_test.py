@@ -23,6 +23,10 @@ def exercise(work, args):
     stand.xkeen = snapshot(stand.xkeen)
     script(stand.opt / 'bin/curl', 'exit 1')
     stand.run('install', stand.template)
+    # The installed panel must precede the fixture release.
+    for page in ('index.html', 'index-v140.html'):
+        target = work / WEB / page
+        target.write_bytes(re.sub(b'class="manager-version">[^<]+', b'class="manager-version">v1.7.1', target.read_bytes()))
     opt = stand.opt
     for folder in ('tmp', 'var/run', 'var/log'):
         (opt / folder).mkdir(parents=True, exist_ok=True)

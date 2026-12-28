@@ -13,7 +13,7 @@ async function run(browser) {
     const page = await browser.newPage({locale:'ru-RU',serviceWorkers:'block'});
     page.setDefaultTimeout(7500);
     const errors = [], calls = [], external = [], sent = [];
-    let release = {tag_name:'v1.7.1'};
+    let release = {tag_name:'v1.7.2'};
     page.on('pageerror', error => errors.push(error.message));
     const ref='ext:geosite_refilter.dat:refilter', available=[ref,'ext:geosite_v2fly.dat:whatsapp','ext:geoip_zkeenip.dat:telegram'];
     const live={enabled:[ref],options:{mode:'selective',asnEnabled:false},custom:{vpnDomains:[],directDomains:[],vpnIPs:[],directIPs:[],blockDomains:[],blockIPs:[]}};
@@ -200,7 +200,7 @@ async function run(browser) {
         await page.locator('#ca-info').waitFor({state:'hidden'});
         assert(await page.locator('dialog[open]').evaluate(e=>e.scrollWidth<=e.clientWidth));
         const check=page.getByRole('button',{name:en?'Check for updates':'Проверить обновления',exact:true});
-        for (const item of [{status:429},{tag_name:'v1.7.1'}]) {
+        for (const item of [{status:429},{tag_name:'v1.7.2'}]) {
             release=item;
             await check.click();
             await page.waitForFunction(value=>document.querySelector('dialog[open] .versionCard17 [role=status]').textContent.includes(value),
@@ -315,7 +315,7 @@ async function run(browser) {
 
     const updatePage=origin+'index.html?xkm-language=ru';
     const notice=page.locator('section.release17').first();
-    const testRelease={tag_name:'v1.7.2',digest:'sha256:'+'a'.repeat(64),body:'<img> Исправления'};
+    const testRelease={tag_name:'v1.7.3',digest:'sha256:'+'a'.repeat(64),body:'<img> Исправления'};
     responses['update.cgi?daily']=testRelease;
     await page.goto(updatePage);
     await notice.waitFor();
@@ -328,21 +328,21 @@ async function run(browser) {
     await page.reload();
     await page.waitForTimeout(300);
     assert.equal(await notice.isVisible(),false);
-    testRelease.tag_name='v1.7.3';
+    testRelease.tag_name='v1.7.4';
     await page.reload();
     await notice.getByText('Пропустить версию').click();
     await page.reload();
     await page.waitForTimeout(300);
     assert.equal(await notice.isVisible(),false);
     assert.equal(sent.filter(([file])=>file==='update.cgi').length,0);
-    testRelease.tag_name='v1.7.4';
+    testRelease.tag_name='v1.7.5';
     responses['update.cgi']={job:'test-id'};
     responses['update.cgi?status']={job:'test-id',stage:'rolledback'};
     await page.reload();
     await notice.locator('.primary').click();
     await page.locator('dialog[open] button.primary').last().click();
     await notice.getByText(/Предыдущая версия восстановлена/).waitFor();
-    assert.deepEqual(sent.filter(([file])=>file==='update.cgi'),[['update.cgi',{tag:'v1.7.4',digest:'a'.repeat(64),confirmed:true}]]);
+    assert.deepEqual(sent.filter(([file])=>file==='update.cgi'),[['update.cgi',{tag:'v1.7.5',digest:'a'.repeat(64),confirmed:true}]]);
     responses['update.cgi?daily']={tag_name:'v1.7.0'};
     console.log('PASS release notes, defer, skip, explicit consent and rollback');
 
