@@ -286,6 +286,7 @@ function inspectConfig(format){
 const format=action(text('Форматировать JSON','Format JSON'),()=>inspectConfig(true));
 const validate=action(text('Проверить структуру','Check structure'),()=>inspectConfig(false));
 q('.editor-buttons').prepend(format,validate);editorMessage.after(result);
+editorSave.addEventListener('click',()=>{result.textContent=''});
 const editorState=()=>{result.textContent='';format.hidden=validate.hidden=editorText.readOnly||dialog.classList.contains("link17")};
 editorText.addEventListener('input',editorState);fileInput.addEventListener('change',editorState);
 new MutationObserver(editorState).observe(editorText,{attributes:true,attributeFilter:['readonly']});
@@ -787,7 +788,8 @@ async function snapshot17(){
 async function download17(){
  const json=JSON.stringify(await snapshot17(),null,2),a=node('a');
  a.href=URL.createObjectURL(new Blob([json],{type:'application/json'}));
- a.download='XKeen-1.7.0-'+new Date().toISOString().slice(0,10)+'.json';
+ const now=new Date();
+ a.download='XKeen-'+managerVersion.replace(/^v/,'')+'-'+[now.getFullYear(),String(now.getMonth()+1).padStart(2,'0'),String(now.getDate()).padStart(2,'0')].join('-')+'.json';
  a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000);
  return T('Экспорт завершён','Export complete');
 }
@@ -809,7 +811,7 @@ function restorePreview(data){
  if(data.notifications)option('channels',T('Заполнить формы уведомлений без сохранения','Preview notifications without saving'),false);
  option('automation',T('Заменить резервирование и автопроверку','Replace failover and auto-check'),false);
  option('prefs',T('Язык и период статистики','Language and usage period'),false);
- box.append(node('p','muted17',T('Совпадения пропускаются. VPN и маршруты не переключатся. Сначала установите нужные базы. Изменения сохраняются по одному.','Existing items are skipped. No VPN or route switch. Install required databases first. Each item is saved separately.')));
+ box.append(node('p','muted17',T('При совпадении ID и конфигурации VPN восстанавливаются пустые названия и комментарии. Одноимённые списки и профили маршрутизации пропускаются. VPN и маршруты не переключатся. Сначала установите нужные базы. Изменения сохраняются по одному.','Matching VPN IDs and configurations restore missing names and comments. Existing lists and routing profiles are skipped. No VPN or route switch. Install required databases first. Each item is saved separately.')));
  const apply=action(T('Начать импорт','Start import'),async()=>{
   const flags=Object.fromEntries(Object.entries(choices).map(([k,c])=>[k,c.checked]));
   const errors=[];let ok=0,skip=0;
@@ -819,9 +821,15 @@ function restorePreview(data){
    const [vpn,profiles,lists]=await Promise.all(['profiles.cgi','routing-profiles-v140.cgi','user-lists-v140.cgi'].map(p=>request17(p)));
    const names=new Set(vpn.map(p=>p.name));
    if(flags.vpn)for(const p of data.vpn){
-    if(names.has(p.name)){skip++;continue}
+    if(names.has(p.name)){
+     try{
+      const result=await request17('configs.cgi',{action:'restore-meta',name:p.name,config:p.config,title:p.title,comment:p.comment||''});
+      if(result.message==='restored')ok++;else skip++;
+     }catch(e){errors.push(p.title+' · '+e.message)}
+     continue;
+    }
     await step(p.title,async()=>{
-     await request17('configs.cgi',{action:'create',name:p.name,config:p.config});
+     await request17('configs.cgi',{action:'create',name:p.name,config:normalizeVlessConfig(p.config)});
      names.add(p.name);
      for(const [field,value] of [['title',p.title],['comment',p.comment]])if(value)await metadataRequest({action:'set',name:p.name,field,value});
     });
@@ -925,6 +933,16 @@ function settings(){
  exp.disabled=imp.disabled=location.protocol!=='https:';
  controls.append(exp,imp);
  panel.append(node('strong','transferTitle17',T('Перенос настроек','Transfer settings')),controls,file,status,node('small','muted17',T('Только HTTPS. JSON содержит ключи VPN в открытом виде. Храните файл в защищённом месте. Файлы DAT, пароли уведомлений, токены и статистика не входят в копию.','HTTPS only. JSON includes plaintext VPN credentials. Store it securely. DAT files, notification secrets and statistics are excluded.')));
+ const details=node('details','muted17');
+ details.append(node('summary','',T('Что войдёт в копию и как пройдёт импорт','Backup contents and restore behavior')));
+ for(const [ru,en] of [
+  ['VPN-профили с ключами, названиями и комментариями. Порядок восстановится при пустом списке. Активный VPN не переключится.','VPN profiles with credentials, titles and comments. Order is restored to an empty list. The active VPN stays unchanged.'],
+  ['Профили маршрутизации и пользовательские списки. Действующие правила можно сохранить отдельным профилем без применения.','Routing profiles and user lists. Live rules can be saved as a separate profile without applying them.'],
+  ['По выбору можно заменить настройки резервирования и автопроверки, перенести язык и период статистики.','Optionally replace failover and auto-check settings, language and usage period.'],
+  ['Имя роутера, ID чата Telegram и параметры SMTP заполнят формы. Введите токен и пароль и сохраните каналы вручную.','Router name, Telegram chat ID and SMTP settings fill in forms. Enter credentials and save each channel manually.'],
+  ['KillSwitch и сертификаты не переносятся. Нужные базы и категории установите заранее.','KillSwitch and certificates are excluded. Install required databases and categories first.']
+ ])details.append(node('p','',T(ru,en)));
+ panel.append(details);
  const tools=node('div','tools17');
  tools.append(action(T('Журнал событий','Event log'),log17),action(T('Перезагрузить панель','Reload panel'),reload17));
  panel.append(tools);

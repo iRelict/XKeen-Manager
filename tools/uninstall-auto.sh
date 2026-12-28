@@ -115,6 +115,7 @@ if ! cmp -s "$before" "$after"; then
     read_root "$backup/now" && cmp -s "$after" "$backup/now" ||
         fail 'Проверка crontab не пройдена.'
 fi
+save_ad_stats
 for name in "$service" "$web" "$manager" "$webdir" "$tlsdir"; do
     printf '%s\n' "$name" >> "$moved"
     mv "$prefix/$name" "$backup/$name" || fail "Ошибка переноса: $name"

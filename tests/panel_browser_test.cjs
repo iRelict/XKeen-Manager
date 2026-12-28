@@ -316,6 +316,42 @@ async function run(browser) {
     responses['update.cgi?daily']={tag_name:'v1.7.0'};
     console.log('PASS release notes, defer, skip, explicit consent and rollback');
 
+    await page.goto(origin+'index.html?xkm-language=ru');
+    const ids=[];
+    for(const title of ['🇩🇪 Германия 2','Польша 2']){
+        await page.evaluate(()=>openAddProfile());
+        await page.evaluate(({title,link})=>{
+            editorText.value=link;
+            newName.value=title;
+            return editorSave.onclick();
+        },{title,link});
+        const created=sent.filter(([file,p])=>file==='configs.cgi'&&p.action==='create').at(-1)[1];
+        assert.match(created.name,/^profile_[0-9a-f]{24}$/);
+        ids.push(created.name);
+    }
+    assert.notEqual(...ids);
+    await page.evaluate(()=>{
+        const server={address:'example.invalid',port:443,users:[{id:'sample',flow:'vision'}]};
+        const data={outbounds:[{protocol:'vless',settings:{vnext:[server]},streamSettings:{network:'tcp'}}]};
+        const converted=parseImport(JSON.stringify(data),true,{}).outbounds[1];
+        if(converted.settings.id!=='sample'||converted.settings.vnext||converted.streamSettings.network!=='tcp')throw Error('flat settings');
+        server.users.push({id:'another'});
+        try{parseImport(JSON.stringify(data),true,{})}catch(e){if(e.message.includes('vnext'))return;throw e}
+        throw Error('ambiguous import');
+    });
+    await page.getByRole('button',{name:'Настройки панели',exact:true}).click();
+    const download=page.waitForEvent('download');
+    await page.getByRole('button',{name:'Экспорт настроек'}).click();
+    const file=await download;
+    const version=fs.readFileSync(path.join(www,'index.html'),'utf8').match(/class="manager-version">v([\d.]+)/)[1];
+    assert.ok(file.suggestedFilename().startsWith('XKeen-'+version+'-'));
+    const buffer=fs.readFileSync(await file.path());
+    await page.locator('.prefs17 input[type=file]').setInputFiles({name:'settings.json',mimeType:'application/json',buffer});
+    await page.getByRole('button',{name:'Начать импорт'}).click();
+    await page.getByText(/Ошибок 0/).waitFor();
+    assert.deepEqual(sent.filter(([file,p])=>file==='configs.cgi'&&p.action==='restore-meta').map(([,p])=>p.title),['Alpha','Beta']);
+    console.log('PASS distinct IDs, VLESS migration, filename and metadata round trip');
+
     // Drive the real dashboard with a simulated router clock and visibility.
     const active = responses['profiles.cgi'][0];
     const failover = responses['failover.cgi'].config;

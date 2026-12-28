@@ -69,12 +69,19 @@ if [ -d "$prefix/$manager/v140" ]; then
     flock -n 6 && flock -n 5 && flock -n 4 || fail 'Another manager operation is running'
 fi
 
-detach_ad_stats() {
+save_ad_stats() {
     [ "$prefix" = /opt ] || return 0
     service_file="$prefix/etc/init.d/S05xkeen"
     [ -f "$service_file" ] && grep -q '# XKM-AD-STATS BEGIN' "$service_file" || return 0
     stats_tool="$package/opt/etc/xkeen-manager/v140/backend/ad-stats.sh"
     sh "$stats_tool" save || echo 'Проверьте сохранение счётчика.' >&2
+}
+
+detach_ad_stats() {
+    [ "$prefix" = /opt ] || return 0
+    service_file="$prefix/etc/init.d/S05xkeen"
+    [ -f "$service_file" ] && grep -q '# XKM-AD-STATS BEGIN' "$service_file" || return 0
+    stats_tool="$package/opt/etc/xkeen-manager/v140/backend/ad-stats.sh"
     sh "$stats_tool" disable || fail 'Проверьте подключение счётчика в S05xkeen.'
 }
 
@@ -138,6 +145,7 @@ if [ ! -s "$files" ]; then
     exit 0
 fi
 
+save_ad_stats
 while IFS= read -r path; do
     mkdir -p "$backup/${path%/*}"
     mv -f "$prefix/$path" "$backup/$path" || fail "Failed to remove manager file: $path"

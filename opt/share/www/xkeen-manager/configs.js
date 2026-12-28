@@ -175,13 +175,10 @@ editorSave.onclick = async () => {
         return;
     }
 
-    let id = editingProfile ? editingProfile.name :
-        title.toLowerCase().replace(/[^a-z0-9_-]+/g,'_')
-            .replace(/^_+|_+$/g,'');
-
-    if (!id || id.startsWith('before_')) {
-        id = 'profile_' + Date.now().toString(36);
-    }
+    // The title is display metadata. Transliteration and stripping non-ASCII
+    // characters used to collapse unrelated titles to the same filename.
+    const id = editingProfile ? editingProfile.name : 'profile_' +
+        Array.from(crypto.getRandomValues(new Uint8Array(12)), n=>n.toString(16).padStart(2,'0')).join('');
 
     configBusy = true;
     editorSave.disabled = true;

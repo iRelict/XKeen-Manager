@@ -1,7 +1,26 @@
+// Older clients wrap one VLESS server and user in vnext[]. Modern Xray
+// expects their fields directly in settings. Never guess which entry to use.
+function normalizeVlessConfig(config) {
+    if (!Array.isArray(config?.outbounds)) return config;
+    return {...config,outbounds:config.outbounds.map(out=>{
+        if(out?.protocol!=='vless'||!Object.hasOwn(out.settings||{},'vnext'))return out;
+        const {vnext,...settings}=out.settings;
+        const ru=document.documentElement.lang==='ru';
+        const one=rows=>Array.isArray(rows)&&rows.length===1&&rows[0]&&typeof rows[0]==='object'&&!Array.isArray(rows[0]);
+        if(!one(vnext)||!one(vnext[0].users))
+            throw Error(ru?'В settings.vnext нужен один сервер с одним пользователем.':'Expected one server with one user in settings.vnext.');
+        const {users,...server}=vnext[0];
+        const fields=[...Object.keys(settings),...Object.keys(server),...Object.keys(users[0])];
+        if(new Set(fields).size!==fields.length)
+            throw Error(ru?'В настройках VLESS есть повторяющиеся поля.':'Overlapping VLESS settings.');
+        return {...out,settings:{...settings,...server,...users[0]}};
+    })};
+}
+
 function parseImport(text, importing, profileInput) {
     text = text.trim();
 
-    if (!importing) return JSON.parse(text);
+    if (!importing) return normalizeVlessConfig(JSON.parse(text));
 
     if (text.startsWith('vless://')) {
         const url = new URL(text);
@@ -95,7 +114,7 @@ function parseImport(text, importing, profileInput) {
         outbounds.some(o => o.tag === 'direct' && o.protocol === 'freedom') &&
         outbounds.some(o => o.tag === 'vless-reality' && o.protocol === 'vless')
     ) {
-        return {outbounds};
+        return normalizeVlessConfig({outbounds});
     }
 
     const candidates = outbounds.filter(o => o.protocol === 'vless');
@@ -110,10 +129,10 @@ function parseImport(text, importing, profileInput) {
         throw new Error(xkmT("proxy_chains_are_not_supported_for_conversion"));
     }
 
-    return {
+    return normalizeVlessConfig({
         outbounds:[
             {tag:'direct',protocol:'freedom'},
             {...vpn,tag:'vless-reality'}
         ]
-    };
+    });
 }

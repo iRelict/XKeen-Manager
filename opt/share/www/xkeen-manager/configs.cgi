@@ -43,7 +43,7 @@ esac
     reply "400 Bad Request" "Слишком длинное имя"
 
 case "$action" in
-    get|create|update|delete) ;;
+    get|create|update|delete|restore-meta) ;;
     *) reply "400 Bad Request" "Неизвестное действие" ;;
 esac
 
@@ -71,6 +71,33 @@ if [ "$action" = create ]; then
 else
     [ -f "$file" ] && [ ! -L "$file" ] ||
         reply "404 Not Found" "Профиль не найден"
+fi
+
+if [ "$action" = restore-meta ]; then
+    # Compare under the same lock used by both profile and metadata writers.
+    # An ID alone is not evidence that these are the same VPN.
+    meta=/opt/etc/xkeen-manager/meta.json
+    printf '%s' "$body" | jq -e --slurpfile saved "$file" '
+        ($saved|length)==1 and (.config==$saved[0]) and
+        (.config.outbounds|type=="array" and length>0) and
+        ([.title, (.comment // "")] | all(.[]; type=="string" and length<=1000))
+    ' >/dev/null || reply "409 Conflict" "Профиль с этим ID отличается от копии. Данные не изменены."
+    candidate=$(mktemp "$meta.XXXXXX") || reply "500 Internal Server Error" "Ошибка создания файла"
+    printf '%s' "$body" | jq -e --slurpfile meta "$meta" '
+        . as $p | $meta[0] | select(.profiles|type=="object") |
+        .profiles[$p.name] |= (
+            if ((.title // "")=="" or .title==$p.name) and $p.title!="" and $p.title!=$p.name
+            then .title=$p.title else . end |
+            if (.comment // "")=="" and ($p.comment // "")!="" then .comment=$p.comment else . end
+        ) |
+        if .profiles[$p.name]==null then del(.profiles[$p.name]) else . end
+    ' > "$candidate" || reply "500 Internal Server Error" "Ошибка чтения метаданных"
+    if jq -e --slurpfile old "$meta" '.==$old[0]' "$candidate" >/dev/null; then
+        reply "200 OK" "unchanged"
+    fi
+    mv -f "$candidate" "$meta" || reply "500 Internal Server Error" "Ошибка сохранения"
+    candidate=""
+    reply "200 OK" "restored"
 fi
 
 if [ "$action" = get ]; then
