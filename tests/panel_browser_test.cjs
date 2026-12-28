@@ -9,6 +9,75 @@ const www = path.resolve(__dirname, '../opt/share/www/xkeen-manager');
 const origin = 'https://router.test/';
 const link = 'vless://12345678-1234-4234-8234-0123456789ab@vpn.invalid:443?security=tls&sni=vpn.invalid&type=tcp';
 
+async function testOrder(page, responses, sent) {
+    const original = responses['profiles.cgi'];
+    responses['profiles.cgi'] = [...original,...Array.from({length:10},(_,i)=>({
+        ...original[1],name:'id'+i,title:'Profile '+i
+    }))];
+    const start = sent.length;
+    let reject = false;
+    await page.route(origin+'metadata.cgi', async route=>{
+        const req = route.request();
+        const data = req.postDataJSON();
+        sent.push(['metadata.cgi',data]);
+        if (reject) return route.fulfill({status:409,json:{message:'order rejected'}});
+        const list = responses['profiles.cgi'];
+        responses['profiles.cgi'] = data.order.map(name=>list.find(p=>p.name===name));
+        await route.fulfill({json:{ok:true}});
+    });
+    const grips = page.locator('#profiles .order-grip');
+    const active = page.locator('#profiles tr.active .order-grip');
+    const numbers = Array.from({length:12},(_,i)=>String(i+1));
+    async function check(position) {
+        await page.waitForFunction(n=>!moving && document.querySelector('#profiles tr.active .order-grip span')?.textContent===n,position);
+        assert.equal(await page.locator('#profiles tr.active').getAttribute('data-profile'),'A');
+        assert.deepEqual(await grips.locator('span').allTextContents(),numbers);
+    }
+    async function begin(direction = 1) {
+        await active.evaluate(el=>el.scrollIntoView({block:'center'}));
+        const box = await active.boundingBox();
+        await page.mouse.move(box.x+10,box.y+15);
+        await page.mouse.down();
+        await page.mouse.move(box.x+10,box.y+15+105*direction,{steps:5});
+        await page.locator('.profile-drag-label').waitFor();
+    }
+    await page.setViewportSize({width:1150,height:670});
+    await page.goto(origin+'index.html?xkm-language=ru');
+    await check('1');
+    await begin();
+    await page.keyboard.press('Escape');
+    await page.mouse.up();
+    await active.click();
+    await check('1');
+    assert.equal(sent.length,start);
+    await begin();
+    await page.mouse.move(110,665);
+    await page.locator('#profiles tr:last-child.insert-after').waitFor();
+    await page.mouse.up();
+    await check('12');
+    assert.deepEqual(sent.slice(start),[['metadata.cgi',{action:'order',order:['B',...Array.from({length:10},(_,i)=>'id'+i),'A']}]]);
+    await page.reload();
+    await check('12');
+    await begin(-1);
+    await page.mouse.move(110,80);
+    await page.locator('#profiles tr:first-child.insert-before').waitFor();
+    await page.mouse.up();
+    await check('1');
+    await page.setViewportSize({width:375,height:844});
+    await begin();
+    await page.mouse.up();
+    await check('2');
+    reject = true;
+    await active.press('ArrowUp');
+    await page.getByText(/order rejected/).waitFor();
+    await page.keyboard.press('Escape');
+    await check('2');
+    assert.deepEqual(sent.slice(start).map(([name])=>name),Array(4).fill('metadata.cgi'));
+    await page.unroute(origin+'metadata.cgi');
+    responses['profiles.cgi'] = original;
+    console.log('PASS profile numbers, drag, scroll, cancel, reload, keyboard, rejected order');
+}
+
 async function run(browser) {
     const page = await browser.newPage({locale:'ru-RU',serviceWorkers:'block'});
     page.setDefaultTimeout(7500);
@@ -67,6 +136,7 @@ async function run(browser) {
         return route.fulfill({json:responses[name]||responses[file]||{}});
     });
 
+    await testOrder(page, responses, sent);
     await page.goto(origin+'first-run.html');
     await page.locator('#link').fill(link);
     const submitted=page.waitForRequest(req=>req.method()==='POST' && req.url()===origin+'first-run.cgi');
