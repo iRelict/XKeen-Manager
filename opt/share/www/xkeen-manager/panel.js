@@ -823,6 +823,40 @@ function log17(){
  panel.append(action(T('К настройкам','Settings'),settings));
  openDrawer(T('Журнал событий','Event log'),panel);
 }
+// Copy only portable counters. Session IDs and raw Xray counters stay local.
+async function trafficSnapshot(){
+ const data=await request17('traffic.cgi?history');
+ if(!data.date&&!Object.keys(data.profiles).length)return;
+ const profiles=Object.fromEntries(Object.entries(data.profiles).map(([id,p])=>[id,{
+  total:p.total,days:p.days||{},hours:p.hours||{}
+ }]));
+ const traffic={date:data.date,profiles};
+ if(new Blob([JSON.stringify(traffic)]).size>4194304)throw Error(T('История трафика превышает 4 МБ','Traffic history exceeds 4 MB'));
+ return traffic;
+}
+async function importTraffic(data){
+ const current=await request17('profiles.cgi');
+ const saved=new Map(data.vpn.map(p=>[p.name,p.config]));
+ const ordered=value=>JSON.stringify(value,(_,v)=>v&&typeof v==='object'&&!Array.isArray(v)
+  ?Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])):v);
+ const profiles=Object.create(null),conflicts=[];
+ for(const [id,stats] of Object.entries(data.traffic.profiles)){
+  const local=current.find(p=>p.name===id);
+  if(local){
+   const config=saved.get(id);
+   if(!config){conflicts.push(local.title);continue}
+   const actual=(await request17('configs.cgi',{action:'get',name:id})).config;
+   if(ordered(config)!==ordered(actual)&&ordered(normalizeVlessConfig(config))!==ordered(actual)){
+    conflicts.push(local.title);continue;
+   }
+  }else if(saved.has(id)){conflicts.push(id);continue}
+  profiles[id]=stats;
+ }
+ if(conflicts.length)throw Error(T('Статистика не изменена. Нет совпадения VPN для ','History unchanged. No matching VPN for ')+conflicts.join(', '));
+ const result=await request17('traffic.cgi?restore',{date:data.traffic.date,profiles});
+ if(!result.restored)throw Error(T('Восстановление не подтверждено','Restore not confirmed'));
+ await window.reloadTrafficHistory();
+}
 async function snapshot17(){
  const [profiles,routes,live,lists,fail,auto,channels,guard]=await Promise.all(['profiles.cgi','routing-profiles-v140.cgi','routing-v140.cgi','user-lists-v140.cgi','failover.cgi','autocheck.cgi','failover-notifications.cgi','guard.cgi'].map(p=>request17(p)));
  if(!validGuardMode(guard?.mode))throw Error(T('Не удалось прочитать режим KillSwitch','Could not read KillSwitch mode'));
@@ -835,10 +869,11 @@ async function snapshot17(){
  const {options,custom,assignments,enabled}=live;
  const notifications={routerName:channels.routerName||'',telegram:{chat_id:channels.telegram?.chat_id||''},smtp:{}};
  for(const k of ['host','port','interface','tls','username','from','to'])notifications.smtp[k]=channels.smtp?.[k]??'';
- return {format:'xkm-1.7',killSwitch:{mode:guard.mode},notifications,created:new Date().toISOString(),vpn,profiles:routes.profiles,live:{options,custom,assignments,enabled},lists:lists.lists,failover:fail.config,auto:auto.enabled,lang,period:period.value};
+ return {format:'xkm-1.7',traffic:await trafficSnapshot(),killSwitch:{mode:guard.mode},notifications,created:new Date().toISOString(),vpn,profiles:routes.profiles,live:{options,custom,assignments,enabled},lists:lists.lists,failover:fail.config,auto:auto.enabled,lang,period:period.value};
 }
 async function download17(){
- const json=JSON.stringify(await snapshot17(),null,2),a=node('a');
+ const json=JSON.stringify(await snapshot17()),a=node('a');
+ if(new Blob([json]).size>16*1024*1024)throw Error('Max 16 MB');
  a.href=URL.createObjectURL(new Blob([json],{type:'application/json'}));
  const now=new Date();
  a.download='XKeen-'+managerVersion.replace(/^v/,'')+'-'+[now.getFullYear(),String(now.getMonth()+1).padStart(2,'0'),String(now.getDate()).padStart(2,'0')].join('-')+'.json';
@@ -849,6 +884,7 @@ function restorePreview(data){
  const error=T('Неверный формат резервной копии','Invalid backup format');
  if(data?.format!=='xkm-1.7'||![data.vpn,data.profiles,data.lists].every(Array.isArray)||
  ('killSwitch' in data&&!validGuardMode(data.killSwitch?.mode))||
+ ('traffic' in data&&(!data.traffic?.profiles||typeof data.traffic.profiles!=='object'||Array.isArray(data.traffic.profiles)||typeof data.traffic.date!=='string'))||
  data.vpn.length>200||data.profiles.length>50||data.lists.length>500||
  data.vpn.some(p=>!/^[-_a-zA-Z0-9]{1,80}$/.test(p.name)||!Array.isArray(p.config?.outbounds)||typeof p.title!=='string')||
  [...data.profiles,data.live].some(r=>!r?.options||!r.custom||!Array.isArray(r.enabled))||
@@ -858,6 +894,10 @@ function restorePreview(data){
   const row=node('label','between17',title),c=node('input');c.type='checkbox';c.checked=on;row.append(c);box.append(row);choices[k]=c;
  }
  option('vpn',T('VPN-профили','VPN profiles')+' · '+data.vpn.length,true);
+ if(data.traffic){
+  option('traffic',T('Статистика трафика VPN','VPN traffic history')+' · '+Object.keys(data.traffic.profiles).length,false);
+  box.append(node('small','muted17',T('История объединится по профилям. Для совпадающих дат и часов сохраняются большие значения приёма и передачи. Для отсутствующих VPN отметьте также «VPN-профили».','History merges by profile. Overlapping days and hours retain the higher received and sent counters. For missing VPNs also select VPN profiles.')));
+ }
  option('profiles',T('Профили маршрутизации','Routing profiles')+' · '+data.profiles.length,true);
  option('live',T('Действующие правила в новый профиль','Live rules as new profile'),true);
  option('lists',T('Списки','Lists')+' · '+data.lists.length,true);
@@ -893,6 +933,7 @@ function restorePreview(data){
     });
    }
    if(flags.vpn&&!vpn.length&&names.size)await step(T('Порядок','Order'),()=>metadataRequest({action:'order',order:[...names]}));
+   if(flags.traffic)await step(T('Трафик VPN','VPN traffic'),()=>importTraffic(data));
    if(flags.lists)for(const {name,description,kind,entries} of data.lists){
     if(lists.lists.some(l=>l.name===name)){skip++;continue}
     await step(name,()=>request17('user-lists-v140.cgi',{action:'save',id:'',name,description:description||'',kind,entries}));
@@ -1006,11 +1047,12 @@ function settings(){
  const exp=task(T('Экспорт настроек','Export settings'),download17),imp=action(T('Импорт настроек','Import settings'),()=>file.click());
  exp.disabled=imp.disabled=location.protocol!=='https:';
  controls.append(exp,imp);
- panel.append(node('strong','transferTitle17',T('Перенос настроек','Transfer settings')),controls,file,status,node('small','muted17',T('Только HTTPS. JSON содержит ключи VPN в открытом виде. Храните файл в защищённом месте. Файлы DAT, пароли уведомлений, токены и статистика не входят в копию.','HTTPS only. JSON includes plaintext VPN credentials. Store it securely. DAT files, notification secrets and statistics are excluded.')));
+ panel.append(node('strong','transferTitle17',T('Перенос настроек','Transfer settings')),controls,file,status,node('small','muted17',T('Только HTTPS. JSON содержит ключи VPN в открытом виде. Храните файл в защищённом месте. Файлы DAT, пароли уведомлений, токены и счётчик рекламы не входят в копию.','HTTPS only. JSON includes plaintext VPN credentials. Store it securely. DAT files, notification secrets and the ad counter are excluded.')));
  const details=node('details','muted17');
  details.append(node('summary','',T('Что войдёт в копию и как пройдёт импорт','Backup contents and restore behavior')));
  for(const [ru,en] of [
   ['VPN-профили с ключами, названиями и комментариями. Порядок восстановится при пустом списке. Активный VPN не переключится.','VPN profiles with credentials, titles and comments. Order is restored to an empty list. The active VPN stays unchanged.'],
+  ['Статистика VPN по профилям и дням, итоги и часы текущего дня. При импорте отметьте «Статистика трафика VPN».','VPN totals, daily history by profile and today’s hourly samples. Select VPN traffic history when importing.'],
   ['Профили маршрутизации и пользовательские списки. Действующие правила можно сохранить отдельным профилем без применения.','Routing profiles and user lists. Live rules can be saved as a separate profile without applying them.'],
   ['По выбору можно заменить настройки резервирования и автопроверки, перенести язык и период статистики.','Optionally replace failover and auto-check settings, language and usage period.'],
   ['Имя роутера, ID чата Telegram и параметры SMTP заполнят формы. Введите токен и пароль и сохраните каналы вручную.','Router name, Telegram chat ID and SMTP settings fill in forms. Enter credentials and save each channel manually.'],

@@ -376,6 +376,9 @@ async function run(browser) {
     const version=fs.readFileSync(path.join(www,'index.html'),'utf8').match(/class="manager-version">v([\d.]+)/)[1];
     assert.ok(file.suggestedFilename().startsWith('XKeen-'+version+'-'));
     const buffer=fs.readFileSync(await file.path());
+    const historyCopy=JSON.parse(buffer).traffic;
+    assert.deepEqual(historyCopy,{date:'2026-12-27',profiles:{A:{days:{},hours:{},total:{up:0,down:10}}}});
+    responses['traffic.cgi?restore']={restored:true};
     assert.deepEqual(JSON.parse(buffer).killSwitch,{mode:'strict'});
     responses['guard.cgi']={mode:'selective',ready:true,paused:false};
     const guardWrites=()=>sent.filter(([file])=>file==='guard.cgi').length;
@@ -390,6 +393,8 @@ async function run(browser) {
     await page.goto(origin+'index.html?xkm-language=ru');
     await page.getByRole('button',{name:'Настройки панели',exact:true}).click();
     await page.locator('.prefs17 input[type=file]').setInputFiles({name:'settings.json',mimeType:'application/json',buffer});
+    assert.equal(sent.some(([file])=>file==='traffic.cgi?restore'),false);
+    await page.getByLabel('Статистика трафика VPN').check();
     await restoreGuard.check();
     await page.getByRole('button',{name:'Начать импорт'}).click();
     await page.locator('#xkm-dialog-message').getByText(/Строгий режим/).or(page.locator('#xkm-dialog-message').filter({hasText:'Строгий режим'})).first().waitFor();
@@ -397,9 +402,29 @@ async function run(browser) {
     responses['guard.cgi']={mode:'strict',ready:true,paused:false};
     await page.locator('dialog[open] button.primary').last().click();
     await page.getByText(/Ошибок 0/).waitFor();
+    assert.deepEqual(sent.filter(([file])=>file==='traffic.cgi?restore'),[['traffic.cgi?restore',historyCopy]]);
     assert.equal(guardWrites(),beforeGuard+1);
     assert.deepEqual(sent.filter(([file])=>file==='guard.cgi').at(-1)[1],{mode:'strict'});
-    console.log('PASS distinct IDs, VLESS migration, filename and metadata round trip');
+    const openBackup=async data=>{
+        await page.goto(origin+'index.html?xkm-language=ru');
+        await page.getByRole('button',{name:'Настройки панели',exact:true}).click();
+        await page.locator('.prefs17 input[type=file]').setInputFiles({
+            name:'backup.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(data))});
+        await page.getByRole('button',{name:'Начать импорт'}).waitFor();
+    };
+    const legacy=JSON.parse(buffer);
+    delete legacy.traffic;
+    await openBackup(legacy);
+    assert.equal(await page.getByLabel('Статистика трафика VPN').count(),0);
+    const conflict=JSON.parse(buffer);
+    conflict.vpn[0].config.outbounds[0].tag='other';
+    await openBackup(conflict);
+    await page.getByLabel('VPN-профили · 2').uncheck();
+    await page.getByLabel('Статистика трафика VPN').check();
+    await page.getByRole('button',{name:'Начать импорт'}).click();
+    await page.getByText(/Нет совпадения VPN/).waitFor();
+    assert.equal(sent.filter(([file])=>file==='traffic.cgi?restore').length,1);
+    console.log('PASS distinct IDs, VLESS migration, filename, metadata, traffic, legacy and conflicts');
 
     // Drive the real dashboard with a simulated router clock and visibility.
     const active = responses['profiles.cgi'][0];

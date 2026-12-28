@@ -16,6 +16,70 @@ if [ "$REMOTE_USER" != admin ] ||
     exit
 fi
 
+# Restore only persisted history. The collector owns the live session baseline.
+if [ "$REQUEST_METHOD" = POST ] && [ "$QUERY_STRING" = restore ]; then
+    umask 077
+    reject() { header "$1"; printf '{"code":"%s"}\n' "$2"; exit 0; }
+    case "$CONTENT_LENGTH" in ''|*[!0-9]*) reject '400 Bad Request' invalid_size ;; esac
+    [ "$CONTENT_LENGTH" -le 4194304 ] || reject '413 Payload Too Large' traffic_too_large
+    incoming=$(mktemp "$DATA.input.XXXXXX") || reject '500 Internal Server Error' traffic_io
+    tmp=''
+    trap 'rm -f "$incoming"; [ -z "$tmp" ] || rm -f "$tmp"' EXIT
+    head -c "$CONTENT_LENGTH" > "$incoming" &&
+        [ "$(wc -c < "$incoming")" -eq "$CONTENT_LENGTH" ] || reject '400 Bad Request' incomplete
+    exec 9>/opt/var/run/xkeen-manager.flock || exit 1
+    flock -w 4 9 || reject '409 Conflict' busy
+    source=/dev/null
+    [ ! -e "$DATA" ] || source=$DATA
+    tmp=$(mktemp "$DATA.merge.XXXXXX") || reject '500 Internal Server Error' traffic_io
+    jq -ces --arg today "$(date +%Y-%m-%d)" --slurpfile input "$incoming" '
+        def valid_date: type=="string" and length==10 and
+            (. as $d | ($d+"T00:00:00Z"|fromdateiso8601|todateiso8601|.[0:10])==$d);
+        def bytes: type=="number" and .>=0 and .<=9007199254740991 and floor==.;
+        def pair: type=="object" and keys==["down","up"] and (.down|bytes) and (.up|bytes);
+        def zero: {down:0,up:0};
+        def sum: reduce .[] as $v (zero; .down+=$v.down | .up+=$v.up);
+        def higher($a;$b): {down:([$a.down,$b.down]|max),up:([$a.up,$b.up]|max)};
+        def merge($a;$b): reduce ($b|keys_unsorted[]) as $k ($a; .[$k]=higher(.[$k];$b[$k]));
+        # Entware jq may be built without regular expression support.
+        def profile_id: length>0 and length<=80 and
+            (explode|all(.[]; .==45 or .==95 or (.>=48 and .<=57) or
+                (.>=65 and .<=90) or (.>=97 and .<=122)));
+        def hour: length==2 and .<="23" and (explode|all(.[]; .>=48 and .<=57));
+        def valid_profile:
+            type=="object" and (.total|pair) and (.days|type=="object") and (.hours|type=="object") and
+            all(.days|to_entries[]; (.key|valid_date) and .key<=$today and (.value|pair)) and
+            all(.hours|to_entries[]; (.key|hour) and (.value|pair)) and
+            ((.days|sum) as $s | .total.down>=$s.down and .total.up>=$s.up);
+        select(length<=1 and ($input|length)==1) |
+        $input[0] as $in |
+        select(($in.date|valid_date) and $in.date<=$today and ($in.profiles|type=="object") and
+            all($in.profiles|to_entries[]; (.key|profile_id) and (.value|valid_profile))) |
+        (if length==0 then {profiles:{}} else .[0] end) |
+        select(.profiles|type=="object") |
+        if .hourDate!=$today then .profiles |= map_values(del(.hours)) | .hourDate=$today else . end |
+        reduce ($in.profiles|to_entries[]) as $p (.;
+            $p.value as $v |
+            .profiles[$p.key] |= (
+                .days=merge((.days//{});$v.days) |
+                if $in.date==$today and ($v.hours|length)>0 then
+                    ($v.hours|sum) as $hs | $v.days[$today] as $day |
+                    if $hs.down>$day.down or $hs.up>$day.up then error("hours") else . end |
+                    .hours=merge((.hours//{});$v.hours) |
+                    .days[$today]=higher(.days[$today];(.hours|sum))
+                else . end |
+                .total=higher(higher(.total;$v.total);(.days|sum)) |
+                if (.total|pair) then . else error("overflow") end
+            )
+        )
+    ' "$source" > "$tmp" 2>/dev/null || reject '400 Bad Request' invalid_traffic
+    mv -f "$tmp" "$DATA" || reject '500 Internal Server Error' traffic_io
+    tmp=''
+    header '200 OK'
+    echo '{"restored":true}'
+    exit 0
+fi
+
 # MANUAL_TRAFFIC_UPDATE
 case "$REQUEST_METHOD" in
     GET) ;;

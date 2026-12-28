@@ -156,6 +156,7 @@
         }
     }
 
+    window.reloadTrafficHistory = () => refresh();
     window.refreshTrafficNow = () => refresh(true);
     refresh();
     setInterval(refresh, 60000);
