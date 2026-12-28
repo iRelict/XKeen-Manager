@@ -93,7 +93,7 @@ async function run(browser) {
         assert(!calls.slice(first).includes('failover-notifications.cgi'));
 
         assert.deepEqual(await page.locator('.xkm-traffic select option').evaluateAll(xs=>xs.map(x=>x.value)),['today','week','month','total']);
-        assert.equal(await page.locator('.xkm-traffic option[value=week]').textContent(),en?'Week':'Неделя');
+        assert.equal(await page.locator('.xkm-traffic option[value=week]').textContent(),en?'Current week':'Текущая неделя');
         const usage=page.locator('.flow17');
         const checkPeriod=async (value,amount,start,count)=>{
             await usage.locator('select').selectOption(value);
@@ -346,10 +346,29 @@ async function run(browser) {
     const version=fs.readFileSync(path.join(www,'index.html'),'utf8').match(/class="manager-version">v([\d.]+)/)[1];
     assert.ok(file.suggestedFilename().startsWith('XKeen-'+version+'-'));
     const buffer=fs.readFileSync(await file.path());
+    assert.deepEqual(JSON.parse(buffer).killSwitch,{mode:'strict'});
+    responses['guard.cgi']={mode:'selective',ready:true,paused:false};
+    const guardWrites=()=>sent.filter(([file])=>file==='guard.cgi').length;
+    const beforeGuard=guardWrites();
     await page.locator('.prefs17 input[type=file]').setInputFiles({name:'settings.json',mimeType:'application/json',buffer});
+    const restoreGuard=page.getByLabel('Восстановить KillSwitch · Строгий');
+    assert.equal(await restoreGuard.isChecked(),false);
     await page.getByRole('button',{name:'Начать импорт'}).click();
     await page.getByText(/Ошибок 0/).waitFor();
     assert.deepEqual(sent.filter(([file,p])=>file==='configs.cgi'&&p.action==='restore-meta').map(([,p])=>p.title),['Alpha','Beta']);
+    assert.equal(guardWrites(),beforeGuard);
+    await page.goto(origin+'index.html?xkm-language=ru');
+    await page.getByRole('button',{name:'Настройки панели',exact:true}).click();
+    await page.locator('.prefs17 input[type=file]').setInputFiles({name:'settings.json',mimeType:'application/json',buffer});
+    await restoreGuard.check();
+    await page.getByRole('button',{name:'Начать импорт'}).click();
+    await page.locator('#xkm-dialog-message').getByText(/Строгий режим/).or(page.locator('#xkm-dialog-message').filter({hasText:'Строгий режим'})).first().waitFor();
+    assert.equal(guardWrites(),beforeGuard);
+    responses['guard.cgi']={mode:'strict',ready:true,paused:false};
+    await page.locator('dialog[open] button.primary').last().click();
+    await page.getByText(/Ошибок 0/).waitFor();
+    assert.equal(guardWrites(),beforeGuard+1);
+    assert.deepEqual(sent.filter(([file])=>file==='guard.cgi').at(-1)[1],{mode:'strict'});
     console.log('PASS distinct IDs, VLESS migration, filename and metadata round trip');
 
     // Drive the real dashboard with a simulated router clock and visibility.

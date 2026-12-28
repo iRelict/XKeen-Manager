@@ -192,8 +192,10 @@ const guardHint=node('small','guard-hint17');
 guardHint.id='guard-hint';
 guardMode.setAttribute('aria-describedby',guardHint.id);
 guardToggle.setAttribute('aria-describedby',guardHint.id);
-function guardExplain(){
- guardHint.textContent=guardMode.value==='strict'
+const validGuardMode=mode=>['off','selective','strict'].includes(mode);
+function guardExplain(){guardHint.textContent=guardDescription(guardMode.value)}
+function guardDescription(mode){
+ return mode==='strict'
   ? text('При отключении VPN или неудачной проверке блокируется и прямой выход в интернет. Проверка раз в минуту, даже при закрытой панели.','Disconnecting or failing a VPN check also blocks direct internet access. Checks run every minute, even with the panel closed.')
   : text('Без VPN сайты из списка VPN блокируются. Сайты с прямым маршрутом остаются доступны.','Without VPN, sites routed through it are blocked. Direct routes stay available.');
 }
@@ -202,7 +204,7 @@ guardBox.append(guardLabel,guardMode,guardHint,guardStatus);
 tiles.insertBefore(guardBox,add);
 let guardBusy=false,guardState;
 function renderGuard(data){
- const known=data && ['off','selective','strict'].includes(data.mode);
+ const known=data && validGuardMode(data.mode);
  const enabled=known && data.mode!=='off';
  guardState=known?data:null;
  guardToggle.checked=!!enabled;
@@ -227,6 +229,13 @@ async function readGuard(){
  guardBusy=false;
  renderGuard(data);
 }
+function guardNotice(mode){
+ return mode==='off'?text('Защита KillSwitch будет выключена. При отключении VPN устройства смогут выходить в интернет через провайдера.','KillSwitch will be disabled. Devices can use the ISP directly when VPN disconnects.'):
+   (mode==='strict'?text('Строгий режим. ','Strict mode. '):text('Выборочный режим. ','Selective mode. '))+
+   guardDescription(mode)+
+   (mode==='strict'?text(' До обнаружения сбоя прямой доступ сохраняется. Если свежей проверки нет, доступ откроется после успешной проверки.','Direct access continues until a failure is detected. If no fresh result exists, access opens after a successful check.'):'')+
+   text(' Настройка действует на устройства в обеих политиках XKeen. Доступ к панели роутера сохраняется.','The setting applies to devices in both XKeen policies. The router panel remains accessible.');
+}
 async function changeGuard(){
  if(!guardState||guardBusy)return;
  if(guardToggle.checked&&!q('#profiles tr.active')){
@@ -237,15 +246,10 @@ async function changeGuard(){
  const mode=guardToggle.checked?guardMode.value:'off';
  const label=mode==='off'?text('Выключить','Disable'):
     guardState.mode==='off'?text('Включить','Enable'):text('Применить','Apply');
- const notice=mode==='off'?text('Защита KillSwitch будет выключена. При отключении VPN устройства смогут выходить в интернет через провайдера.','KillSwitch will be disabled. Devices can use the ISP directly when VPN disconnects.'):
-   (mode==='strict'?text('Строгий режим. ','Strict mode. '):text('Выборочный режим. ','Selective mode. '))+
-   guardHint.textContent+
-   (mode==='strict'?text(' До обнаружения сбоя прямой доступ сохраняется. Если свежей проверки нет, доступ откроется после успешной проверки.','Direct access continues until a failure is detected. If no fresh result exists, access opens after a successful check.'):'')+
-   text(' Настройка действует на устройства в обеих политиках XKeen. Доступ к панели роутера сохраняется.','The setting applies to devices in both XKeen policies. The router panel remains accessible.');
  guardBusy=true;
  renderGuard(guardState);
  try{
-  if(await xkmDialog.confirm(notice,label)){
+  if(await xkmDialog.confirm(guardNotice(mode),label)){
    const data=await request17('guard.cgi',{mode});
    renderGuard(data);
    await loadProfiles();
@@ -773,7 +777,8 @@ function log17(){
  openDrawer(T('Журнал событий','Event log'),panel);
 }
 async function snapshot17(){
- const [profiles,routes,live,lists,fail,auto,channels]=await Promise.all(['profiles.cgi','routing-profiles-v140.cgi','routing-v140.cgi','user-lists-v140.cgi','failover.cgi','autocheck.cgi','failover-notifications.cgi'].map(p=>request17(p)));
+ const [profiles,routes,live,lists,fail,auto,channels,guard]=await Promise.all(['profiles.cgi','routing-profiles-v140.cgi','routing-v140.cgi','user-lists-v140.cgi','failover.cgi','autocheck.cgi','failover-notifications.cgi','guard.cgi'].map(p=>request17(p)));
+ if(!validGuardMode(guard?.mode))throw Error(T('Не удалось прочитать режим KillSwitch','Could not read KillSwitch mode'));
  const vpn=[];
  for(const p of profiles){
   const {config}=await request17('configs.cgi',{action:'get',name:p.name});
@@ -783,7 +788,7 @@ async function snapshot17(){
  const {options,custom,assignments,enabled}=live;
  const notifications={routerName:channels.routerName||'',telegram:{chat_id:channels.telegram?.chat_id||''},smtp:{}};
  for(const k of ['host','port','interface','tls','username','from','to'])notifications.smtp[k]=channels.smtp?.[k]??'';
- return {format:'xkm-1.7',notifications,created:new Date().toISOString(),vpn,profiles:routes.profiles,live:{options,custom,assignments,enabled},lists:lists.lists,failover:fail.config,auto:auto.enabled,lang,period:period.value};
+ return {format:'xkm-1.7',killSwitch:{mode:guard.mode},notifications,created:new Date().toISOString(),vpn,profiles:routes.profiles,live:{options,custom,assignments,enabled},lists:lists.lists,failover:fail.config,auto:auto.enabled,lang,period:period.value};
 }
 async function download17(){
  const json=JSON.stringify(await snapshot17(),null,2),a=node('a');
@@ -796,6 +801,7 @@ async function download17(){
 function restorePreview(data){
  const error=T('Неверный формат резервной копии','Invalid backup format');
  if(data?.format!=='xkm-1.7'||![data.vpn,data.profiles,data.lists].every(Array.isArray)||
+ ('killSwitch' in data&&!validGuardMode(data.killSwitch?.mode))||
  data.vpn.length>200||data.profiles.length>50||data.lists.length>500||
  data.vpn.some(p=>!/^[-_a-zA-Z0-9]{1,80}$/.test(p.name)||!Array.isArray(p.config?.outbounds)||typeof p.title!=='string')||
  [...data.profiles,data.live].some(r=>!r?.options||!r.custom||!Array.isArray(r.enabled))||
@@ -810,6 +816,11 @@ function restorePreview(data){
  option('lists',T('Списки','Lists')+' · '+data.lists.length,true);
  if(data.notifications)option('channels',T('Заполнить формы уведомлений без сохранения','Preview notifications without saving'),false);
  option('automation',T('Заменить резервирование и автопроверку','Replace failover and auto-check'),false);
+ const mode=data.killSwitch?.mode;
+ if(mode){
+  const name=mode==='strict'?T('Строгий','Strict'):mode==='selective'?T('Выборочный','Selective'):T('Выключен','Off');
+  option('guard',T('Восстановить KillSwitch · ','Restore KillSwitch · ')+name,false);
+ }
  option('prefs',T('Язык и период статистики','Language and usage period'),false);
  box.append(node('p','muted17',T('При совпадении ID и конфигурации VPN восстанавливаются пустые названия и комментарии. Одноимённые списки и профили маршрутизации пропускаются. VPN и маршруты не переключатся. Сначала установите нужные базы. Изменения сохраняются по одному.','Matching VPN IDs and configurations restore missing names and comments. Existing lists and routing profiles are skipped. No VPN or route switch. Install required databases first. Each item is saved separately.')));
  const apply=action(T('Начать импорт','Start import'),async()=>{
@@ -849,6 +860,22 @@ function restorePreview(data){
     const f=data.failover;
     if(f&&typeof f.enabled==='boolean')await step('Failover',()=>request17('failover.cgi',f));
     if(typeof data.auto==='boolean')await step('Auto',()=>request17('autocheck.cgi',data.auto?'1':'0'));
+   }
+   if(flags.guard){
+    try{
+     const current=await request17('guard.cgi');
+     if(!validGuardMode(current?.mode)||guardBusy)throw Error(T('Повторите попытку','Try again'));
+     if(current.mode===mode&&(mode==='off'||current.ready))skip++;
+     else if(current.paused||mode!=='off'&&!vpn.some(p=>p.active))
+      throw Error(T('Сначала подключите VPN','Connect a VPN first'));
+     else if(await xkmDialog.confirm(guardNotice(mode),mode==='off'?T('Выключить','Disable'):T('Применить','Apply'))){
+      const applied=await request17('guard.cgi',{mode});
+      renderGuard(applied);
+      if(applied.mode!==mode||mode!=='off'&&!applied.ready)
+       throw Error(T('Правила не подтверждены','Rules not verified'));
+      ok++;
+     }else skip++;
+    }catch(e){errors.push('KillSwitch · '+e.message);await readGuard()}
    }
    if(flags.prefs){
     if(['today','month','total','week'].includes(data.period)){period.value=data.period;period.onchange()}
@@ -940,7 +967,7 @@ function settings(){
   ['Профили маршрутизации и пользовательские списки. Действующие правила можно сохранить отдельным профилем без применения.','Routing profiles and user lists. Live rules can be saved as a separate profile without applying them.'],
   ['По выбору можно заменить настройки резервирования и автопроверки, перенести язык и период статистики.','Optionally replace failover and auto-check settings, language and usage period.'],
   ['Имя роутера, ID чата Telegram и параметры SMTP заполнят формы. Введите токен и пароль и сохраните каналы вручную.','Router name, Telegram chat ID and SMTP settings fill in forms. Enter credentials and save each channel manually.'],
-  ['KillSwitch и сертификаты не переносятся. Нужные базы и категории установите заранее.','KillSwitch and certificates are excluded. Install required databases and categories first.']
+  ['Режим KillSwitch восстанавливается по выбору с подтверждением. Для включения подключите VPN. Сертификаты не переносятся. Нужные базы и категории установите заранее.','Restoring KillSwitch mode is optional and requires confirmation. Connect a VPN to enable it. Certificates are excluded. Install required databases and categories first.']
  ])details.append(node('p','',T(ru,en)));
  panel.append(details);
  const tools=node('div','tools17');

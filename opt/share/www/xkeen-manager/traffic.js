@@ -47,7 +47,7 @@
     select.setAttribute('aria-label', xkmT("traffic_accounting_period"));
 
     select.add(new Option(xkmT("today"), 'today'));
-    select.add(new Option(document.documentElement.lang==='ru'?'Неделя':'Week','week'));
+    select.add(new Option(document.documentElement.lang==='ru'?'Текущая неделя':'Current week','week'));
     select.add(new Option(xkmT("this_month"), 'month'));
     select.add(new Option(xkmT("all_time"), 'total'));
     select.value = period;
