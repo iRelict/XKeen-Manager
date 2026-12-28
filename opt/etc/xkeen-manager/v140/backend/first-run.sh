@@ -49,7 +49,7 @@ xkm_id() (
 xkm_exit() (
     [ -s "$1" ] && [ -f "$1" ] && [ ! -L "$1" ] && [ "$(wc -c < "$1")" -le 131072 ] &&
     jq -es 'length==1 and (.[0].outbounds|type=="array" and any(.[];
-        .tag=="vless-reality" and .protocol=="vless" and (.settings|type=="object")))' "$1" >/dev/null 2>&1
+        .tag=="vless-reality" and (.protocol | IN("vless","hysteria")) and (.settings|type=="object")))' "$1" >/dev/null 2>&1
 )
 
 xkm_saved() (

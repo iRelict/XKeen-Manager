@@ -315,11 +315,13 @@ async function run(browser) {
 
     const updatePage=origin+'index.html?xkm-language=ru';
     const notice=page.locator('section.release17').first();
-    const testRelease={tag_name:'v1.7.3',digest:'sha256:'+'a'.repeat(64),body:'<img> Исправления'};
+    const testRelease={tag_name:'v2.0.1',digest:'sha256:'+'a'.repeat(64),body:'## Изменения\n\n- **VPN**\n- <img> Исправления'};
     responses['update.cgi?daily']=testRelease;
     await page.goto(updatePage);
     await notice.waitFor();
     assert.equal(await notice.locator('img').count(),0);
+    assert.equal(await notice.locator('.releaseNotes17 h4').innerText(),'Изменения');
+    assert.equal(await notice.locator('.releaseNotes17 li strong').innerText(),'VPN');
     assert.match(await notice.innerText(),/<img> Исправления/);
     await notice.locator('.primary').click();
     await page.locator('dialog[open] button.primary').last().waitFor();
@@ -328,21 +330,21 @@ async function run(browser) {
     await page.reload();
     await page.waitForTimeout(300);
     assert.equal(await notice.isVisible(),false);
-    testRelease.tag_name='v1.7.4';
+    testRelease.tag_name='v2.0.2';
     await page.reload();
     await notice.getByText('Пропустить версию').click();
     await page.reload();
     await page.waitForTimeout(300);
     assert.equal(await notice.isVisible(),false);
     assert.equal(sent.filter(([file])=>file==='update.cgi').length,0);
-    testRelease.tag_name='v1.7.5';
+    testRelease.tag_name='v2.0.3';
     responses['update.cgi']={job:'test-id'};
     responses['update.cgi?status']={job:'test-id',stage:'rolledback'};
     await page.reload();
     await notice.locator('.primary').click();
     await page.locator('dialog[open] button.primary').last().click();
     await notice.getByText(/Предыдущая версия восстановлена/).waitFor();
-    assert.deepEqual(sent.filter(([file])=>file==='update.cgi'),[['update.cgi',{tag:'v1.7.5',digest:'a'.repeat(64),confirmed:true}]]);
+    assert.deepEqual(sent.filter(([file])=>file==='update.cgi'),[['update.cgi',{tag:'v2.0.3',digest:'a'.repeat(64),confirmed:true}]]);
     responses['update.cgi?daily']={tag_name:'v1.7.0'};
     console.log('PASS release notes, defer, skip, explicit consent and rollback');
 
@@ -360,6 +362,16 @@ async function run(browser) {
         ids.push(created.name);
     }
     assert.notEqual(...ids);
+    await page.evaluate(()=>openAddProfile());
+    await page.evaluate(()=>{
+        editorText.value='hy2://test@server.invalid:8443?alpn=h3&obfs=salamander&obfs-password=testmask&sni=#Test%20HY2';
+        editorText.dispatchEvent(new Event('input'));
+        if(newName.value!=='Test HY2')throw Error('HY2 profile title');
+        return editorSave.onclick();
+    });
+    const hy=sent.filter(([file,p])=>file==='configs.cgi'&&p.action==='create').at(-1)[1];
+    assert.equal(hy.config.outbounds[1].protocol,'hysteria');
+    assert.equal(hy.config.outbounds[1].streamSettings.finalmask.udp[0].settings.password,'testmask');
     await page.evaluate(()=>{
         const server={address:'example.invalid',port:443,users:[{id:'sample',flow:'vision'}]};
         const data={outbounds:[{protocol:'vless',settings:{vnext:[server]},streamSettings:{network:'tcp'}}]};

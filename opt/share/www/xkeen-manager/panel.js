@@ -299,7 +299,7 @@ editorText.addEventListener('input',editorState);fileInput.addEventListener('cha
 new MutationObserver(editorState).observe(editorText,{attributes:true,attributeFilter:['readonly']});
 new MutationObserver(editorState).observe(editorText.closest('dialog'),{attributes:true,attributeFilter:['open']});
 const method17=node('div','tabs17 method17');
-const linkTab=action(text('Ссылка VLESS','VLESS link'),()=>setImport17(true));
+const linkTab=action(text('Ссылка VLESS / Hysteria 2','VLESS / Hysteria 2 link'),()=>setImport17(true));
 const jsonTab=action(text('JSON или файл','JSON or file'),()=>setImport17(false));
 method17.append(linkTab,jsonTab);newFields.before(method17);
 const inputLabel=node('label','',text('Ссылка подключения','Connection link'));
@@ -312,7 +312,7 @@ function setImport17(link,reset=false){
  inputLabel.textContent=link?text('Ссылка подключения','Connection link'):text('Конфигурация JSON','JSON configuration');
  fileInput.hidden=q('#json-file-label').hidden=link;
  if(!link)fileInput.value='';
- editorText.placeholder=link?'vless://…': '{ "outbounds": […] }';
+ editorText.placeholder=link?'vless://… · hysteria2://… · hy2://…': '{ "outbounds": […] }';
  editorText.value=drafts17[+link];editorMessage.textContent='';editorState();refreshJsonHighlight();
  if(!reset)editorText.focus();
 }
@@ -325,7 +325,7 @@ editorText.addEventListener('input',()=>{
  if(editingProfile||!dialog.classList.contains('link17'))return;
  const value=editorText.value.trim();
  if(value.startsWith('{')){drafts17[0]=value;setImport17(false);return}
- if(!newName.value.trim()&&value.startsWith('vless://')){
+ if(!newName.value.trim()&&/^(vless|hy2|hysteria2):\/\//i.test(value)){
   try{const u=new URL(value);newName.value=(decodeURIComponent(u.hash.slice(1))||u.hostname).slice(0,120)}catch{}
  }
 });
@@ -709,7 +709,7 @@ async function sample17(){
   device={...device,...data,model:data.model||device.model,info:true};stamp=elapsed();time17();
   if(device.model)host.textContent=device.model;
   endpoint.textContent=data.server?T('Сервер · ','Server · ')+data.server:'';
-  protocol.textContent=(data.protocol||'').toUpperCase();
+  protocol.textContent=data.protocol==='hysteria'?'Hysteria 2':(data.protocol||'').toUpperCase();
   speeds.replaceChildren();
   if(last?.session===data.session&&last.counters&&data.counters){
    for(const [k,d,c] of [['down','↓ ','mint17'],['up','↑ ','blue17']]){

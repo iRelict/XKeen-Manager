@@ -50,6 +50,17 @@ async function submit(){await ui.wizard.onsubmit({preventDefault(){}});}
  assert.equal(ui.start.disabled,false);
  assert.equal(ui.progress.textContent,'offline');
  const savedFetch=context.fetch;
+ const initialLink=ui.link.value;
+ ui.link.value='hy2://test@vpn.invalid:8443?alpn=h3&obfs=salamander&obfs-password=testmask&sni=';
+ let hy;
+ context.fetch=async (url,options)=>{
+    hy=JSON.parse(options.body);
+    return {ok:false,json:async()=>({ok:false,message:'offline'})};
+ };
+ await submit();
+ assert.equal(hy.config.outbounds[1].protocol,'hysteria');
+ assert.equal(hy.config.outbounds[1].streamSettings.finalmask.udp[0].settings.password,'testmask');
+ ui.link.value=initialLink;
  const originalInput=ui.link.value;
  for (const [status,hint] of [[401,/HTTPS/],[403,/HTTPS/],[413,/размер|большой/]]) {
     context.fetch=async()=>({ok:false,status,json:async()=>{throw Error('private.invalid')}});

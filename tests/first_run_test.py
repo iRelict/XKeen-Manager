@@ -21,7 +21,8 @@ def post(s, request, status, **changes):
     source = (s.work / WEB / "first-run.cgi").read_text(encoding="utf-8")
     helper = s.work / MANAGER / "v140/backend/first-apply.sh"
     source = source.replace('. "$B/first-apply.sh"', helper.read_text(encoding="utf-8"))
-    source = source.replace("/opt/", "$PWD/opt/")
+    # The stand can be inside a workspace whose path contains spaces.
+    source = source.replace("/opt/", '"$PWD"/opt/')
     source = "\n".join('export PATH="$PWD/opt/bin:$PATH"' if "export PATH=" in line else line
                        for line in source.splitlines())
     script(s.work / "first.sh", source)
@@ -153,6 +154,17 @@ echo '204 0.225' ''')
                          (dict(network="raw",security="reality",realitySettings=dict(serverName="test.invalid")),"pbk")):
         invalid = dict(body, config=dict(outbounds=[body["config"]["outbounds"][0],dict(vpn,streamSettings=stream)]))
         assert hint in post(s, invalid, 400)
+    hy = dict(protocol="hysteria", tag="vless-reality",
+              settings=dict(version=2,address="vpn.invalid",port=8443),
+              streamSettings=dict(network="hysteria",security="tls",
+                  hysteriaSettings=dict(version=2,auth="test"),tlsSettings=dict(allowInsecure=True)))
+    hy_body = dict(body, config=dict(outbounds=[body["config"]["outbounds"][0],hy]))
+    post(s, hy_body, 400)
+    hy["streamSettings"]["tlsSettings"] = dict(alpn=["h3"])
+    (work / "offline").touch()
+    assert "18081" in post(s, hy_body, 500)
+    (work / "offline").unlink()
+    assert pending.exists() and not profile.exists() and snapshot(s.xkeen) == s.xkeen
     route.write_bytes(original+b'\n')
     post(s, body, 409)
     assert route.read_bytes() == original+b'\n'
@@ -236,7 +248,7 @@ esac""")
     # only JSON on disk. No HTTP, device access or secret values in test logs.
     active_env = dict(s.env, REQUEST_METHOD="GET", HTTPS="on", HTTP_X_XKEEN_MANAGER="1")
     for endpoint in ("profiles.cgi","routing-v140.cgi","sources-v140.cgi","routing-profiles-v140.cgi"):
-        code=(work / WEB / endpoint).read_text(encoding="utf-8").replace("/opt/", "$PWD/opt/")
+        code=(work / WEB / endpoint).read_text(encoding="utf-8").replace("/opt/", '"$PWD"/opt/')
         lines = ['export PATH="$PWD/opt/bin:$PATH"' if line.startswith(("export PATH=", "PATH=")) else line
                  for line in code.splitlines()]
         script(work/"read.sh", "\n".join(lines))

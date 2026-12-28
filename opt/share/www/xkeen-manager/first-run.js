@@ -46,8 +46,11 @@
             try {
                 const obj = JSON.parse(text);
                 const entries = Array.isArray(obj?.outbounds) ? obj.outbounds : [obj];
-                const exits = entries.filter(o => o?.protocol === 'vless');
-                if (exits.length !== 1) return en ? 'Expected exactly one VLESS outbound.' : 'В JSON нужен ровно один выход VLESS.';
+                const exits = entries.filter(isVpnExit);
+                if (exits.length !== 1) return en ? 'Expected exactly one VLESS or Hysteria 2 outbound.' : 'В JSON нужен ровно один выход VLESS или Hysteria 2.';
+                if(exits[0].protocol==='hysteria'){
+                    try{parseImport(text,true);return ''}catch(e){return e.message}
+                }
                 const stream = exits[0].streamSettings || {};
                 if (!['tcp','raw'].includes(stream.network ?? 'tcp')) return transportError(stream.network);
                 if (!['reality','tls'].includes(stream.security)) return securityError();
@@ -56,8 +59,11 @@
                 return en ? 'Invalid JSON. Check the file.' : 'Ошибка синтаксиса JSON. Проверьте файл.';
             }
         }
-        if (!text.startsWith('vless://')) return en ? 'Paste one vless:// link, not a subscription URL.' :
-            'Вставьте одну ссылку vless://. Ссылка подписки https:// здесь не подходит.';
+        if (/^(hy2|hysteria2):\/\//i.test(text)){
+            try{parseImport(text,true);return ''}catch(e){return e.message}
+        }
+        if (!text.startsWith('vless://')) return en ? 'Paste one vless://, hy2:// or hysteria2:// link, not a subscription URL.' :
+            'Вставьте одну ссылку vless://, hy2:// или hysteria2://. Ссылка подписки https:// здесь не подходит.';
         const main = text.split('#')[0];
         if (/\s/.test(main)) return en ? 'Remove spaces and line breaks.' : 'В адресе или параметрах есть пробел или перенос строки.';
         if (main.includes('&amp;')) return en ? 'Replace &amp; with &.' : 'Скопируйте исходную ссылку. В ней есть &amp; вместо &.';
@@ -123,7 +129,7 @@
             .then(names => {
                 if (!Array.isArray(names) || !names.length || !form.isConnected) return;
                 for (const id of names) existing.add(new Option(id, id));
-                existing.add(new Option(en ? 'New VLESS link or JSON' : 'Новая ссылка VLESS или JSON', ''));
+                existing.add(new Option(en ? 'New VLESS / Hysteria 2 link or JSON' : 'Новая ссылка VLESS / Hysteria 2 или JSON', ''));
                 library.hidden = false;
                 changeSource();
             })
@@ -153,16 +159,16 @@
                 const reason = diagnose(text.trim());
                 if (reason) { show('error', reason); return; }
                 const imported = parseImport(text, true, name);
-                const exits = imported.outbounds.filter(o => o.protocol === 'vless');
+                const exits = imported.outbounds.filter(isVpnExit);
                 if (exits.length !== 1) {
-                    show('error', en ? 'Expected one VLESS outbound.' : 'Нужен один выход VLESS.');
+                    show('error', en ? 'Expected one VLESS or Hysteria 2 outbound.' : 'Нужен один выход VLESS или Hysteria 2.');
                     return;
                 }
                 config = {outbounds:[{tag:'direct',protocol:'freedom'}, {...exits[0],tag:'vless-reality'}]};
             } catch {
                 // URL and JSON parser errors can contain the submitted link.
-                show('error', en ? 'Check your VLESS link or JSON. Use TCP/RAW and REALITY or TLS.' :
-                    'Проверьте ссылку VLESS или JSON. Нужен TCP/RAW с REALITY или TLS.');
+                show('error', en ? 'Check the VLESS or Hysteria 2 link or Xray JSON.' :
+                    'Проверьте ссылку VLESS, Hysteria 2 или JSON Xray.');
                 return;
             }
         }

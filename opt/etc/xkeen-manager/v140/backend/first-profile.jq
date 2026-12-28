@@ -1,4 +1,4 @@
-# A single VLESS exit. Never accept user-supplied route, DNS, log, listener or
+# A single VLESS or Hysteria 2 exit. Never accept user-supplied route, DNS, log, listener or
 # direct-chain settings. The importer already handles VLESS URIs in the browser.
 def valid_name: type=="string" and length>=1 and length<=48 and
     all(explode[]; (.>=65 and .<=90) or (.>=97 and .<=122) or (.>=48 and .<=57) or .==45 or .==95) and
@@ -27,14 +27,20 @@ require(.mode | IN("selective","foreign"); 12) |
 .config.outbounds |
 require(type=="array" and length==2 and
        ([.[] | select(.protocol=="freedom" and .tag=="direct")]|length==1); 13) |
-[.[]|select(.tag=="vless-reality" and .protocol=="vless")] |
+[.[]|select(.tag=="vless-reality" and (.protocol | IN("vless","hysteria")))] |
 require(length==1; 13) | .[0] |
 require(.proxySettings==null and .streamSettings.sockopt.dialerProxy==null; 14) |
+if .protocol=="hysteria" then
+    require(.settings | endpoint and .version==2; 15) |
+    require(.streamSettings | .network=="hysteria" and .security=="tls" and
+        .hysteriaSettings.version==2 and (.hysteriaSettings.auth // "" | type=="string") and
+        .tlsSettings.certificates==null and (.tlsSettings.allowInsecure//false)==false; 20)
+else
 require(.settings | settings; 15) |
 require((.streamSettings.network // "tcp") | IN("raw","tcp"); 16) |
 require(.streamSettings.security | IN("reality","tls"); 17) |
 require(.streamSettings.security!="reality" or (.streamSettings.realitySettings.serverName|server); 18) |
 require(.streamSettings.security!="reality" or
     ((.streamSettings.realitySettings.publicKey // .streamSettings.realitySettings.password)|server); 19) |
-require(.streamSettings|transport; 20) |
+require(.streamSettings|transport; 20) end |
 {outbounds:[{tag:"direct",protocol:"freedom"}, {tag,protocol,settings,streamSettings}]}

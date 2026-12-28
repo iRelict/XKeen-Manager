@@ -4,14 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Первый VPN · XKeen Manager</title>
-<link rel="stylesheet" href="first-run.css?v=1.6.18-r5d">
+<link rel="stylesheet" href="first-run.css?v=2.0.0-dev1">
 </head>
 <body>
 <header><strong>XKeen Manager <small>1.6.18</small></strong><button type="button" id="lang" lang="en">English</button></header>
 <main>
 <h1 data-en="Add your first VPN profile">Добавьте первый VPN-профиль</h1>
 <p class="requirement" data-en="XKeen Manager needs at least one working VPN. Add a profile below or select a saved one.">Для работы XKeen Manager нужен хотя бы один рабочий VPN. Добавьте первый профиль или выберите сохранённый.</p>
-<p data-en="Paste a VLESS link or load a JSON file. Manager will test the connection before starting XKeen.">Вставьте VLESS-ссылку или загрузите JSON-файл. Manager проверит подключение перед запуском XKeen.</p>
+<p data-en="Paste a VLESS or Hysteria 2 link or load a JSON file. Manager will test the connection before starting XKeen.">Вставьте ссылку VLESS или Hysteria 2 или загрузите JSON-файл. Manager проверит подключение перед запуском XKeen.</p>
 <form id="wizard" autocomplete="off" action="about:blank" method="post">
 <div id="library" hidden>
 <label for="existing" data-en="Saved VPN profile">Сохранённый VPN-профиль</label>
@@ -22,11 +22,11 @@
 <label for="profile" data-en="Profile name">Имя профиля</label>
 <input id="profile" maxlength="48" type="text" value="VPN-1" required pattern="[a-zA-Z0-9_\-]{1,48}" aria-describedby="hint">
 <small id="hint" data-en="Latin letters, digits, hyphens and underscores.">Латинские буквы, цифры, дефис и подчёркивание.</small>
-<label for="link" data-en="Paste your VLESS link or JSON here">Вставьте сюда VLESS-ссылку или JSON</label>
-<input id="link" type="password" maxlength="122880" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="vless://…" aria-describedby="formats">
+<label for="link" data-en="Paste your VLESS or Hysteria 2 link or JSON here">Вставьте сюда ссылку VLESS или Hysteria 2 или JSON</label>
+<input id="link" type="password" maxlength="122880" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="vless://… · hysteria2://… · hy2://…" aria-describedby="formats">
 <label class="reveal"><input type="checkbox" id="reveal" aria-controls="link"> <span data-en="Show link or JSON on this screen">Показать ссылку или JSON на экране</span></label>
 <small id="summary" aria-live="polite"></small>
-<small id="formats" data-en="VLESS over TCP/RAW with REALITY or TLS. You can also load a JSON file with one VLESS outbound.">VLESS через TCP/RAW с REALITY или TLS. Можно открыть JSON-файл с одним выходом VLESS.</small>
+<small id="formats" data-en="VLESS (TCP/RAW), Hysteria 2 (UDP, TLS, optional Salamander) or a single Xray JSON exit.">VLESS (TCP/RAW), Hysteria 2 (UDP, TLS, при необходимости Salamander) или JSON Xray с одним выходом.</small>
 <label class="upload"><span data-en="Choose JSON file">Выбрать файл JSON</span><input id="file" type="file" accept=".json,application/json"></label>
 <span id="filename"></span>
 </div>
@@ -45,7 +45,7 @@
 <script src="locale-ru.js?v=1.6.18"></script>
 <script src="locale-en.js?v=1.6.18"></script>
 <script src="locale-v140.js?v=1.6.2"></script>
-<script src="import.js?v=1.7.2"></script>
-<script src="first-run.js?v=1.6.18-r5d"></script>
+<script src="import.js?v=2.0.0-dev1"></script>
+<script src="first-run.js?v=2.0.0-dev1"></script>
 </body>
 </html>

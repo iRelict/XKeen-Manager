@@ -143,7 +143,7 @@ copy_xray_config_snapshot "$BASE/configs" "$dir" 04_outbounds.json "$original" &
         cmp -s "$original" "$file" && jq -e --arg mode "$guard" '
             select((.outbounds|length)==2 and
                 any(.outbounds[]; .tag=="direct" and .protocol=="freedom") and
-                any(.outbounds[]; .tag=="vless-reality" and .protocol=="vless")) |
+                any(.outbounds[]; .tag=="vless-reality" and (.protocol | IN("vless","hysteria")))) |
             {outbounds:[.outbounds[] |
                 if .tag=="direct" and $mode=="selective" then .
                 else {tag:.tag,protocol:"blackhole",settings:{}} end]}
@@ -152,7 +152,7 @@ copy_xray_config_snapshot "$BASE/configs" "$dir" 04_outbounds.json "$original" &
         if [ "$guard" != off ]; then
             jq -e '(.outbounds|length)==2 and
                 any(.outbounds[];.tag=="direct" and .protocol=="freedom") and
-                any(.outbounds[];.tag=="vless-reality" and .protocol=="vless")' "$file" >/dev/null ||
+                any(.outbounds[];.tag=="vless-reality" and (.protocol | IN("vless","hysteria")))' "$file" >/dev/null ||
                 reply "409 Conflict" "KillSwitch: неподдерживаемые выходы профиля"
         fi
         cp "$file" "$dir/04_outbounds.json"

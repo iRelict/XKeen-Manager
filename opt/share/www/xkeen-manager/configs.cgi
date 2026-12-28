@@ -129,10 +129,18 @@ printf '%s' "$body" | jq -e '.config | {outbounds:.outbounds}' > "$candidate" ||
 
 jq -e '
     (.outbounds | type == "array") and
+    all(.outbounds[] | select(.protocol=="hysteria");
+        (.settings.address|type=="string" and length>0) and
+        (.settings.port|type=="number" and floor==. and .>=1 and .<=65535) and
+        .streamSettings.tlsSettings.certificates==null and
+        .settings.version==2 and .streamSettings.hysteriaSettings.version==2 and
+        .streamSettings.network=="hysteria" and .streamSettings.security=="tls" and
+        (.streamSettings.tlsSettings.allowInsecure//false)==false and
+        .proxySettings==null and .streamSettings.sockopt.dialerProxy==null) and
     ([.outbounds[] | select(.tag == "direct" and .protocol == "freedom")] | length == 1) and
-    ([.outbounds[] | select(.tag == "vless-reality" and .protocol == "vless")] | length == 1)
+    ([.outbounds[] | select(.tag == "vless-reality" and (.protocol | IN("vless","hysteria")))] | length == 1)
 ' "$candidate" >/dev/null 2>&1 ||
-    reply "400 Bad Request" "Требуются outbounds direct и vless-reality"
+    reply "400 Bad Request" "Нужны direct и vless-reality (VLESS или Hysteria 2 с TLS)"
 
 dir=$(mktemp -d /opt/tmp/xkeen-test.XXXXXX) ||
     reply "500 Internal Server Error" "Ошибка проверки"

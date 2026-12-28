@@ -10,7 +10,7 @@ for (const page of ['index.html','index-v140.html']) {
     const html = fs.readFileSync(root+page,'utf8');
     const imports = Array.from(html.matchAll(/<script src="([^"?]+)/g), m=>m[1]);
     assert(imports.includes('updates.js') && imports.indexOf('updates.js')<imports.indexOf('panel.js'));
-    assert.match(html,/class="manager-version">v\d+\.\d+\.\d+</);
+    assert.match(html,/class="manager-version">v\d+\.\d+\.\d+(?:-dev\d+)?</);
 }
 
 function checker(locale) {

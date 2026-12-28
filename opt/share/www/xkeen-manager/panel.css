@@ -288,7 +288,10 @@ dialog .plot17{height:115px}
 .release17 strong{font-size:17px}
 .releaseVersion17,.release17 a{color:var(--accent,#69e1c2)}
 .release17 summary{cursor:pointer;font-weight:600}
-.releaseNotes17{white-space:pre-wrap;max-height:14em;overflow:auto;line-height:1.55;color:#c7d4e0;margin-top:8px;font-size:14px}
+.releaseNotes17 :is(p,h4,ul,ol){margin:0 0 .5em}
+.releaseNotes17 :is(ul,ol){padding-left:1.4em}
+.releaseNotes17 h4{color:inherit;font-size:1.08em}
+.releaseNotes17{white-space:normal;overflow-wrap:anywhere;max-height:14em;overflow:auto;line-height:1.55;color:#c7d4e0;margin-top:8px;font-size:14px}
 .releaseActions17{display:flex;flex-wrap:wrap;gap:8px}
 .release17 small{color:#f4c274}
 .x17 .release17 p{margin:0}

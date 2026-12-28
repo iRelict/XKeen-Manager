@@ -42,7 +42,7 @@ probe() (
         log:{loglevel:"none"},
         inbounds:[{listen:"127.0.0.1",port:18086,protocol:"socks",settings:{auth:"noauth",udp:false}}],
         outbounds:[.outbounds[] | select(.tag=="vless-reality")]
-    } | select((.outbounds|length)==1 and .outbounds[0].protocol=="vless" and
+    } | select((.outbounds|length)==1 and (.outbounds[0].protocol | IN("vless","hysteria")) and
         .outbounds[0].proxySettings==null and .outbounds[0].streamSettings.sockopt.dialerProxy==null)
     ' "$active" > "$vpn/out.json" 2>/dev/null || exit 20
     exec 9>&-

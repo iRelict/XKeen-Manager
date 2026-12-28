@@ -130,7 +130,7 @@ exec 9>&-
 
 jq -e '
     (.outbounds | length == 1) and
-    (.outbounds[0].protocol == "vless") and
+    ((.outbounds[0].protocol | IN("vless","hysteria"))) and
     (.outbounds[0].proxySettings == null) and
     (.outbounds[0].streamSettings.sockopt.dialerProxy == null)
 ' "$dir/test.json" >/dev/null 2>&1 ||

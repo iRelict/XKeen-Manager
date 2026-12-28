@@ -8,7 +8,8 @@ async function xkmCheckRelease(installed, translate, manual=true) {
         if (!parts.every(Number.isSafeInteger)) throw Error(unavailable);
         return parts;
     }
-    const current=parse(installed);
+    const dev=typeof installed==='string' && /-dev\d+$/.test(installed);
+    const current=parse(dev?installed.split('-')[0]:installed);
     let response;
     try {
         response=await fetch('update.cgi?'+(manual?'manual':'daily'),{
@@ -22,7 +23,7 @@ async function xkmCheckRelease(installed, translate, manual=true) {
     if (!release || release.draft || release.prerelease) throw Error(unavailable);
     const latest=parse(release.tag_name);
     const index=latest.findIndex((value,i)=>value!==current[i]);
-    const newer=index>=0 && latest[index]>current[index];
+    const newer=index<0 ? dev : latest[index]>current[index];
     const message=newer?translate('Доступно обновление','Update available'):translate('Новых версий нет','No newer release');
     return {newer, message:message+' · GitHub '+release.tag_name, tag:release.tag_name,
         notes:typeof release.body==='string'?release.body.trim():'',
@@ -44,6 +45,32 @@ function xkmUpdates(installed,T,anchor,request) {
         el.textContent=value;
         return el;
     }
+    function formatNotes(notes){
+        const root=element('div','','releaseNotes17');
+        let list;
+        for(const raw of notes.split(/\r?\n/)){
+            const line=raw.trim();
+            if(!line){list=null;continue}
+            const heading=line.match(/^#{1,6}\s+/);
+            const bullet=line.match(/^(?:[-*+]|\d+\.)\s+/);
+            const item=element(heading?'h4':bullet?'li':'p','');
+            if(bullet){
+                const tag=/^\d/.test(line)?'ol':'ul';
+                if(list?.localName!==tag){list=element(tag,'');root.append(list)}
+                list.append(item);
+            }else{
+                list=null;
+                root.append(item);
+            }
+            const content=line.slice((heading||bullet)?.[0].length||0);
+            for(const part of content.split(/(\*\*[^*]+\*\*|\x60[^\x60]+\x60)/g)){
+                if(part.startsWith('**')&&part.endsWith('**')&&part.length>4)item.append(element('strong',part.slice(2,-2)));
+                else if(part.startsWith('\x60')&&part.endsWith('\x60')&&part.length>2)item.append(element('code',part.slice(1,-1)));
+                else item.append(part);
+            }
+        }
+        return root;
+    }
     function hide(){
         box.hidden=true;
         if(settingsBox)settingsBox.hidden=true;
@@ -55,7 +82,7 @@ function xkmUpdates(installed,T,anchor,request) {
         const details=element('details','');
         details.open=true;
         details.append(element('summary',T('Что нового','What’s new')),
-            element('div',notes||T('Автор не добавил описание выпуска.','No release notes provided.'),'releaseNotes17'));
+            formatNotes(notes||T('Автор не добавил описание выпуска.','No release notes provided.')));
         const link=element('a',T('Открыть выпуск на GitHub ↗','View release on GitHub ↗'));
         link.href='https://github.com/iRelict/XKeen-Manager/releases/tag/'+encodeURIComponent(tag);
         link.target='_blank';

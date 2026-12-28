@@ -190,7 +190,7 @@ case "$1" in
         [ "$paused" = false ] || exit 1
         pidof xray >/dev/null
         jq -e '(.outbounds|length)==2 and
-            any(.outbounds[];.tag=="vless-reality" and .protocol=="vless") and
+            any(.outbounds[];.tag=="vless-reality" and (.protocol | IN("vless","hysteria"))) and
             any(.outbounds[];.tag=="direct" and .protocol=="freedom")' "$active" >/dev/null
         fresh=$(current_marks)
         [ -n "$fresh" ] || exit 1
