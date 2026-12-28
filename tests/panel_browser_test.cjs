@@ -90,6 +90,82 @@ async function testOrder(page, responses, sent) {
     console.log('PASS profile numbers, drag, scroll, cancel, reload, keyboard, rejected order');
 }
 
+async function testSwitch(page, responses) {
+    const original = responses['profiles.cgi'];
+    const target = page.locator('#profiles tr[data-profile="B"]');
+    const button = target.locator('.profile-connect');
+    const notice = page.locator('.vpn-notice');
+    const hero = page.locator('.hero17');
+    function nextRequest(file) {
+        return new Promise(resolve=>page.route(origin+file, route=>resolve(route),{times:1}));
+    }
+    await page.setViewportSize({width:1150,height:800});
+    await page.goto(origin+'index.html?xkm-language=ru');
+    await button.waitFor();
+    await button.evaluate(el=>el.scrollIntoView({block:'center'}));
+    const control = nextRequest('control.cgi'), probe = nextRequest('check.cgi');
+    await button.click();
+    const start = await control;
+    assert.deepEqual(start.request().postDataJSON(),{action:'connect',name:'B'});
+    assert.equal(await target.locator('.vpn-phase').innerText(),'Подключаем VPN…');
+    assert.equal(await button.innerText(),'Подключение');
+    assert.equal(await button.evaluate(el=>getComputedStyle(el).opacity),'1');
+    assert.equal(await page.locator('#profiles .profile-connect:enabled').count(),0);
+    assert.equal(await hero.locator('.number17').innerText(),'Beta');
+    assert.equal(await notice.locator('strong').innerText(),'Beta');
+    const box = await notice.boundingBox(), selected = await target.boundingBox();
+    assert(box.y+box.height<=selected.y || box.y>=selected.y+selected.height);
+    assert.equal(await page.locator('#profiles tr.vpn-pending').count(),1);
+    await page.evaluate(()=>loadProfiles());
+    assert(await button.isDisabled());
+    responses['profiles.cgi'] = original.map(p=>({...p,active:p.name==='B'}));
+    await start.fulfill({json:{}});
+    const check = await probe;
+    assert.deepEqual(check.request().postDataJSON(),{name:'B',afterConnect:true});
+    assert.equal(await target.locator('.vpn-phase').innerText(),'Проверяем связь…');
+    assert.equal(await notice.locator('span').innerText(),'Проверяем связь…');
+    const checked_at = Math.floor(Date.now()/1000);
+    responses['profiles.cgi'][1].check = {available:true,latency:60,checked_at};
+    await check.fulfill({json:{available:true}});
+    await page.locator('.vpn-notice[data-state=online]').waitFor();
+    assert.equal(await page.locator('.vpn-pending').count(),0);
+    assert.equal(await button.innerText(),'Отключить');
+    assert(await button.isEnabled());
+    assert.equal(await target.getAttribute('data-health'),'online');
+
+    const disconnect = nextRequest('control.cgi');
+    await button.click();
+    const stop = await disconnect;
+    assert.deepEqual(stop.request().postDataJSON(),{action:'disconnect',name:'B'});
+    assert.equal(await target.locator('.vpn-phase').innerText(),'Отключаем VPN…');
+    responses['profiles.cgi'] = original.map(p=>({...p,active:false}));
+    await stop.fulfill({json:{}});
+    await page.locator('.vpn-notice[data-state=off]').waitFor();
+    assert.equal(await page.locator('#profiles .active').count(),0);
+
+    await page.setViewportSize({width:375,height:844});
+    const connect = nextRequest('control.cgi'), unavailable = nextRequest('check.cgi');
+    await button.click();
+    const retry = await connect;
+    assert(await notice.evaluate(el=>el.getBoundingClientRect().right<=innerWidth));
+    responses['profiles.cgi'][1].active = true;
+    responses['profiles.cgi'][1].check = {available:false,checked_at};
+    await retry.fulfill({json:{}});
+    await (await unavailable).fulfill({json:{available:false}});
+    await notice.getByText('Профиль активен, но VPN недоступен').waitFor();
+    assert.equal(await target.getAttribute('data-health'),'offline');
+    const failed = nextRequest('control.cgi');
+    await page.locator('#profiles tr[data-profile="A"] .profile-connect').click();
+    await (await failed).fulfill({status:409,json:{message:'switch rejected'}});
+    await page.getByText(/switch rejected/).waitFor();
+    assert.equal(await page.locator('.vpn-pending').count(),0);
+    assert.equal(await page.locator('#profiles tr.active').getAttribute('data-profile'),'B');
+    await page.keyboard.press('Escape');
+    assert(await button.isEnabled());
+    responses['profiles.cgi'] = original;
+    console.log('PASS switching progress, reload, live check, disconnect, unavailable and rejected switch');
+}
+
 async function run(browser) {
     const page = await browser.newPage({locale:'ru-RU',serviceWorkers:'block'});
     page.setDefaultTimeout(7500);
@@ -151,6 +227,7 @@ async function run(browser) {
     });
 
     await testOrder(page, responses, sent);
+    await testSwitch(page, responses);
     await page.goto(origin+'first-run.html');
     await page.locator('#link').fill(link);
     const submitted=page.waitForRequest(req=>req.method()==='POST' && req.url()===origin+'first-run.cgi');

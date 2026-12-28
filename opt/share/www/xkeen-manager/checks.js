@@ -36,6 +36,7 @@ async function checkRequest(name, dashboard = false, afterConnect = false) {
     const result = await response.json();
 
     if (!response.ok) throw new Error(xkmApiMessage(result.message));
+    return result;
 }
 
 function paintProfileTags(row, tags) {
@@ -70,6 +71,7 @@ function enableCheckActions(row, profile) {
     paintProfileTags(row, profile.tags);
     row.dataset.profile = profile.name;
 
+    if (vpnTransition) row.querySelector('.profile-connect').disabled = true;
     const btn = row.cells[8].querySelector('button');
     btn.disabled = checking;
     btn.onclick = () => checkProfiles([profile.name]);
@@ -87,6 +89,27 @@ const activeExpiry = 90; // One minute plus the two HTTPS timeouts and Xray star
 function paintCheck(row, profile) {
     const cell = row.cells[3];
     const delay = row.cells[5];
+    const button = row.querySelector('.profile-connect');
+    if (vpnTransition?.name === profile.name) {
+        row.classList.add('vpn-pending');
+        row.setAttribute('aria-busy','true');
+        row.dataset.health = 'checking';
+        row.dataset.healthLabel = vpnTransition.message;
+        cell.removeAttribute('title');
+        const phase = document.createElement('span');
+        phase.className = 'vpn-phase';
+        phase.textContent = vpnTransition.message;
+        cell.replaceChildren(phase);
+        delay.removeAttribute('title');
+        delay.textContent = '—';
+        if (button) button.textContent = vpnTransition.button;
+        return;
+    }
+    if (row.classList.contains('vpn-pending')) {
+        row.classList.remove('vpn-pending');
+        row.removeAttribute('aria-busy');
+        if (button) button.textContent = xkmT(profile.active ? 'disconnect' : 'connect');
+    }
     const result = profile.check;
     const age = routerNow(profile) - result?.checked_at;
     const ru = document.documentElement.lang === 'ru';
@@ -180,6 +203,7 @@ async function checkProfiles(names, afterConnect = false) {
         : xkmT("checking");
 
     const errors = [];
+    let available, profiles;
 
     try {
         for (let i = 0; i < names.length; i++) {
@@ -195,7 +219,7 @@ async function checkProfiles(names, afterConnect = false) {
                 ? currentRow.querySelector('.name').value
                 : name;
 
-            document.getElementById('status').textContent =
+            if (!afterConnect) document.getElementById('status').textContent =
                 xkmT("checking_2") + (i + 1) + '/' + names.length + ': ' + title;
 
             for (const row of document.querySelectorAll('#profiles tr')) {
@@ -211,7 +235,8 @@ async function checkProfiles(names, afterConnect = false) {
             try {
                 // A manual batch shares the single test port with the dashboard.
                 if (dashboardRequest) await dashboardRequest.catch(() => {});
-                await checkRequest(name, false, afterConnect);
+                const result = await checkRequest(name, false, afterConnect);
+                if (afterConnect) available = result.available;
             } catch (e) {
                 errors.push(title + ': ' + e.message);
             }
@@ -228,9 +253,10 @@ async function checkProfiles(names, afterConnect = false) {
         checkAllButton.disabled = false;
         checkAllButton.textContent = xkmT("check_all");
 
-        await loadProfiles();
+        profiles = await loadProfiles();
     }
 
+    if (afterConnect) return {available, profiles, errors};
     if (errors.length) {
         await xkmDialog.alert(xkmT("diagnostic_errors") + errors.join('\n'));
     }

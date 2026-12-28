@@ -453,6 +453,14 @@ function sync(){
  }else{
   failText.textContent=fail.dataset.enabled==='false'?offLabel:failDefault;
  }
+ connection.classList.toggle('vpn-pending',!!vpnTransition);
+ if(vpnTransition){
+  activeLabel.style.color='var(--blue)';
+  activeLabel.replaceChildren(node('span','vpn-phase',vpnTransition.message));
+  activeName.textContent=vpnTransition.title;
+  activeInfo.replaceChildren();
+  return;
+ }
  const health = current?.dataset.health;
  let description = text('VPN отключён','VPN disconnected');
  if(current){
