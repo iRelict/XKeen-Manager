@@ -35,8 +35,25 @@ async function checkRequest(name, dashboard = false, afterConnect = false) {
     if (dashboard) return response;
     const result = await response.json();
 
-    if (!response.ok) throw new Error(xkmApiMessage(result.message));
+    if (!response.ok) throw Object.assign(new Error(xkmApiMessage(result.message)),
+        {code: response.status === 409 ? result.code : undefined});
     return result;
+}
+
+async function checkWithRetry(name, afterConnect) {
+    // Release both router locks between attempts. Never repeat a completed probe.
+    const waits = [400, 800, 1200, 1600, 2000];
+    for (let attempt = 0; ; attempt++) {
+        try {
+            return await checkRequest(name, false, afterConnect);
+        } catch (e) {
+            const retryable = e.code === 'live_not_ready' ||
+                (afterConnect && ['probe_busy', 'manager_busy'].includes(e.code));
+            if (!retryable || attempt >= waits.length || cancelRequested) throw e;
+            await new Promise(resolve => setTimeout(resolve, waits[attempt]));
+            if (cancelRequested) return;
+        }
+    }
 }
 
 function paintProfileTags(row, tags) {
@@ -203,7 +220,7 @@ async function checkProfiles(names, afterConnect = false) {
         : xkmT("checking");
 
     const errors = [];
-    let available, profiles;
+    let available, profiles, issue;
 
     try {
         for (let i = 0; i < names.length; i++) {
@@ -235,9 +252,10 @@ async function checkProfiles(names, afterConnect = false) {
             try {
                 // A manual batch shares the single test port with the dashboard.
                 if (dashboardRequest) await dashboardRequest.catch(() => {});
-                const result = await checkRequest(name, false, afterConnect);
-                if (afterConnect) available = result.available;
+                const result = await checkWithRetry(name, afterConnect);
+                if (afterConnect) available = result?.available;
             } catch (e) {
+                issue = e.code;
                 errors.push(title + ': ' + e.message);
             }
 
@@ -256,7 +274,7 @@ async function checkProfiles(names, afterConnect = false) {
         profiles = await loadProfiles();
     }
 
-    if (afterConnect) return {available, profiles, errors};
+    if (afterConnect) return {available, profiles, errors, issue};
     if (errors.length) {
         await xkmDialog.alert(xkmT("diagnostic_errors") + errors.join('\n'));
     }

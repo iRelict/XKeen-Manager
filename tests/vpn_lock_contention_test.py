@@ -410,6 +410,29 @@ esac""")
     response(stand.cgi("check.cgi"),200)
     item = json.loads((work/RESULTS).read_bytes())["fixture"]
     assert item["scope"] == 'live' and item["available"] and item["latency"] == 126
+    # A delayed listener is retryable only before HTTPS, and old results must
+    # not appear on a new Xray session with the very same profile name.
+    (work / HELPERS / 'meta.json').write_text('{"profiles":{},"order":[]}')
+    (work / WEB / 'profiles.cgi').write_text(localize((ROOT / WEB / 'profiles.cgi').read_text()))
+    def current_check():
+        listing = stand.cgi("profiles.cgi")
+        assert not listing.stderr, listing.stderr
+        return json.loads(listing.stdout.split(b"\r\n\r\n")[1])[0]["check"]
+    assert current_check()["session"] == "123:100"
+    (proc/'stat').write_text('123 ' + '0 '*20 + '101\n')
+    assert current_check() is None
+    ports = work/'bin/netstat'
+    ready = ports.read_bytes()
+    shell_script(ports,"echo 'tcp 0 0 127.0.0.1:18087 0.0.0.0:* LISTEN 123/xray'")
+    before = (work/RESULTS).read_bytes()
+    missing = stand.cgi('check.cgi',afterConnect=True)
+    response(missing,409)
+    assert b'live_not_ready' in missing.stdout
+    assert (work/RESULTS).read_bytes() == before and current_check() is None
+    ports.write_bytes(ready)
+    response(stand.cgi('check.cgi',afterConnect=True),200)
+    assert current_check()["session"] == "123:101"
+    print("PASS delayed live ports and stale session filtering",flush=True)
     before = (work/RESULTS).read_bytes()
     shell_script(work/'bin/curl', """echo '123 stale' > proc/123/stat; echo '204 0.123'""")
     response(stand.cgi("check.cgi"),409)

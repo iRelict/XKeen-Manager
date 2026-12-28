@@ -20,6 +20,12 @@ recovery=null
 if [ -f /opt/var/run/xkm-reconnect.json ]; then
     recovery=$(jq -ce 'select(.at > now-180 and .at <= now+2)' /opt/var/run/xkm-reconnect.json 2>/dev/null) || recovery=null
 fi
+# A recent successful check can belong to a previous start of the same profile.
+session=""
+if grep -q 'xkm-health-' /opt/etc/xray/configs/05_routing.json 2>/dev/null; then
+    . /opt/etc/xkeen-manager/v140/backend/live.sh
+    session=$(live_identity) || session=unavailable
+fi
 for file in /opt/etc/xray/04_outbounds_*.bak; do
     [ -f "$file" ] || continue
 
@@ -63,7 +69,7 @@ for file in /opt/etc/xray/04_outbounds_*.bak; do
          tags:((try (fromjson | tags) catch null) // null)}
         ' < "$file"
 
-done | jq -s --argjson recovery "$recovery" --arg primary "$primary" --slurpfile meta "$META" --slurpfile results "$RESULTS" '
+done | jq -s --arg session "$session" --argjson recovery "$recovery" --arg primary "$primary" --slurpfile meta "$META" --slurpfile results "$RESULTS" '
     $meta[0] as $m |
     $results[0] as $r |
     map(. as $p | . + {
@@ -73,7 +79,9 @@ done | jq -s --argjson recovery "$recovery" --arg primary "$primary" --slurpfile
         recovery: (if .active and $recovery.name==.name and $recovery.mode==$m.profiles[.name].reconnect
             and $recovery.hash==.fingerprint then ($recovery | {status,attempt,next,at}) else null end),
         check: (
-            if $r[$p.name].fingerprint == $p.fingerprint
+            if $r[$p.name].fingerprint == $p.fingerprint and
+                (($p.active | not) or $session == "" or
+                 ($session != "unavailable" and $r[$p.name].scope == "live" and $r[$p.name].session == $session))
             then $r[$p.name]
             else null
             end

@@ -126,7 +126,13 @@ async function testSwitch(page, responses) {
     assert.equal(await notice.locator('span').innerText(),'Проверяем связь…');
     const checked_at = Math.floor(Date.now()/1000);
     responses['profiles.cgi'][1].check = {available:true,latency:60,checked_at};
-    await check.fulfill({json:{available:true}});
+    const next = nextRequest('check.cgi');
+    await check.fulfill({status:409,json:{code:'live_not_ready',message:'Проверка рабочего Xray недоступна'}});
+    const repeated = await next;
+    assert.deepEqual(repeated.request().postDataJSON(),{name:'B',afterConnect:true});
+    assert.equal(await page.locator('dialog[open]').count(),0);
+    assert(await button.isDisabled());
+    await repeated.fulfill({json:{available:true}});
     await page.locator('.vpn-notice[data-state=online]').waitFor();
     assert.equal(await page.locator('.vpn-pending').count(),0);
     assert.equal(await button.innerText(),'Отключить');
@@ -162,6 +168,22 @@ async function testSwitch(page, responses) {
     assert.equal(await page.locator('#profiles tr.active').getAttribute('data-profile'),'B');
     await page.keyboard.press('Escape');
     assert(await button.isEnabled());
+    const waitControl = nextRequest('control.cgi');
+    let attempts = 0;
+    await page.route(origin+'check.cgi',route=>{
+        attempts++;
+        return route.fulfill({status:409,json:{code:'live_not_ready',message:'Проверка рабочего Xray недоступна'}});
+    });
+    await page.locator('#profiles tr[data-profile="A"] .profile-connect').click();
+    responses['profiles.cgi'] = original.map(p=>({...p,check:null}));
+    await (await waitControl).fulfill({json:{}});
+    await notice.getByText(/Xray не готов/).waitFor({timeout:15000});
+    assert.equal(attempts,6);
+    assert.equal(await page.locator('dialog[open]').count(),0);
+    assert.equal(await page.locator('#profiles tr.active').getAttribute('data-health'),'unknown');
+    assert(await button.isEnabled());
+    await page.unroute(origin+'check.cgi');
+    console.log('PASS delayed Xray readiness and retry limit without false status');
     responses['profiles.cgi'] = original;
     console.log('PASS switching progress, reload, live check, disconnect, unavailable and rejected switch');
 }

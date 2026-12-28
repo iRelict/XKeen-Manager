@@ -91,10 +91,15 @@ async function switchProfile(name, action = 'connect') {
         } else {
             switching = false;
             const check = await checkProfiles([name], true);
-            if (check?.errors.length) {
+            const active = check?.profiles?.find(p => p.name === name && p.active);
+            if (check?.issue === 'live_not_ready') {
+                outcome = ru ? 'Xray не готов к проверке. Связь не подтверждена' : 'Xray not ready. Connection unverified';
+            } else if (['probe_busy', 'manager_busy'].includes(check?.issue)) {
+                outcome = ru ? 'Проверка занята. Связь не подтверждена' : 'Check busy. Connection unverified';
+            } else if (check?.errors.length) {
                 error = xkmT('diagnostic_errors') + check.errors.join('\n');
                 outcome = ru ? 'Не удалось проверить связь' : 'Connection check failed';
-            } else if (check?.profiles?.some(p => p.name === name && p.active)) {
+            } else if (active?.check && active.check.available === check.available) {
                 if (check.available === true) {
                     state = 'online';
                     outcome = ru ? 'VPN подключён' : 'VPN connected';

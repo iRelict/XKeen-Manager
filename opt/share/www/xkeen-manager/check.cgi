@@ -10,7 +10,8 @@ PROBE_LOCK=/opt/var/run/xkeen-manager-probe.flock
 
 reply() {
     printf 'Status: %s\r\nContent-Type: application/json\r\nCache-Control: no-store\r\n\r\n' "$1"
-    jq -n --arg message "$2" '{message:$message}'
+    jq -n --arg message "$2" --arg code "${3:-}" \
+        '{message:$message} + (if $code=="" then {} else {code:$code} end)'
     exit
 }
 
@@ -38,6 +39,8 @@ esac
 file="/opt/etc/xray/04_outbounds_${name}.bak"
 diagnostic=$(printf '%s' "$body" | jq -er 'if has("diagnostic") then .diagnostic else "" end | select(.=="" or .=="live" or .=="fresh")') ||
     reply "400 Bad Request" "Некорректный режим диагностики"
+after_connect=false
+printf '%s' "$body" | jq -e '.afterConnect==true' >/dev/null 2>&1 && after_connect=true
 dashboard=false
 printf '%s' "$body" | jq -e '.dashboard == true' >/dev/null 2>&1 && [ -z "$diagnostic" ] && dashboard=true
 
@@ -56,7 +59,7 @@ acquire() {
 }
 
 exec 8>"$PROBE_LOCK" || reply "500 Internal Server Error" "Ошибка блокировки проверки"
-acquire 8 30 || reply "409 Conflict" "Проверка VPN уже выполняется"
+acquire 8 30 || reply "409 Conflict" "Проверка VPN уже выполняется" probe_busy
 
 dir=""
 probe_pid=""
@@ -85,7 +88,7 @@ dir=$(mktemp -d /opt/tmp/xkeen-probe.XXXXXX) ||
 
 # Protect the snapshot against concurrent profile changes.
 exec 9>"$LOCK" || reply "500 Internal Server Error" "Ошибка блокировки"
-acquire 9 10 || reply "409 Conflict" "Другая операция уже выполняется"
+acquire 9 10 || reply "409 Conflict" "Другая операция уже выполняется" manager_busy
 
 [ -f "$file" ] && [ ! -L "$file" ] ||
     reply "404 Not Found" "Профиль не найден"
@@ -100,18 +103,27 @@ session=""
 # Never silently substitute a new session if a configured listener is missing.
 check_path() {
     scope=fresh
-    if [ "$diagnostic" != fresh ] && cmp -s "$file" /opt/etc/xray/configs/04_outbounds.json &&
-        pidof xray >/dev/null 2>&1 && grep -q 'xkm-health-' "$route" 2>/dev/null; then
-        . "$DIR/v140/backend/live.sh"
-        live_ready && session=$(live_identity) ||
-            reply "409 Conflict" "Проверка рабочего Xray недоступна"
-        scope=live
+    session=""
+    if [ "$diagnostic" != fresh ] && grep -q 'xkm-health-' "$route" 2>/dev/null; then
+        if cmp -s "$file" /opt/etc/xray/configs/04_outbounds.json &&
+            { [ "$after_connect" = true ] || pidof xray >/dev/null 2>&1; }; then
+            . "$DIR/v140/backend/live.sh"
+            live_ready || reply "409 Conflict" "Проверка рабочего Xray недоступна" live_config
+            if ! session=$(live_identity); then
+                # Only a pre-probe conflict is safe to retry. Never publish a stale result.
+                [ "$1" = start ] || reply "409 Conflict" "Сеанс Xray изменился, результат пропущен"
+                reply "409 Conflict" "Проверка рабочего Xray недоступна" live_not_ready
+            fi
+            scope=live
+        elif [ "$after_connect" = true ]; then
+            reply "409 Conflict" "Сеанс Xray изменился, результат пропущен"
+        fi
     fi
     if [ "$diagnostic" = live ] && [ "$scope" != live ]; then
         reply "409 Conflict" "Для этого профиля нет активного туннеля с диагностикой"
     fi
 }
-check_path
+check_path start
 initial="$scope/$session"
 
 # Both locks are held. Concurrent tabs either see a busy probe or reuse its result.
@@ -251,7 +263,7 @@ acquire 9 10 ||
     [ "$fingerprint" = "${current_fingerprint%% *}" ] ||
     reply "409 Conflict" "Профиль изменён во время проверки, результат пропущен"
 
-check_path
+check_path finish
 [ "$initial" = "$scope/$session" ] ||
     reply "409 Conflict" "Сеанс Xray изменился, результат пропущен"
 
@@ -296,7 +308,7 @@ fi
 
 printf 'Status: 200 OK\r\nContent-Type: application/json\r\nCache-Control: no-store\r\n\r\n'
 if [ "$scope" = live ] && [ "$available" = false ] && [ -z "${XKM_PROBE_PRIORITY:-}" ] &&
-   printf '%s' "$body" | jq -e '.afterConnect==true' >/dev/null &&
+   [ "$after_connect" = true ] &&
    jq -e --arg n "$name" '.profiles[$n].reconnect | IN("normal","persistent")' "$DIR/meta.json" >/dev/null; then
     nohup "$DIR/reconnect.sh" --wake "$name" "$session" </dev/null >/dev/null 2>&1 8>&- 9>&- &
 fi
