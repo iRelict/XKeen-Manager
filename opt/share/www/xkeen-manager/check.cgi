@@ -36,8 +36,10 @@ case "$name" in
 esac
 
 file="/opt/etc/xray/04_outbounds_${name}.bak"
+diagnostic=$(printf '%s' "$body" | jq -er 'if has("diagnostic") then .diagnostic else "" end | select(.=="" or .=="live" or .=="fresh")') ||
+    reply "400 Bad Request" "Некорректный режим диагностики"
 dashboard=false
-printf '%s' "$body" | jq -e '.dashboard == true' >/dev/null 2>&1 && dashboard=true
+printf '%s' "$body" | jq -e '.dashboard == true' >/dev/null 2>&1 && [ -z "$diagnostic" ] && dashboard=true
 
 dashboard_allowed() {
     { [ ! -f "$DIR/failover.json" ] || jq -e --arg name "$name" '
@@ -67,7 +69,7 @@ cleanup() {
     fi
 
     if [ -n "$dir" ]; then
-        rm -f "$dir/test.json" "$dir/probe.log" "$dir/xkm-probe"
+        rm -f "$dir/test.json" "$dir/answer" "$dir/targets" "$dir/probe.log" "$dir/xkm-probe"
         rmdir "$dir"
     fi
 
@@ -77,10 +79,6 @@ cleanup() {
 
 trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
-
-if netstat -lnt | grep -q ':18081[[:space:]]'; then
-    reply "409 Conflict" "Тестовый порт занят"
-fi
 
 dir=$(mktemp -d /opt/tmp/xkeen-probe.XXXXXX) ||
     reply "500 Internal Server Error" "Ошибка создания каталога"
@@ -96,6 +94,26 @@ fingerprint=$(md5sum "$file") ||
     reply "500 Internal Server Error" "Ошибка чтения профиля"
 fingerprint=${fingerprint%% *}
 
+route=/opt/etc/xray/configs/05_routing.json
+scope=fresh
+session=""
+# Never silently substitute a new session if a configured listener is missing.
+check_path() {
+    scope=fresh
+    if [ "$diagnostic" != fresh ] && cmp -s "$file" /opt/etc/xray/configs/04_outbounds.json &&
+        pidof xray >/dev/null 2>&1 && grep -q 'xkm-health-' "$route" 2>/dev/null; then
+        . "$DIR/v140/backend/live.sh"
+        live_ready && session=$(live_identity) ||
+            reply "409 Conflict" "Проверка рабочего Xray недоступна"
+        scope=live
+    fi
+    if [ "$diagnostic" = live ] && [ "$scope" != live ]; then
+        reply "409 Conflict" "Для этого профиля нет активного туннеля с диагностикой"
+    fi
+}
+check_path
+initial="$scope/$session"
+
 # Both locks are held. Concurrent tabs either see a busy probe or reuse its result.
 started=$(date +%s)
 if [ "$dashboard" = true ]; then
@@ -103,16 +121,23 @@ if [ "$dashboard" = true ]; then
     # Allow for a few seconds of cron jitter without skipping a whole minute.
     reuse=60
     if [ "${XKM_STRICT_TICK:-}" = 1 ]; then reuse=55; fi
-    if jq -e --arg name "$name" --arg hash "$fingerprint" --argjson now "$started" --argjson reuse "$reuse" '
-        .[$name] | select(.fingerprint == $hash) |
+    if jq -e --arg name "$name" --arg hash "$fingerprint" --argjson now "$started" --argjson reuse "$reuse" --arg scope "$scope" --arg session "$session" '
+        .[$name] | select(.fingerprint == $hash and (.scope // "fresh")==$scope and (.session // "")==$session) |
         ($now - (.started_at // .checked_at)) as $age | $age >= 0 and $age < $reuse
     ' "$RESULTS" >/dev/null 2>&1; then
         reply "200 OK" "cached"
     fi
 fi
 
-jq '{
-    log:{loglevel:"warning"},
+if [ "$scope" = fresh ]; then
+if netstat -lnt | grep -q ':18081[[:space:]]'; then
+    reply "409 Conflict" "Тестовый порт занят"
+fi
+
+level=warning
+[ -z "$diagnostic" ] || level=info
+jq --arg level "$level" '{
+    log:{loglevel:$level},
     inbounds:[{
         listen:"127.0.0.1",
         port:18081,
@@ -150,38 +175,71 @@ sleep 2
 kill -0 "$probe_pid" 2>/dev/null ||
     reply "500 Internal Server Error" "Тестовый Xray не запустился"
 
+netstat -lntp 2>/dev/null | awk -v p="$probe_pid" '
+    $4=="127.0.0.1:18081" && index($7,p"/")==1 {found=1} END{exit !found}' ||
+    reply "409 Conflict" "Тестовый порт недоступен"
+else
+    exec 9>&-
+fi
+
 available=false
 latency=null
-
-for url in \
-    https://www.gstatic.com/generate_204 \
-    https://api.ipify.org
-do
+for host in www.gstatic.com api.ipify.org; do
+    case "$host" in
+        www.gstatic.com) port=18087; url=https://www.gstatic.com/generate_204; expected=204 ;;
+        api.ipify.org) port=18088; url=https://api.ipify.org; expected=200 ;;
+    esac
+    if [ "$scope" = live ]; then
+        set -- --noproxy '*' --connect-to "::127.0.0.1:$port"
+    else
+        set -- --noproxy '' --socks5-hostname 127.0.0.1:18081
+    fi
+    offset=0
+    if [ -f "$dir/probe.log" ]; then offset=$(wc -c < "$dir/probe.log"); fi
+    rc=0
     result=$(
         exec 8>&-
-        curl --noproxy "" \
-            --socks5-hostname 127.0.0.1:18081 \
-            --connect-timeout 8 \
-            --max-time 12 \
-            -s -o /dev/null \
-            -w '%{http_code} %{time_total}' "$url"
-    )
-
-    code="${result%% *}"
-
-    case "$code" in
-        200|204)
-            available=true
-            latency=$(printf '%s\n' "$result" | awk '{printf "%.0f", $2*1000}')
-            break
-            ;;
+        curl -q "$@" --proto '=https' --connect-timeout 8 --max-time 12 \
+            --max-filesize 1024 -s -o "$dir/answer" -w '%{http_code} %{time_total}' "$url"
+    ) || rc=$?
+    code=${result%% *}
+    ms=$(printf '%s\n' "$result" | awk 'END{printf "%.0f", $2*1000}')
+    reason=""
+    case "$rc" in
+        0) if [ "$code" != "$expected" ]; then reason=http
+           elif [ "$expected" = 200 ] && ! jq -Re 'split(".")|length==4 and all(.[];length>=1 and length<=3 and all(explode[]; .>=48 and .<=57) and tonumber<=255)' "$dir/answer" >/dev/null 2>&1; then reason=body
+           fi ;;
+        28) reason=timeout ;;
+        35|60) reason=tls ;;
+        7|97) reason=connect ;;
+        *) reason=transfer ;;
     esac
+    ok=false
+    if [ -z "$reason" ]; then
+        ok=true
+        if [ "$available" = false ]; then available=true; latency=$ms; fi
+        [ -n "$diagnostic" ] || break
+    elif [ -n "$diagnostic" ] && [ -f "$dir/probe.log" ]; then
+        hint=$(tail -c "+$((offset+1))" "$dir/probe.log" | awk '
+            /no recent network activity|handshake timeout/{h="handshake"}
+            /x509:|certificate verify failed/{h="certificate"}
+            /authentication failed|authentication rejected/{h="auth"}
+            END{print h}')
+        [ -z "$hint" ] || reason=$hint
+    fi
+    if [ -n "$diagnostic" ]; then
+        jq -cn --arg host "$host" --arg http "$code" --arg reason "$reason" \
+            --argjson ok "$ok" --argjson ms "$ms" '{host:$host,ok:$ok,http:$http,ms:$ms,reason:$reason}' >> "$dir/targets" ||
+            reply "500 Internal Server Error" "Ошибка диагностики"
+    fi
 done
 
-kill "$probe_pid" 2>/dev/null ||
-    reply "409 Conflict" "Проверка VPN прервана, результат пропущен"
-wait "$probe_pid" 2>/dev/null
-probe_pid=""
+if [ -n "$probe_pid" ]; then
+    kill "$probe_pid" 2>/dev/null ||
+        reply "409 Conflict" "Проверка VPN прервана, результат пропущен"
+    wait "$probe_pid" 2>/dev/null
+    probe_pid=""
+fi
 
 # Serialize the result update with profile changes and pruning.
 exec 9>"$LOCK" || reply "500 Internal Server Error" "Ошибка блокировки"
@@ -193,6 +251,15 @@ acquire 9 10 ||
     [ "$fingerprint" = "${current_fingerprint%% *}" ] ||
     reply "409 Conflict" "Профиль изменён во время проверки, результат пропущен"
 
+check_path
+[ "$initial" = "$scope/$session" ] ||
+    reply "409 Conflict" "Сеанс Xray изменился, результат пропущен"
+
+if [ -n "$diagnostic" ]; then
+    printf 'Status: 200 OK\r\nContent-Type: application/json\r\nCache-Control: no-store\r\n\r\n'
+    jq -s --arg scope "$scope" '{scope:$scope,targets:.}' "$dir/targets"
+    exit
+fi
 if [ "$dashboard" = true ]; then
     dashboard_allowed || reply "200 OK" "skipped"
 fi
@@ -202,12 +269,14 @@ tmp=$(mktemp "$DIR/.results.XXXXXX") ||
 
 jq --arg name "$name" \
    --arg fingerprint "$fingerprint" \
+   --arg scope "$scope" --arg session "$session" \
    --argjson started_at "$started" \
    --argjson available "$available" \
    --argjson latency "$latency" \
    --argjson checked_at "$(date +%s)" \
    '(.[$name] | if .fingerprint==$fingerprint then (.history // []) else [] end) as $old |
    .[$name] = {
+       scope:$scope,session:$session,
        history:(($old + [{at:$checked_at,ms:$latency}])[-32:]),
        available:$available,
        latency:$latency,

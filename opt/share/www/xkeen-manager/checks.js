@@ -98,12 +98,14 @@ function paintCheck(row, profile) {
         delay.title = xkmT('https_request_time_through_the_profile');
     }
     const checkedAt = new Date(result.checked_at * 1000);
-    cell.title = xkmT('last_independent_check') + checkedAt.toLocaleString(xkmLocale());
+    const live = result.scope === 'live';
+    cell.title = (live ? (document.documentElement.lang === 'ru' ? 'Рабочий Xray · ' : 'Running Xray · ') : xkmT('last_independent_check')) + checkedAt.toLocaleString(xkmLocale());
     const timestamp = document.createElement('small');
     timestamp.style.cssText = 'display:block;margin:5px 0 0 18px;font-size:11px;color:#99a7b8';
     timestamp.textContent = checkedAt.toLocaleString(xkmLocale(), {
         day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit'
     });
+    if (result.scope) timestamp.textContent += ' · ' + (live ? 'Xray' : (document.documentElement.lang === 'ru' ? 'Новый запуск' : 'New start'));
     cell.appendChild(timestamp);
 }
 

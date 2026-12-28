@@ -1,5 +1,5 @@
 """Local only. All network and service commands are replaced before executing CGI."""
-import os, json, tempfile, subprocess, datetime
+import os, json, tempfile, subprocess, datetime, shlex
 from pathlib import Path
 web=Path(__file__).resolve().parents[1]/'opt/share/www/xkeen-manager'
 with tempfile.TemporaryDirectory() as d:
@@ -12,11 +12,11 @@ with tempfile.TemporaryDirectory() as d:
     today=datetime.date.today()
     f=Path(d)/'data.json'
     f.write_text(json.dumps({'profiles':{'a':{'days':{str(today):{'up':10,'down':20},str(today-datetime.timedelta(days=7)):{'up':1,'down':3}}},'b':{'days':{str(today):{'up':4,'down':6}}}}}))
-    script=(web/'traffic.cgi').read_text().replace('/opt/etc/xkeen-manager/traffic.json',str(f))
+    script=(web/'traffic.cgi').read_text().replace('/opt/etc/xkeen-manager/traffic.json',shlex.quote(str(f)))
     full=send(script,'history')
     assert full['days'][str(today)]=={'up':14,'down':26} and full['profiles']['a']['week']['up']==10
     assert send(script)['days'] is None
-    script=(web/'monitor.cgi').read_text().replace('/opt/etc/xray/configs/04_outbounds.json',str(Path(d)/'active.json'))
+    script=(web/'monitor.cgi').read_text().replace('/opt/etc/xray/configs/04_outbounds.json',shlex.quote(str(Path(d)/'active.json')))
     (Path(d)/'active.json').write_text('{"outbounds":[{"tag":"vless-reality","protocol":"vless"}]}')
     stub="""ip(){ echo 'default via 192.0.2.1 dev eth0'; }
 pidof(){ echo $$; }

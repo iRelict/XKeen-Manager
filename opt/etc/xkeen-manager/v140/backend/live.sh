@@ -1,0 +1,17 @@
+# Xray must own BOTH fixed loopback listeners throughout a check.
+# Never count a listener collision or service restart as an outage.
+live_identity() (
+    netstat -lntp 2>/dev/null | awk '
+        $4=="127.0.0.1:18087"{a=$7}
+        $4=="127.0.0.1:18088"{b=$7}
+        END{if(a==b && a~/^[1-9][0-9]*\/xray$/){split(a,x,"/");print x[1]}else exit 1}' |
+    {
+        read -r n || exit 1
+        [ "$(cat "/proc/$n/comm" 2>/dev/null)" = xray ] || exit 1
+        awk '{print $1 ":" $22}' "/proc/$n/stat"
+    }
+)
+live_ready() {
+    jq -e -L /opt/etc/xkeen-manager/v140/backend 'include "live"; live_enabled' \
+        /opt/etc/xray/configs/05_routing.json >/dev/null 2>&1
+}

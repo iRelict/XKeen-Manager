@@ -338,6 +338,69 @@ function profile(row,p){
  title.title=text('Название профиля','Profile name');
  row.cells[6].querySelector('input').setAttribute('aria-label',xkmT('comment'));
 }
+function diagnose17(profile){
+ const title=text('Диагностика подключения','Connection diagnostics');
+ const box=node('div','actions17 diagnostics17'),progress=node('strong'),list=node('div');
+ const visible=()=>drawer.open&&box.isConnected;
+ const labels={
+  timeout:text('Тайм-аут','Timeout'),connect:text('Ошибка подключения','Connection failed'),
+  handshake:text('Xray не дождался ответа','Xray timed out waiting for a response'),
+  auth:text('Ошибка авторизации','Authentication failed'),certificate:text('Ошибка сертификата','Certificate error'),
+  tls:text('Ошибка TLS','TLS error'),transfer:text('Передача прервана','Transfer interrupted'),
+  body:text('Некорректный ответ','Invalid response'),http:text('Неожиданный ответ','Unexpected response')
+ };
+ progress.setAttribute('role','status');
+ const button=action(text('Повторить диагностику','Run again'),run);
+ box.append(node('strong','',profile.title||profile.name),
+  node('small','muted17',text('Два HTTPS-запроса за попытку. Каждый новый запуск использует отдельный Xray. Профиль и резервирование не меняются.',
+  'Two HTTPS requests per attempt. Each new start uses a separate Xray process. Profile and failover settings stay unchanged.')),progress,list,button);
+ openDrawer(title,box);
+ async function probe(scope,label){
+  const card=node('section'),heading=node('strong','',label);
+  card.append(heading);list.append(card);
+  progress.textContent=label+'…';
+  let data;
+  for(let retry=0;visible();retry++){
+   try{data=await request17('check.cgi',{name:profile.name,diagnostic:scope});break}
+   catch(e){
+    if(e.status===409&&e.message==='Проверка VPN уже выполняется'&&retry<14){
+     progress.textContent=text('Ожидание другой проверки…','Waiting for another check…');
+     await new Promise(resolve=>setTimeout(resolve,2000));continue;
+    }
+    card.append(node('small','',e.message));return null;
+   }
+  }
+  if(!visible())return null;
+  if(data.scope!==scope||data.targets?.length!==2){
+   card.append(node('small','',text('Обновите серверную часть панели','Update the panel backend')));return null;
+  }
+  for(const t of data.targets){
+   const line=node('div'),http=t.http==='000'?'':'HTTP '+t.http;
+   line.append(node('span','',t.host),node('span',t.ok?'pass17':'warn17',
+    [t.ok?'':labels[t.reason],http,t.ms+text(' мс',' ms')].filter(Boolean).join(' · ')));
+   card.append(line);
+  }
+  const count=data.targets.filter(t=>t.ok).length;
+  heading.textContent+=' · '+count+'/2';
+  return count;
+ }
+ async function run(){
+  button.disabled=true;list.replaceChildren();
+  try{
+   if(profile.active)await probe('live',text('Рабочий Xray','Running Xray'));
+   const scores=[];
+   for(let i=1;i<=3&&visible();i++){
+    scores.push(await probe('fresh',text('Новый запуск ','New start ')+i));
+    if(scores.at(-1)===null)break;
+   }
+   if(!visible())return;
+   const hits=scores.filter(n=>n>0).length;
+   progress.textContent=scores.includes(null)?text('Серия не завершена','Series incomplete'):
+    text('Новые запуски с ответом хотя бы от одного сайта','New starts with at least one successful response')+' · '+hits+'/3';
+  }finally{button.disabled=false}
+ }
+ run();
+}
 function editRow(row,p){
  const box=node('div','actions17');
  const field=(k,original)=>{
@@ -356,6 +419,7 @@ function editRow(row,p){
  finally{save.disabled=false}
  },'primary');
  box.append(save);
+ box.append(action(text('Диагностика подключения','Connection diagnostics'),()=>diagnose17(p),'diagnose17'));
  for(const [i,t] of [[7,p.active?text('Просмотр JSON','View JSON'):text('Редактировать JSON','Edit JSON')],[8,xkmT('check')],[10,xkmT('delete')]]){
  const original=q('button',row.cells[i]),btn=action(t,()=>{drawer.close();original.click()},i===10?'delete':'');
  btn.disabled=original.disabled;box.append(btn)}

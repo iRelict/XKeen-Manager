@@ -115,6 +115,13 @@ ASSIGNMENTS=$(printf '%s\n' "$REQUESTED" | jq -Sce -L "$DIR" --argjson known "$K
     validate_assignments($known.domain + $known.ip; ($known.domain | ad_candidates))
 ')
 
+live=off
+if jq -e 'has("inbounds")' "$tmp/live.json" >/dev/null; then
+    jq -e -L "$DIR" 'include "live"; live_enabled' "$tmp/live.json" >/dev/null || {
+        echo "Unexpected routing inbounds"; exit 1;
+    }
+    live=on
+fi
 generate() {
     effective_vpn=$(printf '%s\n' "$1" | jq -ce --argjson options "$3" '
         if $options.mode == "foreign" then [] else .vpn end
@@ -142,7 +149,12 @@ generate() {
         -f "$DIR/routing-category-rules.jq" "$tmp/build4.json" > "$tmp/build5.json" || return 1
     jq -L "$DIR" --argjson options "$3" --argjson asn "$4" '
         include "routing-asn"; asn_rules($asn) | legacy_asn_action($asn; $options)
-    ' "$tmp/build5.json"
+    ' "$tmp/build5.json" > "$tmp/build6.json" || return 1
+    if [ "$live" = on ]; then
+        jq -e -L "$DIR" 'include "live"; live_add' "$tmp/build6.json"
+    else
+        cat "$tmp/build6.json"
+    fi
 }
 
 generate "$CURRENT_ACTIVE" "$CURRENT_CUSTOM" "$CURRENT_OPTIONS" "$CURRENT_ASN" > "$tmp/expected.json"
@@ -165,11 +177,33 @@ require_validated_snapshot() {
     }
 }
 
-if [ "$(printf '%s' "$OPTIONS"|jq -r '.mode')" = foreign ]; then
+if [ -n "${XKM_LIVE_MODE:-}" ]; then
+    # Change only the two health listeners and their VPN-only route.
+    case "$live:$XKM_LIVE_MODE" in
+      off:on) filter=live_add ;;
+      on:off) filter=live_remove ;;
+      off:off|on:on) echo "No changes required"; exit 0 ;;
+      *) exit 1 ;;
+    esac
+    jq -e -L "$DIR" "include \"live\"; $filter" "$tmp/live.json" > "$tmp/configs/05_routing.json"
+    ASSIGNMENTS=$CURRENT
+    REQUESTED_ASN=$CURRENT_ASN
+    PAUSED=$PRIOR
+elif [ "$(printf '%s' "$OPTIONS"|jq -r '.mode')" = foreign ]; then
     PAUSED=$(printf '%s\n' "$PAUSED" "$CUSTOM"|jq -Scs '.[0]+(.[1]|with_entries(select((.key=="vpnDomains" or .key=="vpnIPs") and (.value|length)>0)))')
     CUSTOM=$(printf '%s' "$CUSTOM"|jq -c '.vpnDomains=[]|.vpnIPs=[]')
 fi
-generate "$ASSIGNMENTS" "$CUSTOM" "$OPTIONS" "$REQUESTED_ASN" > "$tmp/configs/05_routing.json"
+if [ -z "${XKM_LIVE_MODE:-}" ]; then
+    generate "$ASSIGNMENTS" "$CUSTOM" "$OPTIONS" "$REQUESTED_ASN" > "$tmp/configs/05_routing.json"
+fi
+if jq -e 'has("inbounds")' "$tmp/configs/05_routing.json" >/dev/null; then
+    XRAY_LOCATION_ASSET=/opt/etc/xray/dat xray run -dump -confdir "$tmp/configs" 2>/dev/null |
+        jq -es -L "$DIR" 'include "live"; length==1 and (.[0] |
+            .routing.rules[0]==health.routing.rules[0] and
+            ([.inbounds[]|select(.tag=="xkm-health-0" or .tag=="xkm-health-1" or
+                .port==18087 or .port==18088)]==health.inbounds))' >/dev/null ||
+        { echo "Invalid live check route"; exit 1; }
+fi
 
 if jq -e 'any(.routing.rules[]; .outboundTag == "xkm-category-block")' \
         "$tmp/configs/05_routing.json" >/dev/null; then

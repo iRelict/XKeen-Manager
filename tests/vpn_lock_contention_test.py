@@ -27,7 +27,9 @@ BACKUP = Path("opt/etc/xray/04_outbounds_fixture.bak")
 RESULTS = HELPERS / "results.json"
 
 SCRIPTS = {
-    "bin/netstat": "exit 0",
+    "bin/netstat": """if [ "$1" = -lntp ] && [ -f probe.pid ]; then
+    echo "tcp 0 0 127.0.0.1:18081 0.0.0.0:* LISTEN $(cat probe.pid)/xkm-probe"
+fi""",
     "bin/curl": """printf ready > curl-ready
 i=0
 while [ ! -f finish-probe ] && [ "$i" -lt 160 ]; do
@@ -36,10 +38,11 @@ while [ ! -f finish-probe ] && [ "$i" -lt 160 ]; do
 done
 [ -f finish-probe ] || exit 1
 printf '%s\n' curl >> curl.log
-printf '%s 0.120' "${XKM_TEST_HTTP_STATUS:-200}"
+printf '%s 0.120' "${XKM_TEST_HTTP_STATUS:-204}"
 """,
     "bin/pidof": 'cat xray.pid 2>/dev/null',
     "opt/sbin/xray": """[ "$1 $2" = "run -test" ] && exit 0
+echo $$ > probe.pid
 exec sleep 30
 """,
     "opt/sbin/xkeen": """exec 7>opt/var/run/xkeen-manager.flock
@@ -375,6 +378,47 @@ def test_stale_result(stand):
     print("PASS a changed profile gets a fresh probe before publishing")
 
 
+def test_live(stand):
+    work = stand.work
+    backend = work / HELPERS / 'v140/backend'
+    backend.mkdir(exist_ok=True, parents=True)
+    src = ROOT / HELPERS / 'v140/backend'
+    shutil.copyfile(src/'live.jq',backend/'live.jq')
+    helper = (src/'live.sh').read_text().replace('/opt/', './opt/').replace('/proc/', './proc/')
+    (backend/'live.sh').write_text(helper)
+    proc = work / 'proc/123'
+    proc.mkdir(parents=True)
+    (proc/'comm').write_text('xray\n')
+    (proc/'stat').write_text('123 ' + '0 '*20 + '100\n')
+    route = CONFIGS/'05_routing.json'
+    result = stand.sh(f"""jq -n -L {HELPERS}/v140/backend 'include "live"; {{routing:{{rules:[]}}}} | live_add' > {route}""")
+    assert result.returncode == 0, result.stderr
+    shell_script(work/'bin/netstat', """echo 'tcp 0 0 127.0.0.1:18087 0.0.0.0:* LISTEN 123/xray'
+echo 'tcp 0 0 127.0.0.1:18088 0.0.0.0:* LISTEN 123/xray'""")
+    shell_script(work/'bin/curl', """case "$*" in
+ *127.0.0.1:18087*www.gstatic.com/generate_204) printf '204 0.126' ;;
+ *127.0.0.1:18088*api.ipify.org) printf '000 8.000'; exit 28 ;;
+ *) exit 99 ;;
+esac""")
+    before = (work/RESULTS).read_bytes()
+    response(stand.cgi("check.cgi",diagnostic="invalid"),400)
+    out = stand.cgi("check.cgi",diagnostic="live")
+    data = json.loads(out.stdout.split(b"\r\n\r\n")[1])
+    assert data["scope"] == "live" and [t["ok"] for t in data["targets"]] == [True,False], data
+    assert data["targets"][1]["reason"] == "timeout"
+    assert (work/RESULTS).read_bytes() == before
+    response(stand.cgi("check.cgi"),200)
+    item = json.loads((work/RESULTS).read_bytes())["fixture"]
+    assert item["scope"] == 'live' and item["available"] and item["latency"] == 126
+    before = (work/RESULTS).read_bytes()
+    shell_script(work/'bin/curl', """echo '123 stale' > proc/123/stat; echo '204 0.123'""")
+    response(stand.cgi("check.cgi"),409)
+    shell_script(work/'bin/netstat','exit 0')
+    response(stand.cgi("check.cgi"),409)
+    assert (work/RESULTS).read_bytes() == before
+    print("PASS live probes, partial timeout, read-only diagnostics and restart/listener conflicts")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--shell", default="sh")
@@ -390,7 +434,7 @@ def main():
     tests = [test_baseline] if args.baseline else [
         test_parallel_switch, test_scheduled_priority, test_scheduled_writer, test_wait_limit, test_wait_success,
         test_autocheck_retry, test_autocheck_slots, test_result_during_write,
-        test_stale_result,
+        test_live, test_stale_result,
     ]
     for test in tests:
         with tempfile.TemporaryDirectory(prefix="xkeen-vpn-lock-") as work:

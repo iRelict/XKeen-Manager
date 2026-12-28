@@ -48,6 +48,13 @@ async function run(browser) {
         const name=file+url.search;
         calls.push(name);
         if (req.method()==='POST') sent.push([name,req.postDataJSON()]);
+        if(file==='check.cgi'&&req.postDataJSON().diagnostic){
+            const scope=req.postDataJSON().diagnostic;
+            return route.fulfill({json:{scope,targets:[
+                {host:'www.gstatic.com',ok:true,http:'204',ms:122,reason:''},
+                {host:'api.ipify.org',ok:false,http:'000',ms:8000,reason:'timeout'}
+            ]}});
+        }
         if (file==='certificate.cgi') return route.fulfill({
             body:Buffer.from([48,...Array(155).fill(0)]),contentType:'application/pkix-cert'
         });
@@ -84,6 +91,16 @@ async function run(browser) {
             return fail && (fail.textContent.includes('Alpha')||fail.textContent===off)
                 && note && (note.textContent===off||note.textContent.includes('SMTP')||note.textContent==='Telegram');
         },off);
+        for(const [index,expected] of [[0,['live','fresh','fresh','fresh']],[1,['fresh','fresh','fresh']]]){
+            const start=sent.length;
+            await page.locator('#profiles tr').nth(index).locator('button.plain17').last().click();
+            await page.locator('dialog[open] .diagnose17').click();
+            const diag=page.locator('dialog[open] .diagnostics17');
+            await diag.getByText(/3\/3$/).waitFor();
+            assert.equal(await diag.locator('.warn17').count(),expected.length);
+            assert.deepEqual(sent.slice(start).filter(([f,p])=>f==='check.cgi'&&p.diagnostic).map(([,p])=>p.diagnostic),expected);
+            await page.keyboard.press('Escape');
+        }
         const labels=await cards.allTextContents();
         assert.equal(labels[0].includes('Alpha') && labels[0].includes('Beta'),enabled);
         assert.equal(/Автовозврат|Auto-return/i.test(labels[0]),auto);

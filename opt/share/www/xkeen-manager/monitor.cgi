@@ -38,6 +38,16 @@ probe() (
     service=$(service_pids) || exit 20
     [ -n "$service" ] || exit 20
     sha256sum "$active" > "$work/active.sha" || exit 20
+    if grep -q 'xkm-health-' /opt/etc/xray/configs/05_routing.json 2>/dev/null; then
+        . /opt/etc/xkeen-manager/v140/backend/live.sh
+        live_ready && session=$(live_identity) || exit 20
+        exec 9>&-
+        ip=$(public_ip --noproxy '*' --connect-to '::127.0.0.1:18088') || exit 20
+        sha256sum -c "$work/active.sha" >/dev/null 2>&1 &&
+            live_ready && [ "$session" = "$(live_identity)" ] || exit 20
+        printf '%s' "$ip"
+        exit 0
+    fi
     jq -ce '{
         log:{loglevel:"none"},
         inbounds:[{listen:"127.0.0.1",port:18086,protocol:"socks",settings:{auth:"noauth",udp:false}}],

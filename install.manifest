@@ -116,3 +116,5 @@
 644 share/www/xkeen-manager/panel.css
 644 share/www/xkeen-manager/panel.js
 755 share/www/xkeen-manager/monitor.cgi
+644 etc/xkeen-manager/v140/backend/live.jq
+644 etc/xkeen-manager/v140/backend/live.sh

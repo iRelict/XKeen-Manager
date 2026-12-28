@@ -328,3 +328,9 @@ dialog .plot17{height:115px}
 .x17 .days17 .period-link17:hover{text-decoration:underline}
 .x17 .days17 small{display:block;white-space:normal;font-size:11px}
 .x17 .stats-scale17{display:block;height:3px;margin:5px 0 0 auto;border-radius:2px;background:var(--mint)}
+
+.x17 .drawer17 button.diagnose17{background:#173932;color:#6ce4c6;border-color:#32665b}
+.diagnostics17 section{display:grid;gap:10px;padding:14px 0;border-top:1px solid #323a45}
+.diagnostics17 section>div{display:flex;flex-wrap:wrap;justify-content:space-between;font-size:13px;gap:4px 12px}
+.diagnostics17 .pass17{color:#6ce4c6}.diagnostics17 .warn17,.diagnostics17 section small{color:#ffc86b}
+.diagnostics17 strong{overflow-wrap:anywhere}
