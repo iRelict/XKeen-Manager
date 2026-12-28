@@ -1,0 +1,21 @@
+#!/bin/sh
+export PATH=/opt/sbin:/opt/bin:/usr/sbin:/usr/bin:/sbin:/bin
+dir=/opt/etc/xkeen-manager
+reply() {
+    printf 'Status: %s\r\nContent-Type: application/json\r\nCache-Control: no-store\r\n\r\n%s\n' "$1" "$2"
+    exit
+}
+[ "$REMOTE_USER" = admin ] && [ -n "$XKM_ALLOWED_HOST" ] && [ "$HTTP_HOST" = "$XKM_ALLOWED_HOST" ] &&
+    [ "$HTTP_X_XKEEN_MANAGER" = 1 ] || reply '403 Forbidden' '{}'
+[ "$REQUEST_METHOD" = GET ] || reply '405 Method Not Allowed' '{}'
+log=$dir/recovery-log.json
+[ -f "$log" ] || log=/dev/null
+data=$(jq -cen --slurpfile meta "$dir/meta.json" --slurpfile log "$log" '
+    def public: {name,mode,status,start,end,failed,restarts};
+    ($log[0] // {since:null,totals:{},events:[]}) |
+    {since,totals,profiles:(
+        ((.totals|keys) + ($meta[0].profiles|keys)) | unique |
+        map(. as $id | {name:$id,title:($meta[0].profiles[$id].title // $id)})
+    ),events:(([.pending | objects] + (.events|reverse)) | map(public))}
+' 2>/dev/null) || reply '503 Unavailable' '{}'
+reply '200 OK' "$data"

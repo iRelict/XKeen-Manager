@@ -11,11 +11,37 @@ if [ "${1:-}" = --wake ]; then
     exec 7>>/opt/var/run/xkeen-manager-failover.flock
     flock -n 7 || exit 0
 fi
+# The reconnect worker and failover share fd 7. Readers only see complete files.
+# Logging must never prevent recovery or a switch to the reserve.
+logfile=$dir/recovery-log.json
+journal() (
+    event=$1
+    old=$logfile
+    if [ ! -f "$old" ]; then old=/dev/null; fi
+    case "$event" in
+      success|interrupt|switched|exhausted|restarted)
+        grep -q '"pending":{' "$old" || exit 0 ;;
+    esac
+    tmp=$(mktemp "$dir/.recovery-log.XXXXXX") || exit 1
+    trap 'rm -f "$tmp"' EXIT
+    jq -cen --slurpfile old "$old" --arg name "${name:-}" --arg mode "${mode:-}" \
+        --arg key "${boot:-}/${session:-}" --arg event "$event" --argjson ts "$(date +%s)" \
+        -f "$dir/recovery-log.jq" > "$tmp" && mv -f "$tmp" "$logfile"
+)
+record() {
+    journal "$1" 2>/dev/null || logger -t xkm-reconnect 'Cannot update recovery log' || :
+}
+if [ "${1:-}" = --switched ]; then
+    name=$2
+    record switched
+    exit 0
+fi
+[ -f "$logfile" ] || record init
 # Fast path for installations without opt-in profiles.
-jq -e 'any(.profiles[]?; .reconnect=="normal" or .reconnect=="persistent")' "$dir/meta.json" >/dev/null 2>&1 || exit 0
+jq -e 'any(.profiles[]?; .reconnect=="normal" or .reconnect=="persistent")' "$dir/meta.json" >/dev/null 2>&1 || { record interrupt; exit 0; }
 profile=$("$web/profiles.cgi" | sed '1,3d' | jq -ce '
     [.[]|select(.active)] | select(length==1) | .[0] |
-    select(.reconnect=="normal" or .reconnect=="persistent")') || exit 0
+    select(.reconnect=="normal" or .reconnect=="persistent")') || { record interrupt; exit 0; }
 name=$(printf '%s' "$profile" | jq -r .name)
 case "$name" in ''|before_*|*[!a-zA-Z0-9_-]*) exit 1 ;; esac
 mode=$(printf '%s' "$profile" | jq -r .reconnect)
@@ -39,6 +65,7 @@ publish() {
         mv -f "$tmp" "$state" || { rm -f "$tmp"; exit 1; }
 }
 if ! live_ready || ! session=$(live_identity); then
+    record interrupt
     publish unsupported
     exit 0
 fi
@@ -77,6 +104,7 @@ finish() {
 # Do not credit a failed manual check toward the restart threshold.
 # Recheck after a short delay, then independently verify both sites.
 if [ "${1:-}" = --wake ]; then
+    record failed
     publish waiting 3
     sleep 3
 fi
@@ -100,6 +128,7 @@ while :; do
       .[$n] | select(.session==$s and .scope=="live" and .fingerprint==$h and (.available|type)=="boolean") |
       .available | tostring' "$dir/results.json") || exit 1
     if [ "$result" = true ]; then
+        record success
         if [ "$attempt" -gt 0 ]; then
             attempt=0; streak=0; publish restored
         elif [ -f "$state" ]; then
@@ -108,12 +137,16 @@ while :; do
         finish ok
     fi
     after=$(live_downlink) || after=''
-    if [ "$mode:$attempt" != normal:5 ]; then attempt=$((attempt+1)); fi
+    log_failure=true
+    if [ "$mode:$attempt" != normal:5 ]; then attempt=$((attempt+1)); else log_failure=false; fi
     if [ -z "$before" ] || [ "$after" != "$before" ] || { [ "$streak" -gt 0 ] && [ "$lastDown" != "$before" ]; }; then
         streak=0
+        if [ "$log_failure" = true ]; then record protected; fi
+        if [ "$mode:$attempt" = normal:5 ]; then record exhausted; fi
         publish protected
         finish hold
     fi
+    if [ "$log_failure" = true ]; then record failed; fi
     lastDown=$after
     streak=$((streak+1))
     if [ "$streak" -ge 3 ] && ! defer_to_reserve && { [ "$mode" = persistent ] || [ "$attempt" -lt 5 ]; }; then
@@ -123,12 +156,13 @@ while :; do
             streak=0; publish deferred; exit 1
         fi
         session=$(live_identity) || exit 1
+        record restarted
         streak=0
         publish waiting 3
         sleep 3
         continue
     fi
-    if [ "$mode:$attempt" = normal:5 ]; then publish exhausted; finish failed; fi
+    if [ "$mode:$attempt" = normal:5 ]; then record exhausted; publish exhausted; finish failed; fi
     case "$attempt" in
       1) delay=3 ;;
       2|4) delay=5 ;;

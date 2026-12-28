@@ -101,6 +101,9 @@ switch_vpn() {
     successes=0
     case "$response" in
         'Status: 200 OK'*)
+            if [ -x "$DIR/reconnect.sh" ]; then
+                "$DIR/reconnect.sh" --switched "$source_name" || :
+            fi
             last_switch=$(jq -cn --arg primary "$primary" --arg reserve "$reserve" --argjson at "$(date +%s)" \
                 --arg direction "$direction" '{primary:$primary,reserve:$reserve,at:$at,direction:$direction}') || exit 1
             if [ "$direction" = return ]; then

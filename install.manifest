@@ -119,3 +119,5 @@
 644 etc/xkeen-manager/v140/backend/live.jq
 644 etc/xkeen-manager/v140/backend/live.sh
 755 etc/xkeen-manager/reconnect.sh
+644 etc/xkeen-manager/recovery-log.jq
+755 share/www/xkeen-manager/recovery-log.cgi

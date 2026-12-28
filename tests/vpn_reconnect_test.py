@@ -7,11 +7,12 @@ def exercise(root):
     stand = Stand(root, (Path(shutil.which('sh')), Path(shutil.which('jq')), None, ROOT))
     backend = HELPERS/'v140/backend'
     for path in [HELPERS/'failover.sh', HELPERS/'reconnect.sh', WEB/'profiles.cgi',
-                 WEB/'metadata.cgi', WEB/'control.cgi', backend/'live.sh']:
+                 WEB/'metadata.cgi', WEB/'control.cgi', WEB/'recovery-log.cgi', backend/'live.sh']:
         src = (ROOT/path).read_text().replace('/opt/', './opt/').replace('/proc/', './proc/')
         src = '\n'.join('export PATH="$PWD/bin:$PATH"' if line.startswith('export PATH=') else line
                         for line in src.splitlines())
         shell_script(root/path, src)
+    shutil.copyfile(ROOT/HELPERS/'recovery-log.jq',root/HELPERS/'recovery-log.jq')
     shutil.copyfile(ROOT/backend/'live.jq',root/backend/'live.jq')
     assert stand.sh(f"""jq -n -L {backend} 'include "live"; {{routing:{{rules:[]}}}} | live_add' > {CONFIGS}/05_routing.json""").returncode==0
     boot=root/'proc/sys/kernel/random/boot_id'
@@ -55,6 +56,14 @@ if [ "$(wc -l < probes)" -ge "$(cat succeed)" ]; then printf '204 0.125';else pr
         configure(mode)
     def status():
         return json.loads(state.read_text())['status']
+    def history():
+        out=stand.sh('REMOTE_USER=admin HTTP_X_XKEEN_MANAGER=1 XKM_ALLOWED_HOST=localhost HTTP_HOST=localhost REQUEST_METHOD=GET sh opt/share/www/xkeen-manager/recovery-log.cgi')
+        assert b'200 OK' in out.stdout, out
+        data=json.loads(out.stdout.split(b'\r\n\r\n')[1])
+        assert all('key' not in e and 'hash' not in e for e in data['events'])
+        return data
+    assert b'403 Forbidden' in stand.sh('sh opt/share/www/xkeen-manager/recovery-log.cgi').stdout
+    assert history()['events']==[]
     reset('off')
     configure('invalid',400)
     tick()
@@ -62,11 +71,17 @@ if [ "$(wc -l < probes)" -ge "$(cat succeed)" ]; then printf '204 0.125';else pr
     reset('normal',3)
     tick()
     assert status()=='restored' and not (root/'actions').exists()
+    entry=history()['events'][0]
+    assert entry['status']=='restored' and entry['failed']==1 and entry['restarts']==0,entry
+    tick()
+    assert history()['totals']['fixture']==dict(incidents=1,restored=1,restarts=0)
     reset('normal')
     tick()
     assert status()=='exhausted' and len((root/'probes').read_text().splitlines())==10
     tick()
     assert status()=='exhausted' and (root/'actions').read_text()=='restart\n'
+    assert history()['events'][0]['status']=='exhausted'
+    assert history()['totals']['fixture']==dict(incidents=2,restored=1,restarts=1)
     print('PASS normal limit, invalid mode, early recovery and off',flush=True)
     config=json.loads((root/BACKUP).read_bytes())
     config['outbounds'][0]['protocol']='hysteria'
@@ -77,6 +92,10 @@ if [ "$(wc -l < probes)" -ge "$(cat succeed)" ]; then printf '204 0.125';else pr
     assert status()=='retry'
     tick()
     assert status()=='restored' and (root/'actions').read_text()=='restart\nrestart\n'
+    data=history()
+    entry=data['events'][0]
+    assert entry['start']<=entry['end'] and entry['status']=='restored' and entry['failed']==6 and entry['restarts']==2,entry
+    assert data['totals']['fixture']==dict(incidents=3,restored=2,restarts=3)
     print('PASS persistent recovery across scheduled ticks',flush=True)
     for reason in ['receive','cancel','disconnect','missing']:
         reset('persistent')
@@ -93,6 +112,12 @@ if [ "$(wc -l < probes)" -ge "$(cat succeed)" ]; then printf '204 0.125';else pr
         saved=json.loads((root/HELPERS/'failover-state.json').read_text())
         assert saved['code']=='primary_failed' and saved['failures']==count,saved
     assert (root/'actions').read_text()=='restart\n'
+    before=history()
+    assert before['events'][0]['status']=='retrying'
+    assert stand.sh('sh opt/etc/xkeen-manager/reconnect.sh --switched fixture').returncode==0
+    assert history()['events'][0]['status']=='switched'
+    assert before['totals']==history()['totals']
+    print('PASS persistent recovery log, retry numbers, authentication and reserve handover',flush=True)
     print('PASS a reconnect cannot starve the configured reserve',flush=True)
 
 with tempfile.TemporaryDirectory() as d:

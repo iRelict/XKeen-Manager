@@ -334,3 +334,14 @@ dialog .plot17{height:115px}
 .diagnostics17 section>div{display:flex;flex-wrap:wrap;justify-content:space-between;font-size:13px;gap:4px 12px}
 .diagnostics17 .pass17{color:#6ce4c6}.diagnostics17 .warn17,.diagnostics17 section small{color:#ffc86b}
 .diagnostics17 strong{overflow-wrap:anywhere}
+
+.x17 .recoverLog17>div:first-child{display:flex;gap:8px}
+.x17 .recoverLog17 select{flex:1;min-width:0;width:0}
+.recoveryTotals17{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin:16px 0 10px}
+.recoveryTotals17>div{background:#202833;border-radius:10px;padding:10px 6px;text-align:center;overflow-wrap:anywhere}
+.recoveryTotals17 strong{font-size:22px}
+.recoveryTotals17>div:nth-child(2) strong{color:var(--mint)}
+.recoverLog17 article{border-top:1px solid var(--line);margin-top:14px;padding-top:14px;overflow-wrap:anywhere}
+.recoverLog17 article>div{margin:5px 0 8px;font-size:14px}
+.recoverLog17 .warn17{color:#ffd184}
+.recoverLog17 small{font-size:12px}

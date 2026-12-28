@@ -19,6 +19,12 @@ async function run(browser) {
     const live={enabled:[ref],options:{mode:'selective',asnEnabled:false},custom:{vpnDomains:[],directDomains:[],vpnIPs:[],directIPs:[],blockDomains:[],blockIPs:[]}};
     const responses={
         'update.cgi?daily':{tag_name:'v1.7.0'},
+        'recovery-log.cgi':{
+            since:1701000000,profiles:[{name:'A',title:'Alpha'},{name:'B',title:'Beta'}],
+            totals:{A:{incidents:4,restored:3,restarts:2},B:{incidents:1,restored:0,restarts:0}},
+            events:[{name:'B',start:1701005000,end:null,failed:1,status:'retrying',restarts:0},
+                    {name:'A',start:1701000300,end:1701000362,failed:3,status:'restored',restarts:1}]
+        },
         'monitor.cgi':{model:'KN-1011',wan:'eth0',protocol:'vless',age:8000,uptime:200000,session:'1234',counters:{up:1,down:2},server:'edge.example.org:443',ip:'192.0.2.1'},
         'configs.cgi':{config:{outbounds:[{protocol:'vless'}]}},
         'profiles.cgi':['Alpha','Beta'].map((title,i)=>({name:i?'B':'A',title,active:i===0,comment:'',check:{available:true,history:[],latency:48}})),
@@ -111,6 +117,11 @@ async function run(browser) {
         await form.locator('button.primary').click();
         await page.locator('dialog[open] .actions17').waitFor({state:'hidden'});
         assert.deepEqual(sent.filter(([f])=>f==='metadata.cgi').at(-1)[1],{action:'set',name:'A',field:'reconnect',value:'persistent'});
+        await page.locator('#profiles tr').first().locator('button.plain17').last().click();
+        await page.locator('dialog[open] .historyButton17').click();
+        await page.locator('dialog[open] .recoverLog17 article').first().waitFor();
+        assert.equal(await page.locator('dialog[open] .recoverLog17 select').inputValue(),'A');
+        await page.keyboard.press('Escape');
         const labels=await cards.allTextContents();
         assert.equal(labels[0].includes('Alpha') && labels[0].includes('Beta'),enabled);
         assert.equal(/Автовозврат|Auto-return/i.test(labels[0]),auto);
@@ -216,6 +227,20 @@ async function run(browser) {
         }
         await page.keyboard.press('Escape');
         await page.getByRole('button',{name:en?'Panel settings':'Настройки панели',exact:true}).click();
+        await page.getByRole('button',{name:en?'Event log':'Журнал событий',exact:true}).click();
+        const log=page.locator('dialog[open] .recoverLog17');
+        await log.locator('article').first().waitFor();
+        assert.equal(await log.locator('article').count(),2);
+        assert.deepEqual(await log.locator('strong').first().textContent(),'5');
+        await log.locator('select').selectOption('A');
+        assert.equal(await log.locator('article').count(),1);
+        assert.match(await log.locator('article').innerText(),/3-й попытки|attempt 3/);
+        assert.match(await log.locator('article').innerText(),/00:01:02/);
+        assert.deepEqual(await log.locator('.recoveryTotals17 strong').allTextContents(),['4','3','2']);
+        assert(await page.locator('dialog[open]').evaluate(e=>e.scrollWidth<=e.clientWidth));
+        await page.getByRole('button',{name:en?'Panel session':'Сеанс панели',exact:true}).click();
+        assert.equal(await log.count(),0);
+        await page.getByRole('button',{name:en?'Settings':'К настройкам',exact:true}).click();
         const installed=fs.readFileSync(path.join(www,file),'utf8').match(/class="manager-version">([^<]+)/)[1];
         assert((await page.locator('dialog[open]').innerText()).includes(installed));
         assert(!calls.slice(first).includes('certificate.cgi'));
