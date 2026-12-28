@@ -63,13 +63,24 @@ body.x17{--bg:#0d1015;--surface:#161a21;--line:#282e38;--mint:#68e4c1;--muted:#a
 .x17 tr.active td{background:#172524}.x17 tr.active td:nth-child(2){box-shadow:inset 3px 0 var(--mint)}
 .x17 #xkm-vpn tr>:is(:nth-child(1),:nth-child(7),:nth-child(8),:nth-child(9),:nth-child(11)){display:none}
 .x17 #xkm-vpn tr>:nth-child(2){width:95px;padding-left:17px}
-.x17 #xkm-vpn tr>:nth-child(3){width:25%}
+.x17 #xkm-vpn tr>:nth-child(3){width:25%;min-width:246px}
 .x17 #xkm-vpn tr>:nth-child(10){white-space:nowrap;text-align:right;font-size:0}
 .x17 #profiles td:nth-child(10) button{font-size:14px;margin:0 2px}
 .x17 #profiles .profile-connect{background:#202630;color:inherit;border-color:#343b46;width:120px}
 .x17 #profiles .disconnect{background:none}
 .x17 #profiles .name{border:1px solid transparent;background:none;padding:4px 0;font-weight:600;width:100%}
 .x17 #profiles .name:is(:hover,:focus){border-color:#405161}
+.x17 #profiles tr:has(.profile-tags) td{padding-block:12px}
+.x17 .profile-tags{display:flex;flex-wrap:wrap;gap:4px;margin:3px 0 2px}
+.x17 .profile-tags span{
+    padding:2px 6px;border-radius:5px;font-size:11px;line-height:1.45;
+    font-weight:600;white-space:nowrap;letter-spacing:.01em;color:#d0d9e5;background:#2a323d
+}
+.x17 .profile-tags .tag-vless{color:#70e4bd;background:#173c34}
+.x17 .profile-tags .tag-hy2{color:#92caff;background:#1a3652}
+.x17 .profile-tags .tag-security{color:#c7aeff;background:#35294d}
+.x17 .profile-tags .tag-obfs{color:#ffca85;background:#483421}
+.x17 #profiles .profile-tags + .xkm-failover-role{margin-top:5px}
 .x17 #profiles .order-grip{
     display:inline-flex;align-items:center;justify-content:center;gap:8px;
     min-width:56px;min-height:40px;padding:4px 7px;margin:0;

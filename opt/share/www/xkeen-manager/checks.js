@@ -38,7 +38,36 @@ async function checkRequest(name, dashboard = false, afterConnect = false) {
     if (!response.ok) throw new Error(xkmApiMessage(result.message));
 }
 
+function paintProfileTags(row, tags) {
+    let group = row.querySelector('.profile-tags');
+    if (!tags?.protocol) {
+        group?.remove();
+        return;
+    }
+    const key = JSON.stringify(tags);
+    if (group?.dataset.tags === key) return;
+    if (!group) {
+        group = document.createElement('div');
+        group.className = 'profile-tags';
+        row.querySelector('.name').after(group);
+    }
+    group.dataset.tags = key;
+    group.replaceChildren();
+    function add(kind, label) {
+        if (!label) return;
+        const tag = document.createElement('span');
+        tag.className = kind;
+        tag.textContent = label;
+        group.append(tag);
+    }
+    add(tags.protocol === 'Hysteria 2' ? 'tag-hy2' : 'tag-vless', tags.protocol);
+    add('tag-transport', tags.transport);
+    add('tag-security', tags.security);
+    if (tags.salamander) add('tag-obfs', 'Salamander');
+}
+
 function enableCheckActions(row, profile) {
+    paintProfileTags(row, profile.tags);
     row.dataset.profile = profile.name;
 
     const btn = row.cells[8].querySelector('button');
@@ -313,6 +342,7 @@ async function updateRows(profiles) {
         const profile = byName.get(row.dataset.profile);
         if (!profile) continue;
         row.profileData = profile;
+        paintProfileTags(row, profile.tags);
         paintCheck(row, profile);
     }
     expireActiveStatus();

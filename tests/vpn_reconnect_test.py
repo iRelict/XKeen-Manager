@@ -43,6 +43,32 @@ if [ "$(wc -l < probes)" -ge "$(cat succeed)" ]; then printf '204 0.125';else pr
     state=root/'opt/var/run/xkm-reconnect.json'
     meta=root/HELPERS/'meta.json'
     meta.write_text('{"profiles":{},"order":[]}')
+    # Profile summaries must work without sending complete VPN configs to the UI.
+    (root/HELPERS/'results.json').write_text('{}')
+    sample = root/'opt/etc/xray/04_outbounds_sample.bak'
+    def summary(data):
+        sample.write_text(data if isinstance(data,str) else json.dumps({'outbounds':[
+            {'protocol':'freedom','tag':'direct'},dict(data,tag='vless-reality')]}))
+        proc = stand.cgi('profiles.cgi')
+        assert not proc.stderr and b'private-value' not in proc.stdout,proc.stderr
+        rows = json.loads(proc.stdout.split(b'\r\n\r\n')[1])
+        assert len(rows)==2
+        return next(r['tags'] for r in rows if r['name']=='sample')
+    for network in ('tcp','raw'):
+        assert summary(dict(protocol='vless',streamSettings=dict(network=network,security='reality'))) == {
+            'protocol':'VLESS','transport':'TCP','security':'REALITY'}
+    assert summary(dict(protocol='vless',streamSettings=dict(network='ws',security='tls'))) == {
+        'protocol':'VLESS','transport':'WS','security':'TLS'}
+    assert summary(dict(protocol='vless',streamSettings=dict(network='private-value')))['transport'] is None
+    stream = dict(network='hysteria',security='tls',hysteriaSettings=dict(auth='private-value'))
+    hy2 = dict(protocol='hysteria',settings=dict(version=2,address='private-value'),streamSettings=stream)
+    assert summary(hy2)=={'protocol':'Hysteria 2','transport':'QUIC','security':'TLS','salamander':False}
+    stream['finalmask']={'udp':[{'type':'salamander','settings':{'password':'private-value'}}]}
+    assert summary(hy2)['salamander'] is True
+    assert summary('malformed private-value') is None
+    assert summary(dict(protocol='private-value')) is None
+    sample.unlink()
+    print('PASS profile tags, damaged file and private fields',flush=True)
     def configure(mode,status=200):
         response(stand.cgi("metadata.cgi",action='set',field='reconnect',value=mode),status)
     def tick():

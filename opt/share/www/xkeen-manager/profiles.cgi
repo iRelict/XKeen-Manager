@@ -40,10 +40,28 @@ for file in /opt/etc/xray/04_outbounds_*.bak; do
 
     fingerprint=$(md5sum "$file" | cut -d' ' -f1)
 
-    jq -n --arg name "$name" \
+    jq -Rs --arg name "$name" \
         --argjson active "$active" \
         --arg fingerprint "$fingerprint" \
-        '{name:$name,active:$active,fingerprint:$fingerprint}'
+        '
+        # Return only known labels from the managed outbound. Never expose its settings.
+        def tags:
+            first(.outbounds[] | select(.tag=="vless-reality")) |
+            (.streamSettings // {}) as $s |
+            if .protocol=="hysteria" and (.settings.version // $s.hysteriaSettings.version)==2 then
+                {protocol:"Hysteria 2",transport:"QUIC",
+                 security:(if $s.security=="tls" then "TLS" else null end),
+                 salamander:any($s.finalmask.udp[]?; .type=="salamander")}
+            elif .protocol=="vless" then
+                {protocol:"VLESS",
+                 transport:({raw:"TCP",tcp:"TCP",ws:"WS",grpc:"gRPC",xhttp:"XHTTP",
+                             splithttp:"XHTTP",httpupgrade:"HTTPUpgrade",kcp:"mKCP",
+                             http:"HTTP",h2:"HTTP/2",quic:"QUIC"}[$s.network // "tcp"]),
+                 security:({reality:"REALITY",tls:"TLS"}[$s.security // ""])}
+            else null end;
+        {name:$name,active:$active,fingerprint:$fingerprint,
+         tags:((try (fromjson | tags) catch null) // null)}
+        ' < "$file"
 
 done | jq -s --argjson recovery "$recovery" --arg primary "$primary" --slurpfile meta "$META" --slurpfile results "$RESULTS" '
     $meta[0] as $m |

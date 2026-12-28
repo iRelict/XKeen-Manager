@@ -44,6 +44,16 @@ async function testOrder(page, responses, sent) {
     await page.setViewportSize({width:1150,height:670});
     await page.goto(origin+'index.html?xkm-language=ru');
     await check('1');
+    const tags = name=>page.locator('#profiles tr[data-profile="'+name+'"] .profile-tags span');
+    await page.locator('#profiles tr[data-profile="B"] .xkm-failover-role').waitFor();
+    assert.deepEqual(await tags('A').allTextContents(),['VLESS','TCP','REALITY']);
+    assert.deepEqual(await tags('B').allTextContents(),['Hysteria 2','QUIC','TLS','Salamander']);
+    assert.equal(await page.locator('#profiles .profile-tags + .xkm-failover-role').count(),2);
+    await page.evaluate(async()=>{
+        const rows = [...document.querySelectorAll('#profiles tr')].map(r=>r.profileData);
+        await updateRows(rows.map(p=>p.name==='B'?{...p,tags:{...p.tags,salamander:false}}:p));
+    });
+    assert.deepEqual(await tags('B').allTextContents(),['Hysteria 2','QUIC','TLS']);
     await begin();
     await page.keyboard.press('Escape');
     await page.mouse.up();
@@ -65,6 +75,8 @@ async function testOrder(page, responses, sent) {
     await check('1');
     await page.setViewportSize({width:375,height:844});
     await begin();
+    const target = await page.locator('#profiles tr').nth(1).boundingBox();
+    await page.mouse.move(target.x+36,target.y+target.height*0.75);
     await page.mouse.up();
     await check('2');
     reject = true;
@@ -96,7 +108,9 @@ async function run(browser) {
         },
         'monitor.cgi':{model:'KN-1011',wan:'eth0',protocol:'vless',age:8000,uptime:200000,session:'1234',counters:{up:1,down:2},server:'edge.example.org:443',ip:'192.0.2.1'},
         'configs.cgi':{config:{outbounds:[{protocol:'vless'}]}},
-        'profiles.cgi':['Alpha','Beta'].map((title,i)=>({name:i?'B':'A',title,active:i===0,comment:'',check:{available:true,history:[],latency:48}})),
+        'profiles.cgi':['Alpha','Beta'].map((title,i)=>({name:i?'B':'A',title,active:i===0,comment:'',
+            tags:i?{protocol:'Hysteria 2',transport:'QUIC',security:'TLS',salamander:true}
+                  :{protocol:'VLESS',transport:'TCP',security:'REALITY'},check:{available:true,history:[],latency:48}})),
         'traffic.cgi':{date:'2026-12-27',weekStart:'2026-12-21',last7Start:'2026-12-21',last30Start:'2026-11-28',hours:{'10':{down:1,up:0}},
             profiles:{A:{today:{down:1,up:0},week:{down:3,up:0},last7:{down:3,up:0},month:{down:6,up:0},last30:{down:10,up:0},total:{down:10,up:0}}},
             days:{'2026-11-30':{down:4,up:0},'2026-12-04':{down:3,up:0},'2026-12-26':{down:2,up:0},'2026-12-27':{down:1,up:0}}},'autocheck.cgi':{enabled:true},

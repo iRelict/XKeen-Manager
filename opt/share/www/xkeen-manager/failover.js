@@ -69,7 +69,7 @@
             if (!badge) {
                 badge = document.createElement('span');
                 badge.className = 'xkm-failover-role';
-                label.after(badge);
+                (row.querySelector('.profile-tags') || label).after(badge);
             }
             badge.textContent = xkmT('failover_role_' + role);
         }
