@@ -50,6 +50,7 @@
     select.add(new Option(document.documentElement.lang==='ru'?'Текущая неделя':'Current week','week'));
     select.add(new Option(document.documentElement.lang==='ru'?'Последние 7 дней':'Last 7 days','last7'));
     select.add(new Option(xkmT("this_month"), 'month'));
+    select.add(new Option(document.documentElement.lang==='ru'?'Последние 30 дней':'Last 30 days','last30'));
     select.add(new Option(xkmT("all_time"), 'total'));
     select.value = period;
 

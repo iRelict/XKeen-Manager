@@ -59,8 +59,9 @@ result=$(jq -ce --argjson full "$full" \
     ($today+"T00:00:00Z"|fromdateiso8601) as $midnight |
     ($midnight | . - (((gmtime[6] + 6) % 7) * 86400)|todateiso8601|.[0:10]) as $week |
     ($midnight - 6 * 86400 | todateiso8601 | .[0:10]) as $last7 |
+    ($midnight - 29 * 86400 | todateiso8601 | .[0:10]) as $last30 |
     {
-        date:$today,weekStart:$week,last7Start:$last7,
+        date:$today,weekStart:$week,last7Start:$last7,last30Start:$last30,
         hours:(if $full and $db.hourDate==$today then
             reduce ($db.profiles[] | (.hours // {}) | to_entries[]) as $h
             ({}; .[$h.key].up += $h.value.up | .[$h.key].down += $h.value.down) else {} end),
@@ -72,6 +73,7 @@ result=$(jq -ce --argjson full "$full" \
             today: (.days[$today] // zero),
             week: usage_since($week),
             last7: usage_since($last7),
+            last30: usage_since($last30),
             month: (
                 reduce (
                     (.days // {}) | to_entries[] |

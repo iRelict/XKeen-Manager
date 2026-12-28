@@ -313,3 +313,15 @@ dialog .plot17{height:115px}
 .x17 #xkm-sources .category-item .categoryLock17:is(:hover,:focus-visible){background:#ffffff24;outline:1px solid currentColor}
 .x17 .categoryLock17 svg,.x17 .lockLegend17 svg{width:15px;height:15px}
 .x17 #xkm-dialog-message{overflow-wrap:anywhere;max-height:60vh;overflow:auto}
+
+.x17 .stats-tabs17{display:flex;gap:5px;margin-bottom:14px;flex-wrap:wrap}
+.x17 .stats-tabs17 button{flex:1 0 auto;padding:8px 6px;font-size:13px}
+.x17 .stats-tabs17 button[aria-pressed=true]{color:var(--mint);border-color:#386d5b;background:#1d3932}
+.x17 .days17 .between17{flex-wrap:wrap}
+.x17 .days17 select{min-width:0;max-width:100%;flex:1 1 145px}
+.x17 .days17 select[hidden]{display:none}
+.x17 .stats-body17{overflow:auto;margin-top:12px}
+.x17 .days17 .period-link17{display:block;background:none;padding:4px 0;border:none;color:var(--mint);text-align:left;font-size:13px;white-space:normal}
+.x17 .days17 .period-link17:hover{text-decoration:underline}
+.x17 .days17 small{display:block;white-space:normal;font-size:11px}
+.x17 .stats-scale17{display:block;height:3px;margin:5px 0 0 auto;border-radius:2px;background:var(--mint)}

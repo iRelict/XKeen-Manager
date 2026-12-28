@@ -41,6 +41,8 @@ function periodStart(data,range){
  if(range==='today')return data.date;
  if(range==='week')return data.weekStart;
  if(range==='last7')return data.last7Start;
+ if(range==='last30')return data.last30Start;
+ if(range==='archive')return data.archiveStart;
  if(range==='month')return data.date.slice(0,8)+'01';
  return Object.keys(data.days||{}).sort()[0];
 }
@@ -397,7 +399,7 @@ new MutationObserver(sync).observe(q('#profiles'),{attributes:true,attributeFilt
 new MutationObserver(sync).observe(fail,{attributes:true,attributeFilter:['data-enabled','data-auto-return','data-live']});
 q('#profiles').addEventListener('change',sync);
 function traffic(){
- usageLink();drawUsage(chartBox,window.xkmUsage,window.xkmUsage,period.value);
+ drawUsage(chartBox,window.xkmUsage,window.xkmUsage,period.value);
  const {total,sent,received}=meter.dataset;
  periodCaption(total && window.xkmUsage,period.value);
  stats.textContent=total||oldSummary.textContent;
@@ -723,10 +725,24 @@ async function sample17(){
 active17();sample17();setInterval(time17,1000);setInterval(sample17,5000);
 document.addEventListener('xkm:tab',e=>{if(e.detail==='vpn')sample17()});
 document.addEventListener('visibilitychange',()=>{if(document.hidden){last=null}else sample17()});
-const usageLabel=value=>value==='today'?T('Трафик по часам','Hourly usage'):T('Трафик по дням','Daily usage');
-const perDay=action(T('Трафик по дням','Daily usage'),async()=>{
+// Calendar arithmetic uses the router's date, independent of browser timezone.
+function usagePeriods(days,today,weekly){
+ const groups=new Map(),day=86400000;
+ for(const [date,value] of Object.entries(days)){
+  if(date>today||!/^\d{4}-\d{2}-\d{2}$/.test(date))continue;
+  const at=new Date(date);
+  const first=weekly?+at-((at.getUTCDay()+6)%7)*day:Date.UTC(at.getUTCFullYear(),at.getUTCMonth(),1);
+  const next=weekly?first+7*day:Date.UTC(at.getUTCFullYear(),at.getUTCMonth()+1,1);
+  const start=new Date(first).toISOString().slice(0,10),end=new Date(next-day).toISOString().slice(0,10);
+  if(!groups.has(start))groups.set(start,{start,end,down:0,up:0,count:0,length:(next-first)/day});
+  const group=groups.get(start);
+  group.down+=value.down||0;group.up+=value.up||0;group.count++;
+ }
+ return [...groups.values()].sort((a,b)=>b.start.localeCompare(a.start));
+}
+const statistics=action(T('Статистика','Statistics'),async()=>{
  const panel=node('div','days17',T('Загрузка…','Loading…'));
- openDrawer(perDay.textContent,panel);
+ openDrawer(statistics.textContent,panel);
  let data;
  try{data=await request17('traffic.cgi?history')}catch{panel.textContent=missing;return}
  if(!panel.isConnected)return;
@@ -736,38 +752,68 @@ const perDay=action(T('Трафик по дням','Daily usage'),async()=>{
  pick.add(new Option(T('Все профили','All profiles'),''));
  const labels=new Map(all('#profiles tr').map(row=>[row.dataset.profile,q('.name',row).value]));
  for(const id of Object.keys(data.profiles||{}))pick.add(new Option(labels.get(id)||id,id));
- const controls=node('div','between17');
- controls.append(pick,range);panel.replaceChildren(controls);
- function renderDays(){
-
- const hourly=range.value==='today',source=pick.value?data.profiles[pick.value]:data;
- const days={...(hourly?source?.hours:source?.days)},grid=node('table');
- const heading=usageLabel(range.value);
- q('h2',drawer).textContent=heading;drawer.setAttribute('aria-label',heading);
- q('.history17',panel)?.remove();
- const plot=node('div','history17');drawUsage(plot,data,source,range.value);panel.append(plot);
- q('table',panel)?.remove();q('p',panel)?.remove();
- const addRow=(cols,tag='td')=>{const r=node('tr');for(const col of cols)r.append(node(tag,'',col));grid.append(r)};
- addRow([hourly?T('Час','Hour'):T('Дата','Date'),T('Принято','Received'),T('Отправлено','Sent'),T('Всего','Total')],'th');
+ const controls=node('div','between17'),tabs=node('div','stats-tabs17'),body=node('div','stats-body17');
+ controls.append(pick,range);panel.replaceChildren(tabs,controls,body);
+ const titles=[T('Подробно','Details'),T('По неделям','Weekly'),T('По месяцам','Monthly')];
+ let view=0,selected;
+ titles.forEach((title,i)=>tabs.append(action(title,()=>{view=i;renderDays()})));
+ const format=d=>d.split('-').reverse().join('.');
  const bytes=n=>{let i=0;while(n>=1000&&i<4){i++;n/=1000}return n.toLocaleString(lang,{maximumFractionDigits:2})+' '+xkmT(['b','kb','mb','gb','tb'][i])};
- const dates=hourly?Object.keys(days).sort().reverse():Object.keys(days).filter(d=>range.value==='total'||(d>=periodStart(data,range.value)&&d<=data.date)).sort().reverse();
- const total=dates.reduce((s,d)=>[s[0]+days[d].down,s[1]+days[d].up],[0,0]);
- if(hourly){
-  const today=source?.days?.[data.date]||source?.today;
-  if(today&&(today.down>total[0]||today.up>total[1])){
-   days.unknown={down:today.down-total[0],up:today.up-total[1]};
-   dates.push('unknown');total[0]=today.down;total[1]=today.up;
+ function renderDays(){
+  body.replaceChildren();
+  [...tabs.children].forEach((button,i)=>button.setAttribute('aria-pressed',String(i===view)));
+  range.hidden=!!view;
+  const source=pick.value?data.profiles[pick.value]:data;
+  const grid=node('table');
+  const addRow=(cols,tag='td')=>{const r=node('tr');for(const col of cols)r.append(node(tag,'',col));grid.append(r);return r};
+  const header=title=>addRow([title,T('Принято','Received'),T('Отправлено','Sent'),T('Всего','Total')],'th');
+  if(view){
+   const weekly=view===1,groups=usagePeriods(source?.days||{},data.date,weekly);
+   if(!groups.length){body.append(node('p','',T('Нет записей','No records')));return}
+   const peak=groups.reduce((max,g)=>Math.max(max,g.down+g.up),1);
+   body.append(node('p','muted17',T('Показаны периоды с записями. Выберите период, чтобы увидеть трафик по дням.','Only periods with records are shown. Select a period for daily usage.')));
+   header(weekly?T('Неделя','Week'):T('Месяц','Month'));
+   for(const group of groups){
+    const {start,end,down,up,count,length}=group;
+    const title=weekly?format(start)+' – '+format(end):new Date(start).toLocaleDateString(lang,{month:'long',year:'numeric',timeZone:'UTC'});
+    const row=addRow(['',bytes(down),bytes(up),bytes(down+up)]);
+    const link=action(title,()=>{
+     q('option[value=archive]',range)?.remove();
+     range.add(new Option(title,'archive'));range.value='archive';
+     selected=group;view=0;renderDays();panel.scrollTop=0;range.focus();
+    },'period-link17');
+    const current=end>=data.date;
+    const note=(current?T('Сейчас · ','Current · '):'')+T('Дней с данными ','Days recorded ')+count+'/'+length;
+    row.cells[0].append(link,node('small','muted17',note));
+    const scale=node('span','stats-scale17');
+    scale.style.width=100*(down+up)/peak+'%';
+    row.cells[3].append(scale);
+   }
+   body.append(grid);return;
   }
- }
- addRow([T('Итого','Total'),bytes(total[0]),bytes(total[1]),bytes(total[0]+total[1])]);
- for(const d of dates){const {down,up}=days[d];addRow([hourly?(d==='unknown'?T('Без разбивки','Unallocated'):d+':00'):d,bytes(down),bytes(up),bytes(up+down)])}
- panel.append(dates.length?grid:node('p','',T('Нет записей','No records')));
+  const hourly=range.value==='today',archive=range.value==='archive';
+  const days={...(hourly?source?.hours:source?.days)};
+  const start=archive?selected.start:periodStart(data,range.value);
+  const end=archive&&selected.end<data.date?selected.end:data.date;
+  const plot=node('div','history17');
+  drawUsage(plot,archive?{...data,date:end,archiveStart:start}:data,source,range.value);body.append(plot);
+  header(hourly?T('Час','Hour'):T('Дата','Date'));
+  const dates=Object.keys(days).filter(d=>hourly||range.value==='total'||(d>=start&&d<=end)).sort().reverse();
+  const total=dates.reduce((s,d)=>[s[0]+days[d].down,s[1]+days[d].up],[0,0]);
+  if(hourly){
+   const today=source?.days?.[data.date]||source?.today;
+   if(today&&(today.down>total[0]||today.up>total[1])){
+    days.unknown={down:today.down-total[0],up:today.up-total[1]};
+    dates.push('unknown');total[0]=today.down;total[1]=today.up;
+   }
+  }
+  addRow([T('Итого','Total'),bytes(total[0]),bytes(total[1]),bytes(total[0]+total[1])]);
+  for(const d of dates){const {down,up}=days[d];addRow([hourly?(d==='unknown'?T('Без разбивки','Unallocated'):d+':00'):d,bytes(down),bytes(up),bytes(up+down)])}
+  body.append(dates.length?grid:node('p','',T('Нет записей','No records')));
  }
  pick.onchange=range.onchange=renderDays;renderDays();
 },'plain17');
-flow.append(perDay);
-function usageLink(){perDay.textContent=usageLabel(period.value)}
-period.addEventListener('change',usageLink);usageLink();
+flow.append(statistics);
 
 const fmtTime=n=>new Date(n).toLocaleTimeString(lang);
 function log17(){
@@ -879,7 +925,7 @@ function restorePreview(data){
     }catch(e){errors.push('KillSwitch · '+e.message);await readGuard()}
    }
    if(flags.prefs){
-    if(['today','month','total','week','last7'].includes(data.period)){period.value=data.period;period.onchange()}
+    if(['today','month','total','week','last7','last30'].includes(data.period)){period.value=data.period;period.onchange()}
     if(['ru','en'].includes(data.lang))localStorage.setItem('xkm-language',data.lang);
    }
    await loadProfiles();
