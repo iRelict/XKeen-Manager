@@ -89,6 +89,26 @@ if [ -n "${XKM_FAILOVER_REVISION:-}" ]; then
     failover_snapshot_matches || reply "409 Conflict" "Настройки резервирования изменились"
 fi
 
+# Scheduled reconnects are conditional on the same live session and failed probe.
+# Variables come only from the local job, never from a browser payload.
+reconnect_matches() {
+    [ "$action" = connect ] && [ -z "${XKM_FAILOVER_REVISION:-}" ] &&
+    [ "$XKM_RECONNECT_SESSION" = "$(live_identity)" ] && live_ready &&
+    [ "$(pidof xray)" = "${XKM_RECONNECT_SESSION%%:*}" ] &&
+    [ ! -L "$file" ] && cmp -s "$file" "$ACTIVE" &&
+    [ "$(md5sum "$file")" = "$XKM_RECONNECT_HASH  $file" ] &&
+    jq -e --arg n "$name" --arg m "$XKM_RECONNECT_MODE" '
+        ($m|IN("normal","persistent")) and .profiles[$n].reconnect==$m' /opt/etc/xkeen-manager/meta.json >/dev/null &&
+    jq -e --arg n "$name" --arg h "$XKM_RECONNECT_HASH" --arg s "$XKM_RECONNECT_SESSION" '
+        .[$n] | .available==false and .scope=="live" and .session==$s and .fingerprint==$h and
+        .checked_at<=now and .checked_at>=now-30' /opt/etc/xkeen-manager/results.json >/dev/null &&
+    [ -n "$XKM_RECONNECT_DOWN" ] && [ "$XKM_RECONNECT_DOWN" = "$(live_downlink)" ]
+}
+if [ -n "${XKM_RECONNECT_SESSION:-}" ]; then
+    . /opt/etc/xkeen-manager/v140/backend/live.sh
+    reconnect_matches || reply "409 Conflict" "Условия восстановления изменились"
+fi
+
 dir=""
 candidate=""
 rollback=""
@@ -191,6 +211,9 @@ if [ -n "${XKM_FAILOVER_REVISION:-}" ]; then
         reply "409 Conflict" "Настройки резервирования изменились"
 fi
 
+if [ -n "${XKM_RECONNECT_SESSION:-}" ]; then
+    reconnect_matches || reply "409 Conflict" "Условия восстановления изменились"
+fi
 # Retain the previous file if rollback cannot complete.
 keep_rollback=yes
 if ! mv -f "$candidate" "$ACTIVE"; then
@@ -209,7 +232,18 @@ restart_xkeen() {
 
 if restart_xkeen "$old_pid"; then
     keep_rollback=no
-    rm -f "$owner"
+    if [ -n "${XKM_RECONNECT_SESSION:-}" ] && [ -s "$owner" ]; then
+        # Preserve automatic return only for a reserve already owned by failover.
+        if read -r oldboot previous from to < "$owner" &&
+            [ "$previous" = "$old_pid" ] && [ "$oldboot" = "$(cat /proc/sys/kernel/random/boot_id)" ] &&
+            [ "$to" = "$XKM_RECONNECT_HASH" ]; then
+            printf '%s\n' "$oldboot $new_pid $from $to" > "$owner"
+        else
+            rm -f "$owner"
+        fi
+    else
+        rm -f "$owner"
+    fi
     if [ -n "${XKM_FAILOVER_REVISION:-}" ] && [ "$XKM_FAILOVER_DIRECTION" = backup ]; then
         boot=$(cat /proc/sys/kernel/random/boot_id) && [ -n "$boot" ] &&
             printf '%s\n' "$boot $new_pid $XKM_FAILOVER_FROM_HASH $XKM_FAILOVER_TO_HASH" > "$owner" ||

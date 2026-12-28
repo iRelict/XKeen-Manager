@@ -20,7 +20,7 @@ checkAllButton.onclick = () => {
     );
 };
 
-async function checkRequest(name, dashboard = false) {
+async function checkRequest(name, dashboard = false, afterConnect = false) {
     const response = await fetch('check.cgi', {
         method:'POST',
         headers:{
@@ -28,7 +28,7 @@ async function checkRequest(name, dashboard = false) {
             'X-XKeen-Manager':'1'
         },
         signal: dashboard ? AbortSignal.timeout(35000) : undefined,
-        body:JSON.stringify(dashboard ? {name, dashboard} : {name})
+        body:JSON.stringify(dashboard ? {name, dashboard} : afterConnect ? {name, afterConnect} : {name})
     });
 
     if (response.ok) document.dispatchEvent(new Event('xkm-probe-finished'));
@@ -90,6 +90,31 @@ function paintCheck(row, profile) {
     dot.style.backgroundColor = color;
     cell.replaceChildren(dot, (profile.active ? xkmT('active_2') : '') + message);
     cell.removeAttribute('title');
+    const mode = profile.reconnect;
+    if (mode === 'normal' || mode === 'persistent') {
+        const label = document.createElement('small');
+        label.style.cssText = 'display:block;margin:4px 0 0 18px;font-size:12px;color:#75dec9';
+        const recovery = profile.active && profile.recovery;
+        const messages = ru ? {
+            checking:'Повторная проверка', waiting:'Повтор', restarting:'Переподключение',
+            protected:'Перезапуск отложен', deferred:'Условия изменились', restored:'Связь восстановлена',
+            retry:'Повтор через минуту', exhausted:'Лимит попыток исчерпан', unsupported:'Нужна проверка рабочего Xray'
+        } : {
+            checking:'Checking again', waiting:'Retry', restarting:'Reconnecting',
+            protected:'Restart deferred', deferred:'Conditions changed', restored:'Connection restored',
+            retry:'Retry in a minute', exhausted:'Attempt limit reached', unsupported:'Live Xray checks required'
+        };
+        label.textContent = '↻ ' + (mode === 'persistent' ? (ru?'Настойчивый':'Persistent') : (ru?'Обычный':'Normal'));
+        if (recovery && messages[recovery.status]) {
+            if (recovery.status !== 'restored') label.style.color='#ffc86b';
+            label.textContent += ' · ' + messages[recovery.status];
+            if (recovery.attempt) label.textContent += ' · ' + recovery.attempt + (mode==='normal'?'/5':'');
+            if (recovery.status === 'waiting' && recovery.next > routerNow(profile))
+                label.textContent += ' · ' + Math.ceil(recovery.next-routerNow(profile)) + (ru?' с':' s');
+        }
+        label.className = 'recovery-status';
+        cell.appendChild(label);
+    }
     delay.removeAttribute('title');
     delay.textContent = '—';
     if (!result?.checked_at) return;
@@ -109,7 +134,7 @@ function paintCheck(row, profile) {
     cell.appendChild(timestamp);
 }
 
-async function checkProfiles(names) {
+async function checkProfiles(names, afterConnect = false) {
     if (checking || switching || !names.length) return;
 
     checking = true;
@@ -157,7 +182,7 @@ async function checkProfiles(names) {
             try {
                 // A manual batch shares the single test port with the dashboard.
                 if (dashboardRequest) await dashboardRequest.catch(() => {});
-                await checkRequest(name);
+                await checkRequest(name, false, afterConnect);
             } catch (e) {
                 errors.push(title + ': ' + e.message);
             }
@@ -333,6 +358,8 @@ async function refreshCheckStatuses(monitor = false, initial) {
         dashboardRequest = undefined;
         pendingProfile = '';
         statusRefreshing = false;
+        const tracked = profiles?.find(p => p.active && ['normal','persistent'].includes(p.reconnect));
+        if (tracked && (tracked.recovery || tracked.check?.available === false)) delay = Math.min(delay, 4);
         if (monitor) scheduleRefresh(delay);
         if (profiles) await updateRows(profiles);
     }

@@ -118,3 +118,4 @@
 755 share/www/xkeen-manager/monitor.cgi
 644 etc/xkeen-manager/v140/backend/live.jq
 644 etc/xkeen-manager/v140/backend/live.sh
+755 etc/xkeen-manager/reconnect.sh

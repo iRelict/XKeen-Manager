@@ -61,7 +61,7 @@ case "$1" in
 esac
 ''')
     (root / "primary.http").write_text("000")
-    (root / "backup.http").write_text("200")
+    (root / "backup.http").write_text("204")
     (root / HELPERS / "failover-notifications.json").write_text('{}\n')
     shell_script(root / HELPERS / "failover-notify.sh", r'''
 case "$1" in
@@ -120,7 +120,7 @@ PATH=${PATH#*:} exec timeout "$@"
         minute(n+1, "primary_failed")
         switched = minute(n+2, "switched")
         assert switched["nextProbe"] == 1800000000 + (n+4)*60
-        (root / "primary.http").write_text("200")
+        (root / "primary.http").write_text("204")
 
     fail_over(0)
     before = (root / "probes.log").read_bytes()
@@ -141,7 +141,7 @@ PATH=${PATH#*:} exec timeout "$@"
     assert (root / "probes.log").read_bytes() == before + b"primary\n"
     (root / "primary.http").write_text("000")
     minute(6, "recovery_failed")
-    (root / "primary.http").write_text("200")
+    (root / "primary.http").write_text("204")
     with stand.hold_main_lock():
         (root / "clock").write_text(str(1800000000 + 8*60))
         with subprocess.Popen([stand.shell, HELPERS / "failover.sh"], cwd=root, env=stand.env,
@@ -218,7 +218,7 @@ def main():
         pid_file.write_bytes(original_pid)
         tick(stand, "primary_failed", 2)
         assert "backup" not in (root / "probes.log").read_text()
-        (root / "primary.http").write_text("200")
+        (root / "primary.http").write_text("204")
         tick(stand, "primary_healthy", 0)
         (root / "primary.http").write_text("000")
         tick(stand, "primary_failed", 1)
@@ -230,7 +230,7 @@ def main():
         assert not (root / "queued-events.jsonl").exists()
         print("PASS three consecutive failures required, health resets the streak, unavailable backup leaves primary", flush=True)
 
-        (root / "backup.http").write_text("200")
+        (root / "backup.http").write_text("204")
         (root / "change-primary-during-probe").touch()
         tick(stand, "switch_skipped", 0)
         assert not (root / "manual.log").exists()
@@ -245,7 +245,7 @@ def main():
         assert json.loads((root / "queued-events.jsonl").read_text()) == outcome["lastSwitch"]
         print("PASS stale primary is rejected under the switch lock, healthy backup switches via control.cgi", flush=True)
 
-        (root / "primary.http").write_text("200")
+        (root / "primary.http").write_text("204")
         probes_before = (root / "probes.log").read_bytes()
         assert tick(stand, "reserve_active")["lastSwitch"] == outcome["lastSwitch"]
         assert (root / "probes.log").read_bytes() == probes_before

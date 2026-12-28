@@ -20,9 +20,9 @@ with tempfile.TemporaryDirectory(dir=root.parent) as tmp:
     cgi = re.sub('^export PATH=.*$', '', (web / 'configs.cgi').read_text(), flags=re.M)
     cgi = cgi.replace('/opt/', '/proc/self/cwd/opt/')
 
-    def post(title, cfg=config):
+    def post(title, cfg=config, **fields):
         body = json.dumps(dict(action='restore-meta', name='2', title=title,
-                               comment='Комментарий', config=cfg)).encode()
+                               comment='Комментарий', config=cfg, **fields)).encode()
         env = dict(os.environ, REQUEST_METHOD='POST', REMOTE_USER='admin',
                    HTTP_X_XKEEN_MANAGER='1', XKM_ALLOWED_HOST='router',
                    HTTP_HOST='router', CONTENT_LENGTH=str(len(body)))
@@ -33,6 +33,10 @@ with tempfile.TemporaryDirectory(dir=root.parent) as tmp:
     assert b'unchanged' in post('Replacement')
     assert json.loads(meta.read_text()) == dict(order=['2'], profiles={
         '2': dict(title='🇩🇪 Германия 2', comment='Комментарий')})
+    assert b'409 Conflict' in post('Bad mode', reconnect='bad')
+    assert b'restored' in post('Same', reconnect='persistent')
+    assert b'unchanged' in post('Same', reconnect='normal')
+    assert json.loads(meta.read_text())['profiles']['2']['reconnect']=='persistent'
     assert json.loads(backup.read_text()) == config
     print('PASS restore, conflict, preservation, repeat import')
 

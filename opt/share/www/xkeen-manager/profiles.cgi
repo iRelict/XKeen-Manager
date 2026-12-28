@@ -16,6 +16,10 @@ if [ -f /opt/etc/xkeen-manager/failover.json ]; then
         then .primary else error("invalid failover") end' /opt/etc/xkeen-manager/failover.json 2>/dev/null) || primary='*'
 fi
 
+recovery=null
+if [ -f /opt/var/run/xkm-reconnect.json ]; then
+    recovery=$(jq -ce 'select(.at > now-180 and .at <= now+2)' /opt/var/run/xkm-reconnect.json 2>/dev/null) || recovery=null
+fi
 for file in /opt/etc/xray/04_outbounds_*.bak; do
     [ -f "$file" ] || continue
 
@@ -41,12 +45,15 @@ for file in /opt/etc/xray/04_outbounds_*.bak; do
         --arg fingerprint "$fingerprint" \
         '{name:$name,active:$active,fingerprint:$fingerprint}'
 
-done | jq -s --arg primary "$primary" --slurpfile meta "$META" --slurpfile results "$RESULTS" '
+done | jq -s --argjson recovery "$recovery" --arg primary "$primary" --slurpfile meta "$META" --slurpfile results "$RESULTS" '
     $meta[0] as $m |
     $results[0] as $r |
     map(. as $p | . + {
         title: ($m.profiles[.name].title // .name),
         comment: ($m.profiles[.name].comment // ""),
+        reconnect: ($m.profiles[.name].reconnect // "off"),
+        recovery: (if .active and $recovery.name==.name and $recovery.mode==$m.profiles[.name].reconnect
+            and $recovery.hash==.fingerprint then ($recovery | {status,attempt,next,at}) else null end),
         check: (
             if $r[$p.name].fingerprint == $p.fingerprint
             then $r[$p.name]

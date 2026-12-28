@@ -1,0 +1,139 @@
+#!/bin/sh
+# Called under the same lock as scheduled failover. Never switch profiles here.
+set -eu
+export PATH=/opt/sbin:/opt/bin:/opt/usr/sbin:/opt/usr/bin:/usr/sbin:/usr/bin:/sbin:/bin
+umask 077
+dir=/opt/etc/xkeen-manager
+web=/opt/share/www/xkeen-manager
+state=/opt/var/run/xkm-reconnect.json
+active=/opt/etc/xray/configs/04_outbounds.json
+if [ "${1:-}" = --wake ]; then
+    exec 7>>/opt/var/run/xkeen-manager-failover.flock
+    flock -n 7 || exit 0
+fi
+# Fast path for installations without opt-in profiles.
+jq -e 'any(.profiles[]?; .reconnect=="normal" or .reconnect=="persistent")' "$dir/meta.json" >/dev/null 2>&1 || exit 0
+profile=$("$web/profiles.cgi" | sed '1,3d' | jq -ce '
+    [.[]|select(.active)] | select(length==1) | .[0] |
+    select(.reconnect=="normal" or .reconnect=="persistent")') || exit 0
+name=$(printf '%s' "$profile" | jq -r .name)
+case "$name" in ''|before_*|*[!a-zA-Z0-9_-]*) exit 1 ;; esac
+mode=$(printf '%s' "$profile" | jq -r .reconnect)
+file="/opt/etc/xray/04_outbounds_${name}.bak"
+hash=$(md5sum "$file")
+hash=${hash%% *}
+boot=$(cat /proc/sys/kernel/random/boot_id)
+. "$dir/v140/backend/live.sh"
+attempt=0
+streak=0
+session=''
+lastDown='-'
+publish() {
+    tmp=$(mktemp "$state.XXXXXX") || exit 1
+    now=$(date +%s)
+    jq -cn --arg name "$name" --arg mode "$mode" --arg hash "$hash" --arg boot "$boot" \
+        --arg lastDown "$lastDown" --arg session "$session" --arg status "$1" --argjson attempt "$attempt" --argjson streak "$streak" \
+        --argjson at "$now" --argjson next "$((now+${2:-0}))" \
+        '{name:$name,mode:$mode,hash:$hash,boot:$boot,session:$session,status:$status,
+          attempt:$attempt,streak:$streak,lastDown:$lastDown,at:$at,next:$next}' > "$tmp" &&
+        mv -f "$tmp" "$state" || { rm -f "$tmp"; exit 1; }
+}
+if ! live_ready || ! session=$(live_identity); then
+    publish unsupported
+    exit 0
+fi
+if [ "${1:-}" = --wake ]; then
+    [ "$name" = "$2" ] && [ "$session" = "$3" ] || exit 0
+fi
+current() {
+    [ -f "$file" ] && [ ! -L "$file" ] && cmp -s "$file" "$active" &&
+    [ "$(md5sum "$file")" = "$hash  $file" ] &&
+    jq -e --arg n "$name" --arg m "$mode" '.profiles[$n].reconnect==$m' "$dir/meta.json" >/dev/null &&
+    live_ready && [ "$session" = "$(live_identity)" ]
+}
+current || exit 1
+if [ -f "$state" ]; then
+    prior=$(jq -er --arg n "$name" --arg m "$mode" --arg s "$session" --arg h "$hash" --arg b "$boot" '
+      select(.name==$n and .mode==$m and .session==$s and .hash==$h and .boot==$b) |
+      [.attempt,.streak,.lastDown] | @tsv' "$state") || prior=''
+    if [ -n "$prior" ]; then
+        read -r attempt streak lastDown <<EOF
+$prior
+EOF
+    fi
+fi
+request() {
+    body=$(jq -cn --arg n "$name" '{name:$n,action:"connect"}') || return 1
+    response=$(printf '%s' "$body" | env REMOTE_USER=admin REQUEST_METHOD=POST HTTP_X_XKEEN_MANAGER=1 \
+        HTTP_HOST=localhost XKM_ALLOWED_HOST=localhost CONTENT_LENGTH="${#body}" \
+        XKM_PROBE_PRIORITY=failover "$web/$1" 7>&-) || return 1
+    case "$response" in 'Status: 200 OK'*) return 0 ;; *) return 1 ;; esac
+}
+finish() {
+    # The minute job may reuse only a result for the exact active process.
+    printf '%s %s %s\n' "$name" "${session%%:*}" "$1"
+    exit 0
+}
+# Do not credit a failed manual check toward the restart threshold.
+# Recheck after a short delay, then independently verify both sites.
+if [ "${1:-}" = --wake ]; then
+    publish waiting 3
+    sleep 3
+fi
+# Give the configured reserve its scheduled turn after the first restart.
+# Repeated PID changes must not reset failover's consecutive failure count.
+defer_to_reserve() {
+    [ "$attempt" -gt 3 ] && [ -f "$dir/failover.json" ] &&
+    jq -e --arg n "$name" '.enabled==true and .primary==$n' "$dir/failover.json" >/dev/null &&
+    [ -s "$dir/failover-state.json" ] &&
+    jq -e '.code=="primary_failed"' "$dir/failover-state.json" >/dev/null
+}
+# One short burst per outage. Subsequent attempts run on the minute job.
+# Three failures with no received payload are required for each restart.
+while :; do
+    current || exit 1
+    before=$(live_downlink) || before=''
+    if [ "$attempt" -gt 0 ] && [ "$mode:$attempt" != normal:5 ]; then publish checking; fi
+    request check.cgi || exit 1
+    current || exit 1
+    result=$(jq -er --arg n "$name" --arg s "$session" --arg h "$hash" '
+      .[$n] | select(.session==$s and .scope=="live" and .fingerprint==$h and (.available|type)=="boolean") |
+      .available | tostring' "$dir/results.json") || exit 1
+    if [ "$result" = true ]; then
+        if [ "$attempt" -gt 0 ]; then
+            attempt=0; streak=0; publish restored
+        elif [ -f "$state" ]; then
+            jq -e --arg s "$session" '.session==$s and .status=="restored" and .at>now-90' "$state" >/dev/null || rm -f "$state"
+        fi
+        finish ok
+    fi
+    after=$(live_downlink) || after=''
+    if [ "$mode:$attempt" != normal:5 ]; then attempt=$((attempt+1)); fi
+    if [ -z "$before" ] || [ "$after" != "$before" ] || { [ "$streak" -gt 0 ] && [ "$lastDown" != "$before" ]; }; then
+        streak=0
+        publish protected
+        finish hold
+    fi
+    lastDown=$after
+    streak=$((streak+1))
+    if [ "$streak" -ge 3 ] && ! defer_to_reserve && { [ "$mode" = persistent ] || [ "$attempt" -lt 5 ]; }; then
+        publish restarting
+        if ! (export XKM_RECONNECT_SESSION="$session" XKM_RECONNECT_MODE="$mode" XKM_RECONNECT_HASH="$hash" XKM_RECONNECT_DOWN="$after"
+              request control.cgi); then
+            streak=0; publish deferred; exit 1
+        fi
+        session=$(live_identity) || exit 1
+        streak=0
+        publish waiting 3
+        sleep 3
+        continue
+    fi
+    if [ "$mode:$attempt" = normal:5 ]; then publish exhausted; finish failed; fi
+    case "$attempt" in
+      1) delay=3 ;;
+      2|4) delay=5 ;;
+      *) publish retry; finish failed ;;
+    esac
+    publish waiting "$delay"
+    sleep "$delay"
+done

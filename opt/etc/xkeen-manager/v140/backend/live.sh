@@ -15,3 +15,12 @@ live_ready() {
     jq -e -L /opt/etc/xkeen-manager/v140/backend 'include "live"; live_enabled' \
         /opt/etc/xray/configs/05_routing.json >/dev/null 2>&1
 }
+
+# Only received VPN payload counts. A missing counter cannot authorize a restart.
+live_downlink() (
+    raw=$(timeout 4 /opt/sbin/xray api statsquery --server=127.0.0.1:10085 \
+        -pattern 'outbound>>>vless-reality>>>traffic>>>' 9>&- 2>/dev/null) || exit 1
+    printf '%s' "$raw" | jq -er '
+        [.stat[] | select(.name=="outbound>>>vless-reality>>>traffic>>>downlink")] |
+        select(length==1) | .[0] | (.value // 0) | tonumber | select(.>=0 and floor==.)'
+)

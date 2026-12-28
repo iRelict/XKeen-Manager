@@ -45,8 +45,9 @@ case "$action" in
             reply "404 Not Found" "Профиль не найден"
 
         printf '%s' "$body" | jq -e '
-            (.field == "title" or .field == "comment") and
-            (.value | type == "string" and length <= 1000)
+            ((.field == "title" or .field == "comment") and
+                (.value | type == "string" and length <= 1000)) or
+            (.field == "reconnect" and (.value | IN("off","normal","persistent")))
         ' >/dev/null 2>&1 ||
             reply "400 Bad Request" "Некорректное значение"
         ;;
@@ -68,6 +69,10 @@ exec 9>"$LOCK" || reply "500 Internal Server Error" "Ошибка блокиро
 flock -n 9 ||
     reply "409 Conflict" "Другая операция уже выполняется"
 
+if [ "$action" = set ]; then
+    [ -f "/opt/etc/xray/04_outbounds_${name}.bak" ] && [ ! -L "/opt/etc/xray/04_outbounds_${name}.bak" ] ||
+        reply "404 Not Found" "Профиль не найден"
+fi
 tmp=""
 trap '[ -z "$tmp" ] || rm -f "$tmp"' EXIT
 
@@ -88,4 +93,9 @@ esac || reply "500 Internal Server Error" "Ошибка сохранения"
 mv -f "$tmp" "$META" ||
     reply "500 Internal Server Error" "Ошибка записи"
 
+state=/opt/var/run/xkm-reconnect.json
+if [ "$action" = set ] && [ -f "$state" ] &&
+   jq -e --argjson req "$body" '$req.field=="reconnect" and .name==$req.name and .mode!=$req.value' "$state" >/dev/null; then
+    rm -f "$state"
+fi
 reply "200 OK" "Сохранено"

@@ -48,6 +48,6 @@ async function switchProfile(name, action = 'connect') {
     }
 
     if (success && action === 'connect') {
-        await checkProfiles([name]);
+        await checkProfiles([name], true);
     }
 }

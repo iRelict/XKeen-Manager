@@ -26,10 +26,14 @@ if [ -f "$DIR/killswitch.json" ] && jq -e '.mode=="strict"' "$DIR/killswitch.jso
     fi
 fi
 
-[ -f "$DIR/failover.json" ] || exit 0
 exec 7>>/opt/var/run/xkeen-manager-failover.flock || exit 1
 flock -n 7 || exit 0
 
+managed=""
+if [ -x "$DIR/reconnect.sh" ]; then
+    managed=$("$DIR/reconnect.sh") || exit 0
+fi
+[ -f "$DIR/failover.json" ] || exit 0
 config=$(jq -ce 'select(.enabled == true)' "$DIR/failover.json") || exit 0
 notify=$DIR/failover-notify.sh
 if [ -x "$notify" ] && [ -f "$DIR/failover-notifications.json" ]; then
@@ -189,7 +193,13 @@ if [ -z "$pid" ] || ! cmp -s "$primary_file" "$ACTIVE"; then
     exit $?
 fi
 
-if ! result=$(probe "$primary"); then
+if [ "$managed" = "$primary $pid hold" ]; then
+    publish probe_error
+    exit $?
+elif [ "$managed" = "$primary $pid ok" ] || [ "$managed" = "$primary $pid failed" ]; then
+    result=$(jq -ce --arg n "$primary" --arg pid "$pid" '.[$n] |
+        select(.scope=="live" and (.session|startswith($pid+":")) and .checked_at>=now-45)' "$DIR/results.json") || exit 0
+elif ! result=$(probe "$primary"); then
     publish probe_error
     exit $?
 fi

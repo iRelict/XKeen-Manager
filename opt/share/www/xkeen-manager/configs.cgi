@@ -80,6 +80,7 @@ if [ "$action" = restore-meta ]; then
     printf '%s' "$body" | jq -e --slurpfile saved "$file" '
         ($saved|length)==1 and (.config==$saved[0]) and
         (.config.outbounds|type=="array" and length>0) and
+        ((has("reconnect")|not) or (.reconnect|IN("off","normal","persistent"))) and
         ([.title, (.comment // "")] | all(.[]; type=="string" and length<=1000))
     ' >/dev/null || reply "409 Conflict" "Профиль с этим ID отличается от копии. Данные не изменены."
     candidate=$(mktemp "$meta.XXXXXX") || reply "500 Internal Server Error" "Ошибка создания файла"
@@ -88,7 +89,8 @@ if [ "$action" = restore-meta ]; then
         .profiles[$p.name] |= (
             if ((.title // "")=="" or .title==$p.name) and $p.title!="" and $p.title!=$p.name
             then .title=$p.title else . end |
-            if (.comment // "")=="" and ($p.comment // "")!="" then .comment=$p.comment else . end
+            if (.comment // "")=="" and ($p.comment // "")!="" then .comment=$p.comment else . end |
+            if .reconnect==null and $p.reconnect!=null then .reconnect=$p.reconnect else . end
         ) |
         if .profiles[$p.name]==null then del(.profiles[$p.name]) else . end
     ' > "$candidate" || reply "500 Internal Server Error" "Ошибка чтения метаданных"

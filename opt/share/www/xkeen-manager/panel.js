@@ -331,7 +331,7 @@ editorText.addEventListener('input',()=>{
 });
 dialog.addEventListener('close',()=>{drafts17.fill('');editorText.value='';refreshJsonHighlight()});
 function profile(row,p){
- const more=action('•••',()=>editRow(row,p),'plain17');
+ const more=action('•••',()=>editRow(row,row.profileData||p),'plain17');
  more.setAttribute('aria-label',text('Действия профиля','Profile actions')+' '+p.title);
  row.cells[9].append(more);row.profileData=p;
  const title=q('.name',row);
@@ -407,6 +407,18 @@ function editRow(row,p){
  const label=node('label','',k),el=original.cloneNode();el.value=original.value;el.readOnly=false;
  label.append(el);box.append(label);return el};
  const a=q('.name',row),b=q('input',row.cells[6]),name=field(xkmT('profile_name'),a),comment=field(xkmT('comment'),b);
+ const recoveryLabel=node('label','',text('Автовосстановление VPN','VPN auto-recovery'));
+ const recovery=node('select'),help=node('small','muted17');
+ recovery.name='reconnect';
+ const choices=[
+  ['off',text('Выключено','Off'),text('Действуют обычные проверки и настройки резервирования.','Standard checks and failover settings apply.')],
+  ['normal',text('Обычный · до 5 попыток','Normal · up to 5 attempts'),text('После пяти неудач остаётся мониторинг. Новая серия начнётся после восстановления связи или ручного переподключения.','After five failures, monitoring continues. Recovery re-arms on success or manual reconnect.')],
+  ['persistent',text('Настойчивый · до восстановления','Persistent · until connected'),text('Повторять до успеха, смены профиля или отключения VPN. Резервирование остаётся включённым, если настроено.','Retry until success, a profile switch or disconnect. Configured failover still applies.')]
+ ];
+ for(const [key,label] of choices)recovery.add(new Option(label,key));
+ recovery.value=p.reconnect||'off';
+ recovery.onchange=()=>{help.textContent=choices[recovery.selectedIndex][2]+(recovery.value==='off'?'':text(' При подтверждённом сбое возможен перезапуск Xray и краткий перерыв связи.',' A confirmed outage may trigger an Xray restart and briefly interrupt connections.'))};
+ recovery.onchange();recoveryLabel.append(recovery);box.append(recoveryLabel,help);
  const save=action(xkmT('save'),async()=>{
  if(!name.value.trim())return name.focus();
  save.disabled=true;
@@ -414,6 +426,7 @@ function editRow(row,p){
  for(const [input,orig,field] of [[name,a,'title'],[comment,b,'comment']]){
  if(input.value!==orig.value)await metadataRequest({action:'set',name:p.name,field,value:input.value});
  }
+ if(recovery.value!==(p.reconnect||'off'))await metadataRequest({action:'set',name:p.name,field:'reconnect',value:recovery.value});
  drawer.close();await loadProfiles();
  }catch(e){drawer.close();await xkmDialog.alert(xkmT('save_error')+e.message);await loadProfiles()}
  finally{save.disabled=false}
@@ -454,7 +467,7 @@ function sync(){
  const badge=q('.xkm-failover-role',current);
  if(badge)activeInfo.append(node('span','pill17',badge.textContent));
  activeInfo.append(node('span','',xkmT('latency')+' · '+current.cells[5].textContent));
- const checked=q('small',current.cells[3]);
+ const checked=q('small:not(.recovery-status)',current.cells[3]);
  if(checked)activeInfo.append(node('span','',text('Проверка · ','Checked · ')+checked.textContent));
  const note=q('input',current.cells[6]).value;if(note)activeInfo.append(node('span','',note));
  }
@@ -928,7 +941,7 @@ async function snapshot17(){
  for(const p of profiles){
   const {config}=await request17('configs.cgi',{action:'get',name:p.name});
   if(!config?.outbounds)throw Error(p.name);
-  vpn.push({name:p.name,title:p.title,comment:p.comment,active:p.active,config});
+  vpn.push({name:p.name,title:p.title,comment:p.comment,reconnect:p.reconnect||"off",active:p.active,config});
  }
  const {options,custom,assignments,enabled}=live;
  const notifications={routerName:channels.routerName||'',telegram:{chat_id:channels.telegram?.chat_id||''},smtp:{}};
@@ -983,9 +996,12 @@ function restorePreview(data){
    const [vpn,profiles,lists]=await Promise.all(['profiles.cgi','routing-profiles-v140.cgi','user-lists-v140.cgi'].map(p=>request17(p)));
    const names=new Set(vpn.map(p=>p.name));
    if(flags.vpn)for(const p of data.vpn){
+    if(p.reconnect!==undefined&&!['off','normal','persistent'].includes(p.reconnect)){
+     errors.push(p.title+' · '+T('Некорректный режим восстановления','Invalid recovery mode'));continue;
+    }
     if(names.has(p.name)){
      try{
-      const result=await request17('configs.cgi',{action:'restore-meta',name:p.name,config:p.config,title:p.title,comment:p.comment||''});
+      const result=await request17('configs.cgi',{action:'restore-meta',name:p.name,config:p.config,title:p.title,comment:p.comment||'',reconnect:p.reconnect});
       if(result.message==='restored')ok++;else skip++;
      }catch(e){errors.push(p.title+' · '+e.message)}
      continue;
@@ -993,7 +1009,7 @@ function restorePreview(data){
     await step(p.title,async()=>{
      await request17('configs.cgi',{action:'create',name:p.name,config:normalizeVlessConfig(p.config)});
      names.add(p.name);
-     for(const [field,value] of [['title',p.title],['comment',p.comment]])if(value)await metadataRequest({action:'set',name:p.name,field,value});
+     for(const [field,value] of [['title',p.title],['comment',p.comment],['reconnect',p.reconnect]])if(value)await metadataRequest({action:'set',name:p.name,field,value});
     });
    }
    if(flags.vpn&&!vpn.length&&names.size)await step(T('Порядок','Order'),()=>metadataRequest({action:'order',order:[...names]}));

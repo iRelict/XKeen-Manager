@@ -295,5 +295,10 @@ if [ -f "$DIR/killswitch.json" ] && cmp -s "$file" /opt/etc/xray/configs/04_outb
 fi
 
 printf 'Status: 200 OK\r\nContent-Type: application/json\r\nCache-Control: no-store\r\n\r\n'
+if [ "$scope" = live ] && [ "$available" = false ] && [ -z "${XKM_PROBE_PRIORITY:-}" ] &&
+   printf '%s' "$body" | jq -e '.afterConnect==true' >/dev/null &&
+   jq -e --arg n "$name" '.profiles[$n].reconnect | IN("normal","persistent")' "$DIR/meta.json" >/dev/null; then
+    nohup "$DIR/reconnect.sh" --wake "$name" "$session" </dev/null >/dev/null 2>&1 8>&- 9>&- &
+fi
 jq -n --argjson available "$available" --arg fingerprint "$fingerprint" \
    '{message:"Проверка завершена",available:$available,fingerprint:$fingerprint}'

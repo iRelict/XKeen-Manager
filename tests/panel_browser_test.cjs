@@ -101,6 +101,16 @@ async function run(browser) {
             assert.deepEqual(sent.slice(start).filter(([f,p])=>f==='check.cgi'&&p.diagnostic).map(([,p])=>p.diagnostic),expected);
             await page.keyboard.press('Escape');
         }
+        await page.locator('#profiles tr').first().locator('button.plain17').last().click();
+        const form=page.locator('dialog[open] .actions17');
+        const mode=form.locator('select[name=reconnect]');
+        assert.equal(await mode.inputValue(),'off');
+        await mode.selectOption('normal');
+        assert.match(await form.locator('small').first().textContent(),/пяти|five/);
+        await mode.selectOption('persistent');
+        await form.locator('button.primary').click();
+        await page.locator('dialog[open] .actions17').waitFor({state:'hidden'});
+        assert.deepEqual(sent.filter(([f])=>f==='metadata.cgi').at(-1)[1],{action:'set',name:'A',field:'reconnect',value:'persistent'});
         const labels=await cards.allTextContents();
         assert.equal(labels[0].includes('Alpha') && labels[0].includes('Beta'),enabled);
         assert.equal(/Автовозврат|Auto-return/i.test(labels[0]),auto);

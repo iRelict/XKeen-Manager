@@ -1,0 +1,99 @@
+"""Run real CGI and cron paths with fake clock delays, Xray and HTTPS."""
+from pathlib import Path
+import tempfile, json, shutil, subprocess
+from vpn_lock_contention_test import Stand, ROOT, HELPERS, WEB, CONFIGS, BACKUP, shell_script, response
+
+def exercise(root):
+    stand = Stand(root, (Path(shutil.which('sh')), Path(shutil.which('jq')), None, ROOT))
+    backend = HELPERS/'v140/backend'
+    for path in [HELPERS/'failover.sh', HELPERS/'reconnect.sh', WEB/'profiles.cgi',
+                 WEB/'metadata.cgi', WEB/'control.cgi', backend/'live.sh']:
+        src = (ROOT/path).read_text().replace('/opt/', './opt/').replace('/proc/', './proc/')
+        src = '\n'.join('export PATH="$PWD/bin:$PATH"' if line.startswith('export PATH=') else line
+                        for line in src.splitlines())
+        shell_script(root/path, src)
+    shutil.copyfile(ROOT/backend/'live.jq',root/backend/'live.jq')
+    assert stand.sh(f"""jq -n -L {backend} 'include "live"; {{routing:{{rules:[]}}}} | live_add' > {CONFIGS}/05_routing.json""").returncode==0
+    boot=root/'proc/sys/kernel/random/boot_id'
+    boot.parent.mkdir(parents=True)
+    boot.write_text('boot1\n')
+    for pid in range(123,135):
+        proc = root/'proc'/str(pid)
+        proc.mkdir()
+        (proc/'comm').write_text('xray')
+        (proc/'stat').write_text(str(pid)+' '+'0 '*20+'100\n')
+    shell_script(root/'bin/netstat', """for port in 18087 18088; do
+echo "tcp 0 0 127.0.0.1:$port 0.0.0.0:* LISTEN $(cat xray.pid)/xray"
+done""")
+    shell_script(root/'bin/sleep', """if [ -f disconnect ]; then rm -f xray.pid; fi
+if [ -f cancel ]; then echo '{"profiles":{}}' > opt/etc/xkeen-manager/meta.json; fi
+exit 0""")
+    shell_script(root/'opt/sbin/xray', """[ "$1 $2" = "run -test" ] && exit 0
+[ "$1" = api ] || exit 1
+[ ! -f missing ] || exit 1
+printf '{"stat":[{"name":"outbound>>>vless-reality>>>traffic>>>downlink","value":%s}]}' "$(cat down)" """)
+    shell_script(root/'opt/sbin/xkeen', """test "$1" = -restart || exit 1
+echo restart >> actions
+echo $(($(cat xray.pid)+1)) > xray.pid""")
+    shell_script(root/'bin/curl', """echo hit >> probes
+if [ -f receive ]; then echo $(($(cat down)+1)) > down; fi
+if [ "$(wc -l < probes)" -ge "$(cat succeed)" ]; then printf '204 0.125';else printf '000 8.00';exit 28;fi""")
+    (root/'down').write_text('123')
+    state=root/'opt/var/run/xkm-reconnect.json'
+    meta=root/HELPERS/'meta.json'
+    meta.write_text('{"profiles":{},"order":[]}')
+    def configure(mode,status=200):
+        response(stand.cgi("metadata.cgi",action='set',field='reconnect',value=mode),status)
+    def tick():
+        proc=subprocess.run(['sh',HELPERS/'failover.sh'],env=stand.env,cwd=root,capture_output=True,timeout=45)
+        assert not proc.returncode and not proc.stderr,(proc.stderr,proc.stdout)
+    def reset(mode,at=999):
+        for f in [state,root/'actions',root/'probes',root/'receive',root/'disconnect',root/'cancel',root/'missing']:
+            f.unlink(missing_ok=True)
+        (root/'xray.pid').write_text('123')
+        (root/'succeed').write_text(str(at))
+        configure(mode)
+    def status():
+        return json.loads(state.read_text())['status']
+    reset('off')
+    configure('invalid',400)
+    tick()
+    assert not (root/'probes').exists()
+    reset('normal',3)
+    tick()
+    assert status()=='restored' and not (root/'actions').exists()
+    reset('normal')
+    tick()
+    assert status()=='exhausted' and len((root/'probes').read_text().splitlines())==10
+    tick()
+    assert status()=='exhausted' and (root/'actions').read_text()=='restart\n'
+    print('PASS normal limit, invalid mode, early recovery and off',flush=True)
+    config=json.loads((root/BACKUP).read_bytes())
+    config['outbounds'][0]['protocol']='hysteria'
+    for f in [BACKUP,CONFIGS/'04_outbounds.json']:
+        (root/f).write_text(json.dumps(config))
+    reset('persistent',13)
+    tick()
+    assert status()=='retry'
+    tick()
+    assert status()=='restored' and (root/'actions').read_text()=='restart\nrestart\n'
+    print('PASS persistent recovery across scheduled ticks',flush=True)
+    for reason in ['receive','cancel','disconnect','missing']:
+        reset('persistent')
+        (root/reason).touch()
+        tick()
+        assert not (root/'actions').exists(),reason
+    print('PASS incoming data, mode change, manual stop and missing counters veto restarts',flush=True)
+    # The automatic reserve gets priority over another restart after the initial burst.
+    reset('persistent')
+    (root/HELPERS/'failover.json').write_text(json.dumps(dict(enabled=True,revision='one',primary='fixture',reserve='other')))
+    (root/'opt/etc/xray/04_outbounds_other.bak').write_text('{"outbounds":[{"tag":"vless-reality","protocol":"vless"}]}')
+    for count in (1,2):
+        tick()
+        saved=json.loads((root/HELPERS/'failover-state.json').read_text())
+        assert saved['code']=='primary_failed' and saved['failures']==count,saved
+    assert (root/'actions').read_text()=='restart\n'
+    print('PASS a reconnect cannot starve the configured reserve',flush=True)
+
+with tempfile.TemporaryDirectory() as d:
+    exercise(Path(d))
