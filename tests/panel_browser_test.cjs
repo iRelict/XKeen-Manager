@@ -22,8 +22,8 @@ async function run(browser) {
         'monitor.cgi':{model:'KN-1011',wan:'eth0',protocol:'vless',age:8000,uptime:200000,session:'1234',counters:{up:1,down:2},server:'edge.example.org:443',ip:'192.0.2.1'},
         'configs.cgi':{config:{outbounds:[{protocol:'vless'}]}},
         'profiles.cgi':['Alpha','Beta'].map((title,i)=>({name:i?'B':'A',title,active:i===0,comment:'',check:{available:true,history:[],latency:48}})),
-        'traffic.cgi':{date:'2026-12-27',weekStart:'2026-12-21',hours:{'10':{down:1,up:0}},
-            profiles:{A:{today:{down:1,up:0},week:{down:3,up:0},month:{down:6,up:0},total:{down:10,up:0}}},
+        'traffic.cgi':{date:'2026-12-27',weekStart:'2026-12-21',last7Start:'2026-12-21',hours:{'10':{down:1,up:0}},
+            profiles:{A:{today:{down:1,up:0},week:{down:3,up:0},last7:{down:3,up:0},month:{down:6,up:0},total:{down:10,up:0}}},
             days:{'2026-11-30':{down:4,up:0},'2026-12-04':{down:3,up:0},'2026-12-26':{down:2,up:0},'2026-12-27':{down:1,up:0}}},'autocheck.cgi':{enabled:true},
         'routing-v140.cgi':{...live,available,rules:[],catalog:available.map(ref=>({ref,name:ref.split(':')[2],kind:'domain'})),adCategories:[],assignments:{vpn:[ref],direct:[],block:[],ads:[]}},
         'routing-profiles-v140.cgi':{profiles:[]},'user-lists-v140.cgi':{lists:[]},'sources-v140.cgi':{installed:[]},
@@ -92,7 +92,7 @@ async function run(browser) {
         assert.equal(external.length,before);
         assert(!calls.slice(first).includes('failover-notifications.cgi'));
 
-        assert.deepEqual(await page.locator('.xkm-traffic select option').evaluateAll(xs=>xs.map(x=>x.value)),['today','week','month','total']);
+        assert.deepEqual(await page.locator('.xkm-traffic select option').evaluateAll(xs=>xs.map(x=>x.value)),['today','week','last7','month','total']);
         assert.equal(await page.locator('.xkm-traffic option[value=week]').textContent(),en?'Current week':'Текущая неделя');
         const usage=page.locator('.flow17');
         const checkPeriod=async (value,amount,start,count)=>{
@@ -104,6 +104,8 @@ async function run(browser) {
         };
         await checkPeriod('today',1,'27.12.2026',24);
         await checkPeriod('week',3,'21.12.2026',7);
+        assert.equal(await usage.locator('option[value=last7]').textContent(),en?'Last 7 days':'Последние 7 дней');
+        await checkPeriod('last7',3,'21.12.2026',7);
         await checkPeriod('month',6,'01.12.2026',27);
         await checkPeriod('total',10,'30.11.2026',4);
         if (width===1360 && enabled) {
@@ -117,6 +119,23 @@ async function run(browser) {
             await checkPeriod('month',3,'01.12.2026',27);
             assert.equal(await usage.locator('.usage-dates17 small').textContent(),'Данные с 26.12.2026');
             await checkPeriod('total',3,'26.12.2026',2);
+            const history={'2026-12-28':{down:90,up:0},'2026-12-29':{down:1,up:1},'2027-01-04':{down:2,up:1}};
+            responses['traffic.cgi']={...old,date:'2027-01-04',weekStart:'2027-01-04',last7Start:'2026-12-29',days:history,
+                profiles:{A:{...profiles.A,days:history,week:{down:2,up:1},last7:{down:3,up:2}}}};
+            await page.evaluate(()=>window.refreshTrafficNow());
+            await checkPeriod('week',3,'04.01.2027',1);
+            await checkPeriod('last7',5,'29.12.2026',7);
+            await usage.getByRole('button',{name:/Трафик по дням/}).click();
+            const daily=page.locator('.days17');
+            await daily.locator('table').waitFor();
+            for(const profile of ['', 'A']){
+                await daily.locator('select').first().selectOption(profile);
+                const rows=await daily.locator('table').innerText();
+                assert.match(rows,/2026-12-29/);
+                assert.doesNotMatch(rows,/2026-12-28/);
+                assert.match(rows,/2027-01-04/);
+            }
+            await page.keyboard.press('Escape');
             responses['traffic.cgi']=old;
         }
         const liveCard=page.locator('.fail-live17');

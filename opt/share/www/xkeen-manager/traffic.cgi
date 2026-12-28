@@ -53,9 +53,14 @@ result=$(jq -ce --argjson full "$full" \
     --arg month "$(date +%Y-%m)" '
     . as $db | def zero: {up:0,down:0};
 
-    ($today+"T00:00:00Z"|fromdateiso8601|. - (((gmtime[6] + 6) % 7) * 86400)|todateiso8601|.[0:10]) as $week |
+    def usage_since($start):
+        reduce ((.days // {}) | to_entries[] | select(.key >= $start and .key <= $today))
+            as $d (zero; .up += ($d.value.up // 0) | .down += ($d.value.down // 0));
+    ($today+"T00:00:00Z"|fromdateiso8601) as $midnight |
+    ($midnight | . - (((gmtime[6] + 6) % 7) * 86400)|todateiso8601|.[0:10]) as $week |
+    ($midnight - 6 * 86400 | todateiso8601 | .[0:10]) as $last7 |
     {
-        date:$today,weekStart:$week,
+        date:$today,weekStart:$week,last7Start:$last7,
         hours:(if $full and $db.hourDate==$today then
             reduce ($db.profiles[] | (.hours // {}) | to_entries[]) as $h
             ({}; .[$h.key].up += $h.value.up | .[$h.key].down += $h.value.down) else {} end),
@@ -65,8 +70,8 @@ result=$(jq -ce --argjson full "$full" \
             hours:(if $full and $db.hourDate==$today then (.hours // {}) else {} end),
             days:(if $full then (.days // {}) else null end),
             today: (.days[$today] // zero),
-            week: (reduce ((.days // {}) | to_entries[] | select(.key >= $week and .key <= $today))
-                as $d (zero; .up += ($d.value.up // 0) | .down += ($d.value.down // 0))),
+            week: usage_since($week),
+            last7: usage_since($last7),
             month: (
                 reduce (
                     (.days // {}) | to_entries[] |

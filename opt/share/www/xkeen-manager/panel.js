@@ -40,6 +40,7 @@ flow.append(meter,usageLine,ratio,breakdown,chartBox);
 function periodStart(data,range){
  if(range==='today')return data.date;
  if(range==='week')return data.weekStart;
+ if(range==='last7')return data.last7Start;
  if(range==='month')return data.date.slice(0,8)+'01';
  return Object.keys(data.days||{}).sort()[0];
 }
@@ -749,7 +750,7 @@ const perDay=action(T('Трафик по дням','Daily usage'),async()=>{
  const addRow=(cols,tag='td')=>{const r=node('tr');for(const col of cols)r.append(node(tag,'',col));grid.append(r)};
  addRow([hourly?T('Час','Hour'):T('Дата','Date'),T('Принято','Received'),T('Отправлено','Sent'),T('Всего','Total')],'th');
  const bytes=n=>{let i=0;while(n>=1000&&i<4){i++;n/=1000}return n.toLocaleString(lang,{maximumFractionDigits:2})+' '+xkmT(['b','kb','mb','gb','tb'][i])};
- const dates=hourly?Object.keys(days).sort().reverse():Object.keys(days).filter(d=>range.value==='total'||(range.value==='week'?d>=data.weekStart&&d<=data.date:d.startsWith(data.date.slice(0,range.value==='month'?7:10)))).sort().reverse();
+ const dates=hourly?Object.keys(days).sort().reverse():Object.keys(days).filter(d=>range.value==='total'||(d>=periodStart(data,range.value)&&d<=data.date)).sort().reverse();
  const total=dates.reduce((s,d)=>[s[0]+days[d].down,s[1]+days[d].up],[0,0]);
  if(hourly){
   const today=source?.days?.[data.date]||source?.today;
@@ -878,7 +879,7 @@ function restorePreview(data){
     }catch(e){errors.push('KillSwitch · '+e.message);await readGuard()}
    }
    if(flags.prefs){
-    if(['today','month','total','week'].includes(data.period)){period.value=data.period;period.onchange()}
+    if(['today','month','total','week','last7'].includes(data.period)){period.value=data.period;period.onchange()}
     if(['ru','en'].includes(data.lang))localStorage.setItem('xkm-language',data.lang);
    }
    await loadProfiles();
