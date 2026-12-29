@@ -121,7 +121,7 @@ async function testSwitch(page, responses) {
     responses['profiles.cgi'] = original.map(p=>({...p,active:p.name==='B'}));
     await start.fulfill({json:{}});
     const check = await probe;
-    assert.deepEqual(check.request().postDataJSON(),{name:'B',afterConnect:true});
+    assert.deepEqual(check.request().postDataJSON(),{name:'B',series:true,afterConnect:true});
     assert.equal(await target.locator('.vpn-phase').innerText(),'Проверяем связь…');
     assert.equal(await notice.locator('span').innerText(),'Проверяем связь…');
     const checked_at = Math.floor(Date.now()/1000);
@@ -129,7 +129,7 @@ async function testSwitch(page, responses) {
     const next = nextRequest('check.cgi');
     await check.fulfill({status:409,json:{code:'live_not_ready',message:'Проверка рабочего Xray недоступна'}});
     const repeated = await next;
-    assert.deepEqual(repeated.request().postDataJSON(),{name:'B',afterConnect:true});
+    assert.deepEqual(repeated.request().postDataJSON(),{name:'B',series:true,afterConnect:true});
     assert.equal(await page.locator('dialog[open]').count(),0);
     assert(await button.isDisabled());
     await repeated.fulfill({json:{available:true}});
@@ -209,14 +209,35 @@ async function testCheckAndReserve(page) {
     assert.equal(b.request().postDataJSON().name,'B');
     assert.equal(await phase.innerText(),'Проверяем · 2/2…');
     assert.equal(await notice.locator('strong').innerText(),'Beta');
-    await b.fulfill({json:{available:false}});
+    const again = next();
+    const started = Date.now();
+    await b.fulfill({json:{retryToken:'B1',retry:1}});
+    await phase.filter({hasText:'Повторная проверка 1/2'}).waitFor();
+    assert.equal(await page.locator('#profiles .retrying').getAttribute('data-health'),'checking');
+    assert(await page.locator('#profiles .retrying .dot').isVisible());
+    const c = await again;
+    assert(Date.now()-started>=2950);
+    assert.deepEqual(c.request().postDataJSON(),{name:'B',series:true,retryToken:'B1'});
+    const last = next();
+    const retried = Date.now();
+    await c.fulfill({json:{retryToken:'B2',retry:2}});
+    await phase.filter({hasText:'Повторная проверка 2/2'}).waitFor();
+    const d = await last;
+    assert(Date.now()-retried>=4950);
+    assert.deepEqual(d.request().postDataJSON(),{name:'B',series:true,retryToken:'B2'});
+    await d.fulfill({json:{available:false}});
     await phase.waitFor({state:'detached'});
     await notice.waitFor({state:'hidden'});
     const cancel = next();
     await button.click();
     const inFlight = await cancel;
+    const stopRequest = next();
+    await inFlight.fulfill({json:{retryToken:'cancel',retry:1}});
+    await phase.filter({hasText:'Повторная проверка 1/2'}).waitFor();
     await button.click();
-    await inFlight.fulfill({json:{available:true}});
+    const stopped = await stopRequest;
+    assert.deepEqual(stopped.request().postDataJSON(),{name:'A',series:true,retryToken:'cancel',cancel:true});
+    await stopped.fulfill({json:{message:'cancelled'}});
     await phase.waitFor({state:'detached'});
     await notice.waitFor({state:'hidden'});
     await page.locator('.tile17').first().click();
@@ -732,7 +753,7 @@ async function run(browser) {
     });
     const hy=sent.filter(([file,p])=>file==='configs.cgi'&&p.action==='create').at(-1)[1];
     assert.deepEqual(sent.slice(createStart).filter(([f])=>f==='check.cgi'||f==='control.cgi'),
-        [...ids,hy.name].map(name=>['check.cgi',{name}]));
+        [...ids,hy.name].map(name=>['check.cgi',{name,series:true}]));
     assert.equal(hy.config.outbounds[1].protocol,'hysteria');
     assert.equal(hy.config.outbounds[1].streamSettings.finalmask.udp[0].settings.password,'testmask');
     await page.evaluate(()=>{
@@ -812,7 +833,7 @@ async function run(browser) {
     let complete;
     await page.route(origin+'check.cgi', async route => {
         probes++;
-        assert.deepEqual(route.request().postDataJSON(), {name:responses['profiles.cgi'].find(p=>p.active).name,dashboard:true});
+        assert.deepEqual(route.request().postDataJSON(), {name:responses['profiles.cgi'].find(p=>p.active).name,dashboard:true,series:true});
         await new Promise(resolve => { complete = resolve; });
         const target = responses['profiles.cgi'].find(p=>p.active);
         target.check = {available:false, latency:null, checked_at:target.serverTime};

@@ -1,6 +1,7 @@
 let checking = false;
 let manualProbe = null;
 let cancelRequested = false;
+let wakeRetry;
 
 const toolbarButtons = document.querySelectorAll('.toolbar button');
 const checkAllButton = toolbarButtons[1];
@@ -10,6 +11,7 @@ checkAllButton.disabled = false;
 checkAllButton.onclick = () => {
     if (checking) {
         cancelRequested = true;
+        wakeRetry?.();
         checkAllButton.textContent = xkmT("stopping");
         checkAllButton.disabled = true;
         return;
@@ -21,24 +23,59 @@ checkAllButton.onclick = () => {
     );
 };
 
+function retryLabel(step) {
+    return (document.documentElement.lang === 'ru' ? 'Повторная проверка ' : 'Retrying ') + step + '/2';
+}
+
+function showRetry(name, step, dashboard, afterConnect) {
+    const message = retryLabel(step);
+    const row = Array.from(document.querySelectorAll('#profiles tr')).find(r => r.dataset.profile === name);
+    if (afterConnect && vpnTransition?.name === name) {
+        setVpnTransition({...vpnTransition, message, retry:step});
+        return;
+    }
+    if (dashboard) pendingRetry = step;
+    else {
+        manualProbe = {name, message, retry:step};
+        showVpnNotice(name, row?.querySelector('.name')?.value || name, message, 'pending');
+    }
+    if (row) paintCheck(row, row.profileData);
+}
+
 async function checkRequest(name, dashboard = false, afterConnect = false) {
-    const response = await fetch('check.cgi', {
-        method:'POST',
-        headers:{
-            'Content-Type':'application/json',
-            'X-XKeen-Manager':'1'
-        },
-        signal: dashboard ? AbortSignal.timeout(35000) : undefined,
-        body:JSON.stringify(dashboard ? {name, dashboard} : afterConnect ? {name, afterConnect} : {name})
-    });
-
-    if (response.ok) document.dispatchEvent(new Event('xkm-probe-finished'));
-    if (dashboard) return response;
-    const result = await response.json();
-
-    if (!response.ok) throw Object.assign(new Error(xkmApiMessage(result.message)),
-        {code: response.status === 409 ? result.code : undefined});
-    return result;
+    const body = {name, series:true};
+    if (dashboard) body.dashboard = true;
+    if (afterConnect) body.afterConnect = true;
+    for (let attempt = 0; ; attempt++) {
+        const response = await fetch('check.cgi', {
+            method:'POST',
+            headers:{'Content-Type':'application/json','X-XKeen-Manager':'1'},
+            signal:dashboard ? AbortSignal.timeout(attempt ? 68000 : 35000) : undefined,
+            body:JSON.stringify(body)
+        });
+        if (body.cancel) return;
+        if (dashboard && !response.ok) return response;
+        const result = await response.json();
+        if (!response.ok) throw Object.assign(new Error(xkmApiMessage(result.message)),
+            {code: response.status === 409 && !attempt ? result.code : undefined});
+        if (!result.retryToken) {
+            if (result.message !== 'skipped') document.dispatchEvent(new Event('xkm-probe-finished'));
+            return dashboard ? response : result;
+        }
+        if (attempt >= 2 || result.retry !== attempt + 1) throw Error(xkmT('diagnostic_errors'));
+        showRetry(name, result.retry, dashboard, afterConnect);
+        body.retryToken = result.retryToken;
+        if (dashboard) {
+            await new Promise(resolve => setTimeout(resolve, attempt === 0 ? 3000 : 5000));
+        } else {
+            if (!cancelRequested) await new Promise(resolve => {
+                const timer = setTimeout(resolve, attempt === 0 ? 3000 : 5000);
+                wakeRetry = () => { clearTimeout(timer); resolve(); };
+            });
+            wakeRetry = undefined;
+            if (cancelRequested) body.cancel = true;
+        }
+    }
 }
 
 async function checkWithRetry(name, afterConnect, afterCreate) {
@@ -110,6 +147,7 @@ function paintCheck(row, profile) {
     const button = row.querySelector('.profile-connect');
     if (vpnTransition?.name === profile.name) {
         row.classList.add('vpn-pending');
+        row.classList.toggle('retrying', !!vpnTransition.retry);
         row.setAttribute('aria-busy','true');
         row.dataset.health = 'checking';
         row.dataset.healthLabel = vpnTransition.message;
@@ -137,13 +175,21 @@ function paintCheck(row, profile) {
     let message = xkmT('untested');
     let color = '#99a7b8';
 
-    const probing = manualProbe?.name === profile.name;
+    const manual = manualProbe?.name === profile.name;
+    const pending = profile.active && pendingProfile === profile.name;
+    const recovery = profile.active && profile.recovery;
+    const recovering = recovery && ['waiting','checking'].includes(recovery.status) &&
+        [1,2].includes(recovery.attempt) && routerNow(profile) - recovery.at < 60;
+    const retry = manual ? manualProbe.retry : pending ? pendingRetry :
+        profile.retry || (recovering && recovery.attempt);
+    const probing = manual || !!retry;
+    row.classList.toggle('retrying', !!retry);
     row.classList.toggle('probing', probing);
     if (probing) {
         state = 'checking';
-        message = manualProbe.message;
-        color = '#abd3ff';
-    } else if (profile.active && pendingProfile === profile.name) {
+        message = retry ? retryLabel(retry) : manualProbe.message;
+        color = retry ? '#e4b83a' : '#abd3ff';
+    } else if (pending) {
         state = 'checking';
         message = ru ? 'Проверяем…' : 'Checking…';
         color = '#e4b83a';
@@ -153,8 +199,6 @@ function paintCheck(row, profile) {
         } else {
             state = result.available ? 'online' : 'offline';
             message = result.available ? xkmT('reachable') : xkmT('unreachable');
-            if (!profile.active && !result.available && result.scope === 'fresh')
-                message = ru ? 'Нет ответа при проверке' : 'No response on last check';
             color = result.available ? '#28df71' : '#f06464';
             if (!profile.active && age > 90 * 60) {
                 color = '#e4b83a';
@@ -179,7 +223,6 @@ function paintCheck(row, profile) {
     if (mode === 'normal' || mode === 'persistent') {
         const label = document.createElement('small');
         label.style.cssText = 'display:block;margin:4px 0 0 18px;font-size:12px;color:#75dec9';
-        const recovery = profile.active && profile.recovery;
         const messages = ru ? {
             checking:'Повторная проверка', waiting:'Повтор', restarting:'Переподключение',
             protected:'Перезапуск отложен', deferred:'Условия изменились', restored:'Связь восстановлена',
@@ -191,7 +234,7 @@ function paintCheck(row, profile) {
         };
         label.textContent = '↻ ' + (mode === 'persistent' ? (ru?'Настойчивый':'Persistent') : (ru?'Обычный':'Normal'));
         if (!profile.active) label.textContent += ru ? ' · При подключении' : ' · When connected';
-        if (recovery && messages[recovery.status]) {
+        if (recovery && !retry && messages[recovery.status]) {
             if (recovery.status !== 'restored') label.style.color='#ffc86b';
             label.textContent += ' · ' + messages[recovery.status];
             if (recovery.attempt) label.textContent += ' · ' + recovery.attempt + (mode==='normal'?'/5':'');
@@ -351,6 +394,7 @@ async function checkProfiles(names, afterConnect = false, afterCreate = false) {
 
 /* Reading saved results never starts a probe by itself. */
 let pendingProfile = '';
+let pendingRetry = 0;
 let dashboardRequest;
 let statusRefreshing = false;
 let startedMonitoring = false;
@@ -434,7 +478,7 @@ async function refreshCheckStatuses(monitor = false, initial) {
             const age = routerNow(active) - active.check.checked_at;
             if (age >= 0 && age < activeExpiry) delay = Math.min(checkInterval, Math.max(10, checkInterval + 5 - age));
         }
-        if (monitor && active?.dashboardProbeAllowed === true && !document.hidden && !checking && !switching) {
+        if (monitor && active?.dashboardProbeAllowed === true && !active.retry && !document.hidden && !checking && !switching) {
             const age = routerNow(active) - (active.check?.started_at ?? active.check?.checked_at);
             if (age >= 0 && age < checkInterval) {
                 delay = Math.max(1, checkInterval - age);
@@ -456,9 +500,11 @@ async function refreshCheckStatuses(monitor = false, initial) {
     } finally {
         dashboardRequest = undefined;
         pendingProfile = '';
+        pendingRetry = 0;
         statusRefreshing = false;
         const tracked = profiles?.find(p => p.active && ['normal','persistent'].includes(p.reconnect));
         if (tracked && (tracked.recovery || tracked.check?.available === false)) delay = Math.min(delay, 4);
+        if (profiles?.some(p=>p.retry)) delay = Math.min(delay, 3);
         if (monitor) scheduleRefresh(delay);
         if (profiles) await updateRows(profiles);
     }

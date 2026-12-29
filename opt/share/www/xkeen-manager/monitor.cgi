@@ -119,7 +119,12 @@ if [ "$QUERY_STRING" = info ]; then
         model=$(timeout 2 ndmc -c 'show version' 2>/dev/null | awk '/^[ \t]*model:/{sub(/^.*model:[ \t]*/,"");print;exit}')
     fi
 fi
-data=$(jq -cn --arg model "$model" --arg wan "$wan" --arg server "$server" --arg protocol "$protocol" --arg up "$up" --arg start "$started" --arg pid "$pid" --argjson counters "$counters" '
- {server:$server,model:$model,wan:$wan,protocol:$protocol,uptime:($up|tonumber),session:($pid+":"+$start),
+progress={}
+if [ -s /opt/var/run/xkm-check-retries.json ]; then
+    progress=$(cat /opt/var/run/xkm-check-retries.json 2>/dev/null) || progress={}
+fi
+data=$(jq -cn --argjson progress "$progress" --arg model "$model" --arg wan "$wan" --arg server "$server" --arg protocol "$protocol" --arg up "$up" --arg start "$started" --arg pid "$pid" --argjson counters "$counters" '
+ {retrying:([$progress[]|select(.until>now and .until<=now+65)|.step]|add // 0),
+ server:$server,model:$model,wan:$wan,protocol:$protocol,uptime:($up|tonumber),session:($pid+":"+$start),
  age:(if $start=="" then null else [0,(($up|tonumber)-($start|tonumber)/100|floor)]|max end),counters:$counters}') || reply '503 Unavailable' '{}'
 reply '200 OK' "$data"

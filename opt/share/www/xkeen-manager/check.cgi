@@ -52,10 +52,24 @@ dashboard_allowed() {
     cmp -s "$file" /opt/etc/xray/configs/04_outbounds.json
 }
 
-# Only the scheduled failover job may wait. A probe takes up to 30 s,
-# while the statistics writer has an 8 s Xray timeout. Keep manual checks fast.
+# A retry belongs to one profile revision and one connection. Each HTTP
+# request runs just one probe, so no lock is held during the 3/5 second pauses.
+RETRIES=/opt/var/run/xkm-check-retries.json
+series=false
+token=''
+if [ -z "$diagnostic" ] && [ -z "${XKM_PROBE_PRIORITY:-}" ] &&
+    printf '%s' "$body" | jq -e '.series==true' >/dev/null; then
+    series=true
+    token=$(printf '%s' "$body" | jq -er '.retryToken // "" | strings') ||
+        reply "400 Bad Request" "Некорректная серия проверок"
+fi
+
+# The minute job gets the next free slot. Only continuations may also wait
+# for a running probe instead of discarding the two earlier samples.
 acquire() {
-    flock -n "$1" || { [ "${XKM_PROBE_PRIORITY:-}" = failover ] && timeout "$2" flock "$1"; }
+    flock -n "$1" && return 0
+    [ "${XKM_PROBE_PRIORITY:-}" = failover ] || { [ "$1" = 8 ] && [ -n "$token" ]; } || return 1
+    timeout "$2" flock "$1"
 }
 
 exec 8>"$PROBE_LOCK" || reply "500 Internal Server Error" "Ошибка блокировки проверки"
@@ -123,20 +137,42 @@ check_path() {
         reply "409 Conflict" "Для этого профиля нет активного туннеля с диагностикой"
     fi
 }
-# Only an inactive profile may get an extra hourly check. A newer result,
-# a changed profile or a switch to this VPN cancels the queued retry.
-idle_recovery() {
-    [ "$scope" = fresh ] &&
-    [ -f "$DIR/autocheck.enabled" ] &&
-    ! { pidof xray >/dev/null 2>&1 && cmp -s "$file" /opt/etc/xray/configs/04_outbounds.json; } &&
-    jq -e --arg n "$name" '.profiles[$n].reconnect | IN("normal","persistent")' "$DIR/meta.json" >/dev/null 2>&1
+save_progress() {
+    src=$RETRIES
+    [ -s "$src" ] || src=/dev/null
+    tmp=$(mktemp /opt/var/run/.xkm-retries.XXXXXX) ||
+        reply "500 Internal Server Error" "Ошибка создания файла"
+    jq -cn --slurpfile progress "$src" --arg n "$name" --arg hash "$fingerprint" \
+       --arg id "$identity" --arg token "${next:-}" --argjson step "$step" '
+       ($progress[0] // {}) | with_entries(select(.value.until>now and .value.until<=now+65)) |
+       if $step==0 then del(.[$n])
+       else .[$n]={hash:$hash,id:$id,step:$step,token:$token,until:(now+60)} end' > "$tmp" &&
+       mv -f "$tmp" "$RETRIES" ||
+       reply "500 Internal Server Error" "Ошибка сохранения серии"
+    tmp=''
+    if [ "$(cat "$RETRIES")" = '{}' ]; then rm -f "$RETRIES"; fi
+}
+connection_id() {
+    if [ "$scope" = live ]; then printf 'live/%s' "$session"
+    elif cmp -s "$file" /opt/etc/xray/configs/04_outbounds.json; then
+        printf 'fresh/%s' "$(pidof xray 2>/dev/null)"
+    else printf 'fresh/idle'
+    fi
 }
 check_path start
-if [ -n "${XKM_RETRY_AT:-}" ]; then
-    idle_recovery && jq -e --arg n "$name" --arg hash "$fingerprint" --arg at "$XKM_RETRY_AT" '
-        .[$n] | .available==false and .scope=="fresh" and .fingerprint==$hash and
-        (.checked_at|tostring)==$at' "$RESULTS" >/dev/null 2>&1 ||
+identity=""
+if [ "$series" = true ]; then identity=$(connection_id); fi
+step=0
+if [ -n "$token" ]; then
+    step=$(jq -er --arg n "$name" --arg hash "$fingerprint" --arg id "$identity" --arg t "$token" '
+        .[$n] | select(.hash==$hash and .id==$id and .token==$t and .until>now and .until<=now+65)
+        | .step | select(.==1 or .==2)' "$RETRIES" 2>/dev/null) ||
         reply "200 OK" "skipped"
+    if printf '%s' "$body" | jq -e '.cancel==true' >/dev/null; then
+        step=0
+        save_progress
+        reply "200 OK" "cancelled"
+    fi
 fi
 initial="$scope/$session"
 
@@ -278,7 +314,10 @@ acquire 9 10 ||
     reply "409 Conflict" "Профиль изменён во время проверки, результат пропущен"
 
 check_path finish
-if [ -n "${XKM_RETRY_AT:-}" ]; then idle_recovery || reply "200 OK" "skipped"; fi
+if [ "$series" = true ] && [ "$identity" != "$(connection_id)" ]; then
+    if [ -n "$token" ]; then step=0; save_progress; fi
+    reply "200 OK" "skipped"
+fi
 [ "$initial" = "$scope/$session" ] ||
     reply "409 Conflict" "Сеанс Xray изменился, результат пропущен"
 
@@ -291,6 +330,22 @@ if [ "$dashboard" = true ]; then
     dashboard_allowed || reply "200 OK" "skipped"
 fi
 
+# Publish only a final result. The short-lived progress is kept separate
+# from saved history, failover decisions and strict KillSwitch checks.
+if [ "$series" = true ] && [ "$available" = false ] && [ "$step" -lt 2 ]; then
+    step=$((step+1))
+    next=${dir##*.}
+else
+    step=0
+fi
+if [ "$step" -gt 0 ] || [ -s "$RETRIES" ]; then
+    save_progress
+    if [ "$step" -gt 0 ]; then
+        printf 'Status: 200 OK\r\nContent-Type: application/json\r\nCache-Control: no-store\r\n\r\n'
+        jq -cn --arg t "$next" --argjson step "$step" '{retryToken:$t,retry:$step}'
+        exit
+    fi
+fi
 checked_at=$(date +%s)
 tmp=$(mktemp "$DIR/.results.XXXXXX") ||
     reply "500 Internal Server Error" "Ошибка создания файла"
@@ -328,10 +383,5 @@ if [ "$scope" = live ] && [ "$available" = false ] && [ -z "${XKM_PROBE_PRIORITY
    jq -e --arg n "$name" '.profiles[$n].reconnect | IN("normal","persistent")' "$DIR/meta.json" >/dev/null; then
     nohup "$DIR/reconnect.sh" --wake "$name" "$session" </dev/null >/dev/null 2>&1 8>&- 9>&- &
 fi
-retry_at=null
-if [ "${XKM_HOURLY_PASS:-}" = first ] && [ "$available" = false ] && idle_recovery; then
-    retry_at=$checked_at
-fi
-jq -n --argjson available "$available" --arg fingerprint "$fingerprint" --argjson retry "$retry_at" \
-   '{message:"Проверка завершена",available:$available,fingerprint:$fingerprint} +
-    (if $retry then {retryAt:$retry} else {} end)'
+jq -n --argjson available "$available" --arg fingerprint "$fingerprint" \
+   '{message:"Проверка завершена",available:$available,fingerprint:$fingerprint}'

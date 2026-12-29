@@ -215,7 +215,7 @@ def test_parallel_switch(stand):
         assert "fixture: OK" in stand.finish_check(probe)
     assert stand.lockable() and stand.lockable(PROBE_LOCK)
     assert (stand.work / "curl.log").read_text().splitlines() == ["curl", "curl"]
-    assert json.loads((stand.work / RESULTS).read_text())["fixture"]["available"] is False
+    assert "fixture" not in json.loads((stand.work / RESULTS).read_text()), "stale session"
     print("PASS manual switch completes during a failed probe; a second probe still gets 409")
 
 
@@ -323,32 +323,84 @@ printf 'Status: 200 OK\r\n\r\n{"available":%s}\n' "$([ "$name" = down ] && echo 
     print("PASS one delayed retry for conflicts only, cancelled when autocheck is disabled")
 
 
-def test_idle_retry(stand):
+def test_profile_series(stand):
     enable_autocheck(stand)
     work = stand.work
     (work / "finish-probe").touch()
     (work / CONFIGS / "04_outbounds.json").write_text('{}')
-    (work / HELPERS / "meta.json").write_text('{"profiles":{"fixture":{"reconnect":"normal"}}}')
+    (work / HELPERS / "meta.json").write_text('{"profiles":{"fixture":{"reconnect":"off"}},"order":[]}')
     stand.env['XKM_TEST_HTTP_STATUS'] = '503'
+    sleep = work / 'bin/sleep'
+    shell_script(sleep, """
+case "$1" in
+    3|5) echo "$1" >> pauses
+        if [ -f disable-during-wait ]; then rm -f opt/etc/xkeen-manager/autocheck.enabled; fi
+        if [ -f recover ]; then touch respond; fi ;;
+    1|2) exit 0 ;;
+    *) PATH=${PATH#*:} exec sleep "$@" ;;
+esac
+""")
+    def history():
+        return json.loads((work / RESULTS).read_text())['fixture']['history']
     result = stand.sh('sh opt/etc/xkeen-manager/autocheck.sh')
     assert result.returncode == 0, (result.stderr, result.stdout)
-    history = json.loads((work / RESULTS).read_text())['fixture']['history']
-    assert len(history) == 2 and all(r['ms'] is None for r in history), result.stdout
-    assert (work / "delays.log").read_text().splitlines() == ['retry']
-    assert not (work / "manual.log").exists()
-    stand.env['XKM_RETRY_AT'] = str(history[-1]['at'])
-    before = (work / 'curl.log').read_bytes()
-    shutil.copyfile(work / BACKUP, work / CONFIGS / '04_outbounds.json')
-    assert b'skipped' in stand.cgi('check.cgi').stdout
+    assert (work / 'pauses').read_text().splitlines() == ['3','5'], (result.stderr, result.stdout)
+    assert len(history()) == 1 and history()[0]['ms'] is None
+    assert (work / 'curl.log').read_text().splitlines() == ['curl']*6
+    assert not (work / 'manual.log').exists()
+    (work / 'pauses').unlink()
+    (work / 'recover').touch()
+    shell_script(work/'bin/curl', 'if [ -f respond ]; then echo "204 0.125"; else echo "503 0.500"; fi')
+    assert stand.sh('sh opt/etc/xkeen-manager/autocheck.sh').returncode == 0
+    assert (work / 'pauses').read_text().splitlines() == ['3']
+    assert [r['ms'] for r in history()] == [None,125]
+    (work / 'recover').unlink()
+    (work / 'respond').unlink()
+    (work / 'disable-during-wait').touch()
+    assert stand.sh('sh opt/etc/xkeen-manager/autocheck.sh').returncode == 0
+    assert len(history()) == 2 and not (work / HELPERS / "autocheck.enabled").exists()
+    print('PASS 3/5 s inline retries for recovery off, early success, disabled job and one result')
+
+
+def test_manual_series(stand):
+    work = stand.work
+    (work / "finish-probe").touch()
     (work / CONFIGS / "04_outbounds.json").write_text('{}')
-    stand.env['XKM_RETRY_AT'] = '1'
-    assert b'skipped' in stand.cgi('check.cgi').stdout
-    assert (work / 'curl.log').read_bytes() == before
-    del stand.env['XKM_RETRY_AT']
-    stand.env['XKM_HOURLY_PASS'] = 'first'
-    (work / HELPERS / "meta.json").write_text('{"profiles":{"fixture":{"reconnect":"off"}}}')
-    assert b'retryAt' not in stand.cgi('check.cgi').stdout
-    print('PASS one idle retry, cancelled on switch or newer result, no VPN restart')
+    (work / HELPERS / "meta.json").write_text('{"profiles":{},"order":[]}')
+    (work / WEB / "profiles.cgi").write_text(localize((ROOT / WEB / "profiles.cgi").read_text()))
+    stand.env['XKM_TEST_HTTP_STATUS']='503'
+    shell_script(work / "bin/sleep", 'if [ "$1" != 2 ]; then PATH=${PATH#*:} exec sleep "$@"; fi')
+    def check(t=''):
+        p = stand.cgi('check.cgi', series=True, retryToken=t)
+        response_data=json.loads(p.stdout.split(b'\r\n\r\n',1)[1])
+        assert p.stdout.startswith(b'Status: 200 OK'), (response_data,p.stderr)
+        assert stand.lockable() and stand.lockable(PROBE_LOCK)
+        return response_data
+    def profile():
+        listing=stand.cgi('profiles.cgi')
+        return json.loads(listing.stdout.split(b'\r\n\r\n',1)[1])[0]
+    interrupted = check()
+    assert response(stand.cgi("check.cgi", series=True, retryToken=interrupted['retryToken'], cancel=True),200) == 'cancelled'
+    assert profile()['retry'] is None and profile()['check'] is None
+    first = check()
+    assert first['retry']==1 and profile()['retry']==1 and profile()['check'] is None
+    second = check(first['retryToken'])
+    assert second['retry']==2 and profile()['retry']==2 and profile()['check'] is None
+    assert check(first['retryToken'])['message']=='skipped'
+    stand.env['XKM_TEST_HTTP_STATUS']='204'
+    assert check(second['retryToken'])['available'] and not profile()['retry']
+    assert len(profile()['check']['history'])==1
+    stand.env['XKM_TEST_HTTP_STATUS']='503'
+    old=check()['retryToken']
+    assert profile()['check']['available']
+    shutil.copyfile(work / BACKUP, work / CONFIGS / '04_outbounds.json')
+    assert check(old)['message']=='skipped'
+    (work / CONFIGS / "04_outbounds.json").write_text('{}')
+    old=check()['retryToken']
+    stand.env['XKM_TEST_HTTP_STATUS']='204'
+    assert check()['available'] and check(old)['message']=='skipped'
+    assert len(profile()['check']['history'])==2
+    print('PASS manual retry state, free locks, no transient red result, stale tokens and new session')
 
 
 def test_autocheck_slots(stand):
@@ -484,7 +536,7 @@ def main():
     tools = (*map(Path, binaries), args.msys_tools, args.repo)
     tests = [test_baseline] if args.baseline else [
         test_parallel_switch, test_scheduled_priority, test_scheduled_writer, test_wait_limit, test_wait_success,
-        test_autocheck_retry, test_idle_retry, test_autocheck_slots, test_result_during_write,
+        test_autocheck_retry, test_profile_series, test_manual_series, test_autocheck_slots, test_result_during_write,
         test_live, test_stale_result,
     ]
     for test in tests:

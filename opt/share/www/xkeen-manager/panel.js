@@ -823,6 +823,7 @@ async function sample17(){
   if(data.uptime==null)throw Error();
   const now=performance.now();
   if(session17!==null&&session17!==data.session){vpnAddress.reset();refreshCheckStatuses()}
+  if((data.retrying||0)!==(device.retrying||0))refreshCheckStatuses();
   session17=data.session;
   device={...device,...data,model:data.model||device.model,info:true};stamp=elapsed();time17();
   if(device.model)host.textContent=device.model;
@@ -991,6 +992,7 @@ function log17(selected=''){
   scope.append(node('small','muted17',profile.active?
    T('Здесь отображаются сбои активного VPN и попытки восстановления.','This log shows active VPN outages and recovery attempts.'):
    T('Автовосстановление начнётся при подключении. Отдельные проверки не меняют активный VPN и не входят в число сбоев.','Recovery starts when connected. Separate checks do not switch your VPN or count as outages.')));
+  if(profile.retry)scope.append(node('small','warn17',retryLabel(profile.retry)));
   if(check?.checked_at){
    const kind=check.scope==='live'?T('Рабочий Xray','Running Xray'):T('Отдельная проверка','Separate check');
    const result=check.available?T('доступен','reachable'):T('нет ответа','no response');

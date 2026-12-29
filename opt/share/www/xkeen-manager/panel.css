@@ -73,6 +73,9 @@ body.x17{--bg:#0d1015;--surface:#161a21;--line:#282e38;--mint:#68e4c1;--muted:#a
 .x17 #profiles tr.probing td:nth-child(2){box-shadow:inset 3px 0 #83bdff}
 .x17 #profiles tr.probing.active td:nth-child(2){box-shadow:inset 3px 0 var(--mint)}
 .x17 #profiles tr.probing .dot{display:none}
+.x17 #profiles tr.probing.retrying .dot{display:inline-block}
+.x17 #profiles tr.retrying .vpn-phase{color:#ffd184}
+.x17 #profiles tr.probing.retrying td:nth-child(2){box-shadow:inset 3px 0 #e4b83a}
 .x17 #profiles tr.probing .vpn-phase{font-size:14px}
 .x17 .drawer17 .xkm-failover-fields select{width:100%;min-width:0}
 .x17 .drawer17 .xkm-failover-fields .reserve-choice[hidden]{display:none}
