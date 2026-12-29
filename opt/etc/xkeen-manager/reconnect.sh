@@ -155,7 +155,16 @@ while :; do
               request control.cgi); then
             streak=0; publish deferred; exit 1
         fi
-        session=$(live_identity) || exit 1
+        # A new service PID can precede both loopback listeners. Keep the
+        # incident open until we can bind the retry to the new live session.
+        old_session=$session
+        tries=0
+        until session=$(live_identity) && [ "$session" != "$old_session" ]; do
+            [ "$tries" -lt 5 ] || exit 1
+            tries=$((tries+1))
+            sleep 1
+        done
+        current || exit 1
         record restarted
         streak=0
         publish waiting 3

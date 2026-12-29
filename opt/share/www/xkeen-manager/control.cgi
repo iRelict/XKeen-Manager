@@ -68,9 +68,12 @@ failover_snapshot_matches() {
         [ "$(pidof xray 2>/dev/null)" = "$XKM_FAILOVER_PID" ] &&
         jq -e --arg revision "$XKM_FAILOVER_REVISION" --arg from "$XKM_FAILOVER_FROM" --arg to "$name" \
             --arg direction "$XKM_FAILOVER_DIRECTION" '
+            def allowed($candidate):
+                if .strategy=="fastest" then .reserve=="" and $candidate!=.primary
+                else (.strategy // "fixed")=="fixed" and .reserve==$candidate end;
             .enabled == true and .revision == $revision and
-            (if $direction == "return" then .autoReturn == true and .primary == $to and .reserve == $from
-             else $direction == "backup" and .primary == $from and .reserve == $to end)' \
+            (if $direction == "return" then .autoReturn == true and .primary == $to and allowed($from)
+             else $direction == "backup" and .primary == $from and allowed($to) end)' \
             /opt/etc/xkeen-manager/failover.json >/dev/null 2>&1 || return 1
     from_hash=$(md5sum "$source_file") && to_hash=$(md5sum "$file") &&
         [ "${from_hash%% *}" = "$XKM_FAILOVER_FROM_HASH" ] &&

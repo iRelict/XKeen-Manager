@@ -43,10 +43,18 @@ fi
 revision=$(printf '%s' "$config" | jq -er '.revision | select(type == "string" and length > 0)') || exit 1
 primary=$(printf '%s' "$config" | jq -r '.primary')
 reserve=$(printf '%s' "$config" | jq -r '.reserve')
-for name in "$primary" "$reserve"; do
-    case "$name" in ''|before_*|*[!a-zA-Z0-9_-]*) exit 1 ;; esac
-done
-[ "$primary" != "$reserve" ] || exit 1
+strategy=$(printf '%s' "$config" | jq -r '.strategy // "fixed"')
+active_reserve=''
+valid_id() {
+    case "$1" in ''|before_*|*[!a-zA-Z0-9_-]*) return 1 ;; esac
+    [ "${#1}" -le 128 ]
+}
+valid_id "$primary" || exit 1
+case "$strategy" in
+    fixed) valid_id "$reserve" && [ "$reserve" != "$primary" ] || exit 1 ;;
+    fastest) [ -z "$reserve" ] || exit 1 ;;
+    *) exit 1 ;;
+esac
 
 previous=null
 if [ -f "$STATE" ]; then
@@ -62,10 +70,10 @@ next_probe=0
 publish() {
     tmp=$(mktemp "$DIR/.failover-state.XXXXXX") || return 1
     jq -n --arg revision "$revision" --arg pid "$pid" --arg hash "$primary_hash" \
-        --arg code "$1" --argjson failures "$failures" --argjson limit "$LIMIT" \
+        --arg activeReserve "$active_reserve" --arg code "$1" --argjson failures "$failures" --argjson limit "$LIMIT" \
         --argjson successes "$successes" --argjson recoveryLimit "$RECOVERY_LIMIT" --argjson nextProbe "$next_probe" \
         --argjson at "$(date +%s)" --argjson lastSwitch "$last_switch" \
-        '{revision:$revision,pid:$pid,primaryHash:$hash,code:$code,failures:$failures,limit:$limit,at:$at,
+        '{revision:$revision,pid:$pid,primaryHash:$hash,code:$code,activeReserve:$activeReserve,failures:$failures,limit:$limit,at:$at,
           successes:$successes,recoveryLimit:$recoveryLimit,nextProbe:$nextProbe,lastSwitch:$lastSwitch}' \
         > "$tmp" && mv -f "$tmp" "$STATE" || { rm -f "$tmp"; return 1; }
 }
@@ -108,9 +116,11 @@ switch_vpn() {
                 --arg direction "$direction" '{primary:$primary,reserve:$reserve,at:$at,direction:$direction}') || exit 1
             if [ "$direction" = return ]; then
                 next_probe=0
+                active_reserve=''
                 publish returned || exit 1
             else
                 next_probe=$(($(date +%s) / 60 * 60 + INTERVAL))
+                active_reserve=$reserve
                 publish switched || exit 1
             fi
             if [ -x "$notify" ]; then "$notify" enqueue "$last_switch" 7>&- || :; fi
@@ -166,7 +176,8 @@ check_recovery() {
 
 primary_file=$BASE/04_outbounds_${primary}.bak
 reserve_file=$BASE/04_outbounds_${reserve}.bak
-if [ ! -f "$primary_file" ] || [ -L "$primary_file" ] || [ ! -f "$reserve_file" ] || [ -L "$reserve_file" ]; then
+if [ ! -f "$primary_file" ] || [ -L "$primary_file" ] ||
+   { [ "$strategy" = fixed ] && { [ ! -f "$reserve_file" ] || [ -L "$reserve_file" ]; }; }; then
     publish profile_missing
     exit $?
 fi
@@ -185,7 +196,14 @@ service_pid() (
 pid=$(service_pid) || exit 0
 if [ -z "$pid" ] || ! cmp -s "$primary_file" "$ACTIVE"; then
     code=waiting_primary
-    if [ -n "$pid" ] && cmp -s "$reserve_file" "$ACTIVE"; then
+    if [ "$strategy" = fastest ] && [ -n "$pid" ] && [ -s "$owner" ]; then
+        reserve=$("$WEB/profiles.cgi" | sed '1,3d' | jq -er '
+            [.[] | select(.active)] | select(length==1) | .[0].name') || exit 0
+        valid_id "$reserve" && [ "$reserve" != "$primary" ] || exit 0
+        reserve_file=$BASE/04_outbounds_${reserve}.bak
+    fi
+    if [ -n "$pid" ] && [ -n "$reserve" ] && [ ! -L "$reserve_file" ] && cmp -s "$reserve_file" "$ACTIVE"; then
+        active_reserve=$reserve
         if [ -f "$owner" ] && printf '%s' "$config" | jq -e '.autoReturn == true' >/dev/null; then
             check_recovery
             exit $?
@@ -217,6 +235,44 @@ failures=$(printf '%s' "$previous" | jq -r --arg pid "$pid" --arg hash "$primary
     then [(.failures + 1), $limit] | min else 1 end') || exit 1
 if [ "$failures" -lt "$LIMIT" ]; then
     publish primary_failed
+    exit $?
+fi
+
+if [ "$strategy" = fastest ]; then
+    # profiles.cgi discards stale fingerprints. Use list position to break ties.
+    publish searching || exit 1
+    candidates=$("$WEB/profiles.cgi" | sed '1,3d' | jq -er --arg primary "$primary" '
+        now as $now |
+        [to_entries[] | .key as $idx | .value |
+         select(.name != $primary and (.active|not)) |
+         .check as $c |
+         (($c.checked_at|type)=="number" and $c.checked_at <= $now and $c.checked_at >= $now-5400) as $fresh |
+         (if $fresh and $c.available==true and ($c.latency|type)=="number" and $c.latency>=0 then 0
+          elif $fresh and $c.available==false then 2 else 1 end) as $rank |
+         {name,idx:$idx,rank:$rank,ms:(if $rank==0 then $c.latency else 0 end)}] |
+        sort_by([.rank,.ms,.idx]) | map(.name) | join("\n")') || { publish reserve_check_error; exit $?; }
+    code=no_candidate
+    while IFS= read -r candidate; do
+        valid_id "$candidate" || continue
+        file=$BASE/04_outbounds_${candidate}.bak
+        [ -f "$file" ] && [ ! -L "$file" ] && ! cmp -s "$file" "$primary_file" || continue
+        # A manual switch or configuration change cancels a long search.
+        [ "$(service_pid)" = "$pid" ] && cmp -s "$primary_file" "$ACTIVE" &&
+            jq -e --arg rev "$revision" '.enabled and .revision==$rev' "$DIR/failover.json" >/dev/null ||
+            { publish switch_skipped; exit $?; }
+        if ! result=$(probe "$candidate" </dev/null); then
+            code=reserve_check_error
+            continue
+        fi
+        [ "$(printf '%s' "$result" | jq -r '.available')" = true ] || continue
+        reserve=$candidate
+        reserve_hash=$(printf '%s' "$result" | jq -r '.fingerprint')
+        switch_vpn backup "$primary" "$primary_hash" "$reserve" "$reserve_hash"
+        exit $?
+    done <<EOF
+$candidates
+EOF
+    publish "$code"
     exit $?
 fi
 

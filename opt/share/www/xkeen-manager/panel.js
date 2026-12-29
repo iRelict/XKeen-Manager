@@ -136,6 +136,8 @@ function showFailover(role){
  if(fail.dataset.enabled==='true'){
   if(code==='primary_failed'){
    message=text('Переход на резерв · сбоев ','Failover · failed checks ')+s.failures+'/'+s.limit;
+  }else if(code==='searching'){
+   message=xkmT('failover_status_searching');
   }else if(code==='recovering'){
    message=text('Резерв активен · возврат на основной ','Backup active · primary recovery ')+s.successes+'/'+s.recoveryLimit;
   }else if(code==='recovery_failed'){
@@ -445,7 +447,8 @@ function sync(){
  showFailover(current?.dataset.failoverRole);
  counter.textContent=rows.length;
  const main=rows.find(r=>r.dataset.failoverRole==='primary'),backup=rows.find(r=>r.dataset.failoverRole==='reserve');
- const pair=main&&backup?q('.name',main).value+' → '+q('.name',backup).value:'';
+ const target=backup?q('.name',backup).value:fail.dataset.strategy==='fastest'?xkmT('failover_fastest'):'';
+ const pair=main&&target?q('.name',main).value+' → '+target:'';
  if(fail.dataset.enabled==='true'){
   const label=pair||text('Включено','On');
   const auto=fail.dataset.autoReturn==='true'?text('Автовозврат','Auto-return'):'';
@@ -482,7 +485,7 @@ function sync(){
  }
 }
 new MutationObserver(sync).observe(q('#profiles'),{attributes:true,attributeFilter:['data-failover-role'],childList:true,subtree:true});
-new MutationObserver(sync).observe(fail,{attributes:true,attributeFilter:['data-enabled','data-auto-return','data-live']});
+new MutationObserver(sync).observe(fail,{attributes:true,attributeFilter:['data-enabled','data-auto-return','data-live','data-strategy']});
 q('#profiles').addEventListener('change',sync);
 function traffic(){
  drawUsage(chartBox,window.xkmUsage,window.xkmUsage,period.value);

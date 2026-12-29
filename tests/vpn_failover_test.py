@@ -1,6 +1,8 @@
 """Exercise the full local failover path with no network or Xray service."""
 
 import argparse
+import hashlib
+import time
 import json
 from pathlib import Path
 import shutil
@@ -23,7 +25,7 @@ def assert_status(response, status):
 def stand_for(root, args):
     stand = Stand(root, (args.shell, args.jq, args.tools, ROOT))
     (root / "boot-id").write_text("fixture-boot")
-    for path in (WEB / "control.cgi", WEB / "failover.cgi", HELPERS / "failover.sh"):
+    for path in (WEB / "control.cgi", WEB / "failover.cgi", WEB / "profiles.cgi", HELPERS / "failover.sh"):
         localized = localize((ROOT / path).read_text(encoding="utf-8"))
         localized = localized.replace("/proc/sys/kernel/random/boot_id", "boot-id")
         shell_script(root / path, localized.split("\n", 1)[1])
@@ -45,7 +47,7 @@ if [ "$name" = primary ] && [ -f pause-last ]; then
     while [ ! -f continue-probe ]; do sleep 0.1; done
 fi
 case "$name" in
-    primary|backup) status=$(cat "$name.http") || exit 1 ;;
+    primary|backup|fast|slow) status=$(cat "$name.http") || exit 1 ;;
     *) exit 1 ;;
 esac
 printf '%s 0.1' "$status"
@@ -99,7 +101,8 @@ if [ "$1" = +%s ]; then cat clock; else PATH=${PATH#*:} exec date "$@"; fi
 """)
     # Keep real CGI, locks and switch transaction, but advance the minute job locally.
     shell_script(root / "bin/sleep", """
-[ "$1" = 2 ] && exit 0
+# Allow the fake Xray process to publish its PID before netstat reads it.
+[ "$1" = 2 ] && set -- 0.2
 PATH=${PATH#*:} exec sleep "$@"
 """)
 
@@ -199,12 +202,54 @@ PATH=${PATH#*:} exec timeout "$@"
     print("PASS manual choice during the sixth probe wins under the switch lock", flush=True)
 
 
+def test_fastest(stand):
+    root = stand.work
+    common = dict(enabled=True, primary="fixture", autoReturn=True)
+    assert_status(stand.cgi("failover.cgi", **common, strategy="unknown"), 400)
+    assert_status(stand.cgi("failover.cgi", **common, strategy="fastest", reserve="backup"), 200)
+    assert json.loads((root / HELPERS / "failover.json").read_bytes())["reserve"] == ""
+    (root / HELPERS / 'meta.json').write_text('{"profiles":{},"order":[]}')
+    checks = {}
+    for name, latency in (("fast", 12), ("backup", 43), ("slow", 1)):
+        path = root / BACKUP.with_name(f"04_outbounds_{name}.bak")
+        path.write_text((root / BACKUP).read_text().replace("primary", name))
+        (root / f"{name}.http").write_text("000" if name == "fast" else "204")
+        checks[name] = dict(fingerprint=hashlib.md5(path.read_bytes()).hexdigest(),
+                            available=True, latency=latency, checked_at=int(time.time()) - (6000 if name=="slow" else 60))
+    (root / HELPERS / "results.json").write_text(json.dumps(checks))
+    tick(stand, "primary_failed", 1)
+    tick(stand, "primary_failed", 2)
+    switched = tick(stand, "switched")
+    assert switched["activeReserve"] == switched["lastSwitch"]["reserve"] == "backup"
+    assert (root / ACTIVE).read_bytes() == (root / RESERVE).read_bytes()
+    assert list(dict.fromkeys((root / "probes.log").read_text().splitlines())) == ["primary","fast","backup"]
+    (root / "primary.http").write_text("204")
+    for n in range(1,7):
+        switched["nextProbe"] = int(time.time()) // 60 * 60
+        (root / STATE).write_text(json.dumps(switched))
+        switched = tick(stand, "recovering" if n < 6 else "returned")
+        assert switched["successes"] == n % 6
+    assert switched["activeReserve"] == ""
+    assert (root / ACTIVE).read_bytes() == (root / BACKUP).read_bytes()
+    for name in ("primary", "backup", "slow"):
+        (root / f"{name}.http").write_text("000")
+    tick(stand, "primary_failed", 1)
+    tick(stand, "primary_failed", 2)
+    tick(stand, "no_candidate", 3)
+    assert (root / ACTIVE).read_bytes() == (root / BACKUP).read_bytes()
+    assert_status(stand.cgi("control.cgi", name="slow", action="connect"), 200)
+    tick(stand, "waiting_primary")
+    print("PASS fastest, mandatory probe, next candidate, stale latency, return, all down and manual override")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--shell", type=Path, default=Path(shutil.which("sh") or "sh"))
     parser.add_argument("--jq", type=Path, required=True)
     parser.add_argument("--tools", type=Path)
     args = parser.parse_args()
+    with tempfile.TemporaryDirectory(prefix="xkm-fast-") as temp:
+        test_fastest(stand_for(Path(temp), args))
     with tempfile.TemporaryDirectory(prefix="xkm-failover-") as temp:
         root = Path(temp)
         stand = stand_for(root, args)

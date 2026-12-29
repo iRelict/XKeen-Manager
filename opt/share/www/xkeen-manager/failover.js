@@ -27,7 +27,13 @@
         <form>
             <fieldset class="xkm-failover-fields" disabled>
                 <label>${xkmT('failover_primary')} <select name="primary"></select></label>
-                <label>${xkmT('failover_reserve')} <select name="reserve"></select></label>
+                <label>${xkmT('failover_strategy')}
+                    <select name="strategy">
+                        <option value="fixed">${xkmT('failover_fixed')}</option>
+                        <option value="fastest">${xkmT('failover_fastest')}</option>
+                    </select>
+                </label>
+                <label class="reserve-choice">${xkmT('failover_reserve')} <select name="reserve"></select></label>
                 <button type="button" class="xkm-failover-toggle" aria-pressed="false">${xkmT('failover_turn_on')}</button>
                 <label>${xkmT('failover_auto_return')}
                     <button type="button" class="xkm-failover-toggle" name="autoReturn" aria-pressed="false" disabled>${xkmT('failover_turn_on')}</button>
@@ -35,7 +41,7 @@
                 <button type="submit" class="primary">${xkmT('save')}</button>
             </fieldset>
         </form>
-        <p>${xkmT('failover_help')}</p>
+        <p class="failover-help">${xkmT('failover_help')}</p>
         <p>${xkmT('failover_return_help')}</p>
         <p role="status"></p>
         <p class="failover-state"></p>
@@ -48,6 +54,24 @@
     const autoReturn = form.elements.namedItem('autoReturn');
     const primary = form.elements.namedItem('primary');
     const reserve = form.elements.namedItem('reserve');
+    const strategy = form.elements.namedItem('strategy');
+    function updateStrategy() {
+        const fastest = strategy.value === 'fastest';
+        panel.querySelector('.reserve-choice').hidden = fastest;
+        reserve.disabled = fastest;
+        panel.querySelector('.failover-help').textContent = xkmT(fastest ? 'failover_fast_help' : 'failover_help');
+    }
+    strategy.onchange = updateStrategy;
+    function selectedPair() {
+        return {primary:primary.value, strategy:strategy.value,
+            reserve:strategy.value === 'fastest' ? '' : reserve.value};
+    }
+    function fill(config) {
+        setProfiles(primary, config.primary);
+        setProfiles(reserve, config.reserve);
+        strategy.value = config.strategy || 'fixed';
+        updateStrategy();
+    }
     const feedback = panel.querySelector('[role="status"]');
     const state = panel.querySelector('.failover-state');
     let names = new Map();
@@ -56,7 +80,11 @@
 
     window.xkmPaintFailoverRoles = () => {
         for (const row of table.querySelectorAll('#profiles tr')) {
-            const role = saved.enabled && ['primary', 'reserve'].find(key => saved[key] === row.dataset.profile);
+            const id = row.dataset.profile;
+            const backup = saved.strategy === 'fastest'
+                ? (row.classList.contains('active') && panel.liveStatus?.activeReserve === id)
+                : saved.reserve === id;
+            const role = saved.enabled && (saved.primary === id ? 'primary' : backup && 'reserve');
             if (role) row.dataset.failoverRole = role;
             else delete row.dataset.failoverRole;
             let badge = row.querySelector('.xkm-failover-role');
@@ -95,6 +123,7 @@
 
     function showStatus({config, status}) {
         saved = config;
+        panel.dataset.strategy = config.strategy || 'fixed';
         publishStatus(status);
         panel.dataset.enabled = String(config.enabled);
         panel.dataset.autoReturn = String(config.enabled && config.autoReturn === true);
@@ -150,8 +179,7 @@
             if (!response.ok) throw new Error(response.status);
             const profiles = await response.json();
             names = new Map(profiles.map(profile => [profile.name, profile.title || profile.name]));
-            setProfiles(primary, data.config.primary);
-            setProfiles(reserve, data.config.reserve);
+            fill(data.config);
             showStatus(data);
             fields.disabled = false;
         } catch (error) {
@@ -163,7 +191,11 @@
 
     async function save(config) {
         if (busy) return;
-        if (config.enabled && (!config.primary || !config.reserve || config.primary === config.reserve)) {
+        if (config.enabled && config.strategy === 'fastest' && (!config.primary || names.size < 2)) {
+            feedback.textContent = xkmT('failover_choose_main');
+            return;
+        }
+        if (config.enabled && config.strategy !== 'fastest' && (!config.primary || !config.reserve || config.primary === config.reserve)) {
             feedback.textContent = xkmT('failover_choose_pair');
             return;
         }
@@ -172,8 +204,7 @@
         feedback.textContent = '';
         try {
             const data = await request(config);
-            setProfiles(primary, data.config.primary);
-            setProfiles(reserve, data.config.reserve);
+            fill(data.config);
             showStatus(data);
             feedback.textContent = xkmT('failover_saved');
         } catch (error) {
@@ -185,10 +216,11 @@
     }
 
     toggle.onclick = () => saved.enabled ? save({...saved, enabled: false, autoReturn: false}) :
-        save({enabled: true, primary: primary.value, reserve: reserve.value});
+        save({enabled: true, ...selectedPair()});
 
     autoReturn.onclick = () => {
-        if (primary.value !== saved.primary || reserve.value !== saved.reserve) {
+        if (primary.value !== saved.primary || selectedPair().reserve !== saved.reserve ||
+            strategy.value !== (saved.strategy || 'fixed')) {
             feedback.textContent = xkmT('failover_save_pair');
             return;
         }
@@ -197,7 +229,7 @@
 
     form.onsubmit = event => {
         event.preventDefault();
-        save({enabled: saved.enabled, primary: primary.value, reserve: reserve.value, autoReturn: !!saved.autoReturn});
+        save({enabled: saved.enabled, ...selectedPair(), autoReturn: !!saved.autoReturn});
     };
 
     panel.addEventListener('toggle', () => { if (panel.open) load(); });

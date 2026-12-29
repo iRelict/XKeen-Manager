@@ -70,6 +70,8 @@ class Element {
         assert(!failover.open && !notifications.open);
         assert.equal(failover.querySelector('[role="status"]').textContent, '');
         assert.equal(failover.dataset.enabled, String(enabled));
+        assert.equal(failover.dataset.strategy, 'fixed');
+        assert.equal(failover.querySelector('.reserve-choice').hidden, false);
         assert.equal(failover.dataset.autoReturn, String(enabled && autoReturn));
         const channels = [];
         if (telegram) channels.push('notification_telegram');

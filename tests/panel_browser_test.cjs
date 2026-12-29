@@ -188,6 +188,63 @@ async function testSwitch(page, responses) {
     console.log('PASS switching progress, reload, live check, disconnect, unavailable and rejected switch');
 }
 
+async function testCheckAndReserve(page) {
+    await page.goto(origin+'index.html?xkm-language=ru');
+    const active = page.locator('#profiles .disconnect');
+    await active.waitFor();
+    assert.equal(await active.evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(182, 50, 67)');
+    const button = page.locator('.toolbar [data-i18n="check_all"]');
+    const phase = page.locator('#profiles .probing .vpn-phase');
+    const notice = page.locator('.vpn-notice');
+    const next = () => new Promise(resolve=>page.route(origin+'check.cgi',route=>resolve(route),{times:1}));
+    const first = next();
+    await button.click();
+    const a = await first;
+    assert.equal(a.request().postDataJSON().name,'A');
+    assert.equal(await phase.innerText(),'Проверяем · 1/2…');
+    assert.equal(await notice.locator('strong').innerText(),'Alpha');
+    const second = next();
+    await a.fulfill({json:{available:true}});
+    const b = await second;
+    assert.equal(b.request().postDataJSON().name,'B');
+    assert.equal(await phase.innerText(),'Проверяем · 2/2…');
+    assert.equal(await notice.locator('strong').innerText(),'Beta');
+    await b.fulfill({json:{available:false}});
+    await phase.waitFor({state:'detached'});
+    await notice.waitFor({state:'hidden'});
+    const cancel = next();
+    await button.click();
+    const inFlight = await cancel;
+    await button.click();
+    await inFlight.fulfill({json:{available:true}});
+    await phase.waitFor({state:'detached'});
+    await notice.waitFor({state:'hidden'});
+    await page.locator('.tile17').first().click();
+    const fields = page.locator('dialog[open] .xkm-failover-fields');
+    const strategy = fields.locator('select[name=strategy]');
+    const reserve = fields.locator('select[name=reserve]');
+    await reserve.waitFor();
+    assert.equal(await strategy.inputValue(),'fixed');
+    await strategy.selectOption('fastest');
+    assert(await reserve.isHidden());
+    await strategy.selectOption('fixed');
+    assert.equal(await reserve.inputValue(),'B');
+    await strategy.selectOption('fastest');
+    let body;
+    const respond = route=>{
+        if(route.request().method()!=='POST')return route.fallback();
+        body=route.request().postDataJSON();
+        return route.fulfill({json:{config:body,status:{code:'searching'}}});
+    };
+    await page.route(origin+'failover.cgi',respond);
+    await fields.locator('button[type=submit]').click();
+    await page.waitForFunction(()=>document.querySelector('.xkm-failover').dataset.strategy==='fastest');
+    assert.deepEqual(body,{enabled:true,autoReturn:true,primary:'A',reserve:'',strategy:'fastest'});
+    assert.equal(await page.locator('#profiles [data-failover-role=reserve]').count(),0);
+    await page.unroute(origin+'failover.cgi',respond);
+    console.log('PASS disconnect colour, live batch progress and fastest strategy');
+}
+
 async function run(browser) {
     const page = await browser.newPage({locale:'ru-RU',serviceWorkers:'block'});
     page.setDefaultTimeout(7500);
@@ -250,6 +307,7 @@ async function run(browser) {
 
     await testOrder(page, responses, sent);
     await testSwitch(page, responses);
+    await testCheckAndReserve(page);
     await page.goto(origin+'first-run.html');
     await page.locator('#link').fill(link);
     const submitted=page.waitForRequest(req=>req.method()==='POST' && req.url()===origin+'first-run.cgi');

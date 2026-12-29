@@ -1,4 +1,5 @@
 let checking = false;
+let manualProbe = null;
 let cancelRequested = false;
 
 const toolbarButtons = document.querySelectorAll('.toolbar button');
@@ -136,7 +137,13 @@ function paintCheck(row, profile) {
     let message = xkmT('untested');
     let color = '#99a7b8';
 
-    if (profile.active && pendingProfile === profile.name) {
+    const probing = manualProbe?.name === profile.name;
+    row.classList.toggle('probing', probing);
+    if (probing) {
+        state = 'checking';
+        message = manualProbe.message;
+        color = '#abd3ff';
+    } else if (profile.active && pendingProfile === profile.name) {
         state = 'checking';
         message = ru ? 'Проверяем…' : 'Checking…';
         color = '#e4b83a';
@@ -157,7 +164,14 @@ function paintCheck(row, profile) {
     row.dataset.health = state;
     row.dataset.healthLabel = message;
     dot.style.backgroundColor = color;
-    cell.replaceChildren(dot, (profile.active ? xkmT('active_2') : '') + message);
+    if (probing) {
+        const phase = document.createElement('span');
+        phase.className = 'vpn-phase';
+        phase.textContent = message;
+        cell.replaceChildren(dot, phase);
+    } else {
+        cell.replaceChildren(dot, (profile.active ? xkmT('active_2') : '') + message);
+    }
     cell.removeAttribute('title');
     const mode = profile.reconnect;
     if (mode === 'normal' || mode === 'persistent') {
@@ -186,7 +200,7 @@ function paintCheck(row, profile) {
     }
     delay.removeAttribute('title');
     delay.textContent = '—';
-    if (!result?.checked_at) return;
+    if (probing || !result?.checked_at) return;
     if (state === 'online' && result.latency != null) {
         delay.textContent = xkmNumber(result.latency) + xkmT('ms');
         delay.title = xkmT('https_request_time_through_the_profile');
@@ -236,8 +250,13 @@ async function checkProfiles(names, afterConnect = false) {
                 ? currentRow.querySelector('.name').value
                 : name;
 
-            if (!afterConnect) document.getElementById('status').textContent =
-                xkmT("checking_2") + (i + 1) + '/' + names.length + ': ' + title;
+            if (!afterConnect) {
+                const count = batch ? ' · ' + (i + 1) + '/' + names.length : '';
+                const message = (document.documentElement.lang === 'ru' ? 'Проверяем' : 'Checking') + count + '…';
+                manualProbe = {name, message};
+                if (currentRow) paintCheck(currentRow, currentRow.profileData);
+                showVpnNotice(name, title, message, 'pending');
+            }
 
             for (const row of document.querySelectorAll('#profiles tr')) {
                 row.querySelectorAll('button').forEach(b => b.disabled = true);
@@ -259,9 +278,12 @@ async function checkProfiles(names, afterConnect = false) {
                 errors.push(title + ': ' + e.message);
             }
 
+            manualProbe = null;
             await loadProfiles();
         }
     } finally {
+        manualProbe = null;
+        if (!afterConnect) vpnNotice.replaceChildren();
         await window.refreshTrafficNow?.();
         checking = false;
 

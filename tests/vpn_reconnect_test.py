@@ -23,7 +23,8 @@ def exercise(root):
         proc.mkdir()
         (proc/'comm').write_text('xray')
         (proc/'stat').write_text(str(pid)+' '+'0 '*20+'100\n')
-    shell_script(root/'bin/netstat', """for port in 18087 18088; do
+    shell_script(root/'bin/netstat', """if [ -f starting ]; then rm -f starting; exit 0; fi
+for port in 18087 18088; do
 echo "tcp 0 0 127.0.0.1:$port 0.0.0.0:* LISTEN $(cat xray.pid)/xray"
 done""")
     shell_script(root/'bin/sleep', """if [ -f disconnect ]; then rm -f xray.pid; fi
@@ -35,6 +36,7 @@ exit 0""")
 printf '{"stat":[{"name":"outbound>>>vless-reality>>>traffic>>>downlink","value":%s}]}' "$(cat down)" """)
     shell_script(root/'opt/sbin/xkeen', """test "$1" = -restart || exit 1
 echo restart >> actions
+touch starting
 echo $(($(cat xray.pid)+1)) > xray.pid""")
     shell_script(root/'bin/curl', """echo hit >> probes
 if [ -f receive ]; then echo $(($(cat down)+1)) > down; fi

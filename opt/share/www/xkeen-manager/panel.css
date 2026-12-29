@@ -67,7 +67,15 @@ body.x17{--bg:#0d1015;--surface:#161a21;--line:#282e38;--mint:#68e4c1;--muted:#a
 .x17 #xkm-vpn tr>:nth-child(10){white-space:nowrap;text-align:right;font-size:0}
 .x17 #profiles td:nth-child(10) button{font-size:14px;margin:0 2px}
 .x17 #profiles .profile-connect{background:#202630;color:inherit;border-color:#343b46;width:120px}
-.x17 #profiles .disconnect{background:none}
+.x17 #profiles .disconnect{color:#fff;background:#b63243;border-color:#e45765;font-weight:600}
+.x17 #profiles .disconnect:hover:enabled{background:#d13b4e;border-color:#ff8992}
+.x17 #profiles tr.probing td{background:#192d44}
+.x17 #profiles tr.probing td:nth-child(2){box-shadow:inset 3px 0 #83bdff}
+.x17 #profiles tr.probing.active td:nth-child(2){box-shadow:inset 3px 0 var(--mint)}
+.x17 #profiles tr.probing .dot{display:none}
+.x17 #profiles tr.probing .vpn-phase{font-size:14px}
+.x17 .drawer17 .xkm-failover-fields select{width:100%;min-width:0}
+.x17 .drawer17 .xkm-failover-fields .reserve-choice[hidden]{display:none}
 .x17 #profiles tr.vpn-pending td{background:#192d44;box-shadow:inset 0 1px #416894,inset 0 -1px #416894}
 .x17 #profiles tr.vpn-pending td:nth-child(2){box-shadow:inset 3px 0 #83bdff,inset 0 1px #416894,inset 0 -1px #416894}
 .x17 #profiles .vpn-pending .profile-connect:disabled{
