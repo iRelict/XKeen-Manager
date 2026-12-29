@@ -960,6 +960,7 @@ function recoveryLog17(host,selected,remember){
   if(data.since)list.append(node('small','muted17',T('Итого с ','Totals since ')+stamp(data.since)));
   list.append(node('small','muted17',T('Последние 200 сбоев на роутере. Время местное. Попытка №1 — первая проверка после сбоя.','Last 200 router incidents. Local time. Attempt 1 is the first check after failure.')));
   if(!entries.length)list.append(node('p','',T('Сбоев в журнале нет','No incidents recorded')));
+  const utc=s=>new Date(s*1000).toISOString().slice(0,19).replace('T',' ');
   for(const e of entries){
    const row=node('article'),ok=e.status==='restored';
    const headline=ok?T('Связь восстановлена с '+e.failed+'-й попытки','Connection restored on attempt '+e.failed):messages[e.status]||missing;
@@ -968,8 +969,10 @@ function recoveryLog17(host,selected,remember){
    if(e.end!=null)row.append(node('small','',(ok?T('Связь восстановлена · ','Restored · '):T('Завершено · ','Ended · '))+stamp(e.end)));
    const details=[T('Перезапуски Xray · ','Xray restarts · ')+e.restarts];
    if(e.end!=null&&e.end>=e.start)details.unshift(duration(e.end-e.start));
-   if(!ok)details.unshift(T('Неудачных проверок · ','Failed checks · ')+e.failed);
-   row.append(node('small','muted17',details.join('  /  ')));list.append(row);
+   details.unshift(T('Неудачных проверок · ','Failed checks · ')+e.failed);
+   row.append(node('small','muted17',details.join('  /  ')));
+   if(e.start)row.append(node('small','muted17','UTC · '+utc(e.start)+(e.end?' – '+utc(e.end):'')));
+   list.append(row);
   }
  }
  pick.onchange=()=>{selected=pick.value;remember(selected);if(data)render()};

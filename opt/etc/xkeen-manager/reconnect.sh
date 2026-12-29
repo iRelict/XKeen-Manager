@@ -19,13 +19,13 @@ journal() (
     old=$logfile
     if [ ! -f "$old" ]; then old=/dev/null; fi
     case "$event" in
-      success|interrupt|switched|exhausted|restarted)
+      success|interrupt|switched|exhausted|restarted|unavailable)
         grep -q '"pending":{' "$old" || exit 0 ;;
     esac
     tmp=$(mktemp "$dir/.recovery-log.XXXXXX") || exit 1
     trap 'rm -f "$tmp"' EXIT
     jq -cen --slurpfile old "$old" --arg name "${name:-}" --arg mode "${mode:-}" \
-        --arg key "${boot:-}/${session:-}" --arg event "$event" --argjson ts "$(date +%s)" \
+        --arg key "${boot:-}/${hash:-}" --arg event "$event" --argjson ts "$(date +%s)" \
         -f "$dir/recovery-log.jq" > "$tmp" && mv -f "$tmp" "$logfile"
 )
 record() {
@@ -36,7 +36,7 @@ if [ "${1:-}" = --switched ]; then
     record switched
     exit 0
 fi
-[ -f "$logfile" ] || record init
+grep -q '"version":2' "$logfile" 2>/dev/null || record init
 # Fast path for installations without opt-in profiles.
 jq -e 'any(.profiles[]?; .reconnect=="normal" or .reconnect=="persistent")' "$dir/meta.json" >/dev/null 2>&1 || { record interrupt; exit 0; }
 profile=$("$web/profiles.cgi" | sed '1,3d' | jq -ce '
@@ -65,7 +65,7 @@ publish() {
         mv -f "$tmp" "$state" || { rm -f "$tmp"; exit 1; }
 }
 if ! live_ready || ! session=$(live_identity); then
-    record interrupt
+    record unavailable
     publish unsupported
     exit 0
 fi
