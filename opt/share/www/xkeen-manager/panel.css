@@ -372,8 +372,6 @@ dialog .plot17{height:115px}
 .release17 small{color:#f4c274}
 .x17 .release17 p{margin:0}
 
-.x17 .probeCard17{padding:14px;border:1px solid var(--line);border-radius:12px;background:var(--surface);margin-bottom:10px}
-.probeCard17 small[role=status]:not(:empty){margin:6px 0;color:inherit}
 .x17 .versionCard17{padding:14px;border:1px solid #32655c;border-radius:12px;background:#152b2a;margin-bottom:10px}
 .versionRow17{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px}
 .versionRow17 strong{font-size:15px}

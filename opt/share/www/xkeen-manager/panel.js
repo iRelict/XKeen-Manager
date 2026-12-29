@@ -1237,29 +1237,6 @@ function settings(){
   });
   return btn;
  }
- const liveStatus=node('small','muted17');
- liveStatus.role='status';
- const recheck=T('Проверить настройку','Check setup');
- const setup=action('…',async()=>{
-  setup.disabled=true;
-  try{if(await setupLive17(liveStatus))setup.textContent=recheck}
-  catch(e){liveStatus.textContent=e.message}
-  finally{setup.disabled=false}
- });
- const liveCard=node('section','probeCard17'),liveRow=node('div','versionRow17');
- liveRow.append(node('strong','',T('Проверка рабочего Xray','Running Xray checks')),setup);
- liveCard.append(liveRow,liveStatus,node('small','muted17',T(
-  'Для автовосстановления роутер проверяет доступ к сайтам через тот же VPN, которым вы пользуетесь.',
-  'Auto-recovery checks website access through the same VPN connection you use.')));
- setup.disabled=true;
- request17('live.cgi').then(({state})=>{
-  if(state==='missing'){setup.textContent=T('Настроить','Set up');return}
-  setup.textContent=recheck;
-  liveStatus.textContent=state==='ready'?T('Настроена','Configured'):T('Ожидает запуска Xray','Waiting for Xray');
- }).catch(e=>{
-  setup.textContent=recheck;
-  liveStatus.textContent=e.state==='inactive'?T('Xray не открыл локальные входы','Xray listeners inactive'):missing;
- }).finally(()=>{setup.disabled=false});
  const file=node('input');file.type='file';file.accept='.json';file.hidden=true;
  file.onchange=async()=>{try{const f=file.files[0];if(!f)return;if(f.size>16*1024*1024)throw Error('Max 16 MB');restorePreview(JSON.parse(await f.text()))}catch(e){status.textContent=e.message}file.value=''};
  const releaseBox=node('section','release17');releaseBox.hidden=true;
@@ -1271,7 +1248,7 @@ function settings(){
  check.classList.add('primary');
  row.append(label,check);
  updates.append(row,result,releaseBox);
- panel.prepend(updates,liveCard);
+ panel.prepend(updates);
  const controls=node('div','tools17 transfer17');
  const exp=task(T('Экспорт настроек','Export settings'),download17),imp=action(T('Импорт настроек','Import settings'),()=>file.click());
  exp.disabled=imp.disabled=location.protocol!=='https:';

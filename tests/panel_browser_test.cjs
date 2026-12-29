@@ -514,6 +514,7 @@ async function run(browser) {
         assert(await page.locator('dialog[open]').evaluate(e=>e.scrollWidth<=e.clientWidth));
         await page.getByRole('button',{name:en?'Panel session':'Сеанс панели',exact:true}).click();
         assert.equal(await log.count(),0);
+        const beforeSettings=calls.length;
         await page.getByRole('button',{name:en?'Settings':'К настройкам',exact:true}).click();
         const installed=fs.readFileSync(path.join(www,file),'utf8').match(/class="manager-version">([^<]+)/)[1];
         assert((await page.locator('dialog[open]').innerText()).includes(installed));
@@ -525,10 +526,9 @@ async function run(browser) {
         await page.locator('#ca-close').click();
         await page.locator('#ca-info').waitFor({state:'hidden'});
         assert(await page.locator('dialog[open]').evaluate(e=>e.scrollWidth<=e.clientWidth));
-        const liveCheck=page.locator('.prefs17 .versionCard17 + .probeCard17 small[role=status]');
-        await liveCheck.filter({hasText:en?'Configured':'Настроена'}).waitFor();
-        await liveCheck.locator('xpath=preceding-sibling::*[1]/button').click();
-        await page.waitForFunction(()=>/проверка рабочего xray настроена|running xray checks are configured/i.test(document.querySelector('.prefs17 small[role=status]').textContent));
+        assert.equal(await page.locator('.prefs17 .probeCard17').count(),0);
+        assert.doesNotMatch(await page.locator('.prefs17').innerText(),/Проверка рабочего Xray|Running Xray checks/i);
+        assert(!calls.slice(beforeSettings).includes('live.cgi'));
         const check=page.getByRole('button',{name:en?'Check for updates':'Проверить обновления',exact:true});
         for (const item of [{status:429},{tag_name:'v1.7.2'}]) {
             release=item;
