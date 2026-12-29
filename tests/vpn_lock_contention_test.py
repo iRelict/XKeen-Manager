@@ -346,6 +346,8 @@ esac
     assert result.returncode == 0, (result.stderr, result.stdout)
     assert (work / 'pauses').read_text().splitlines() == ['3','5'], (result.stderr, result.stdout)
     assert len(history()) == 1 and history()[0]['ms'] is None
+    assert history()[0]['attempts']==3 and not history()[0].get('single')
+    assert json.loads((work / RESULTS).read_text())['fixture']['attempts']==3
     assert (work / 'curl.log').read_text().splitlines() == ['curl']*6
     assert not (work / 'manual.log').exists()
     (work / 'pauses').unlink()
@@ -354,6 +356,8 @@ esac
     assert stand.sh('sh opt/etc/xkeen-manager/autocheck.sh').returncode == 0
     assert (work / 'pauses').read_text().splitlines() == ['3']
     assert [r['ms'] for r in history()] == [None,125]
+    assert [r['attempts'] for r in history()] == [3,2]
+    assert json.loads((work / RESULTS).read_text())['fixture']['attempts']==2
     (work / 'recover').unlink()
     (work / 'respond').unlink()
     (work / 'disable-during-wait').touch()
@@ -388,7 +392,9 @@ def test_manual_series(stand):
     assert second['retry']==2 and profile()['retry']==2 and profile()['check'] is None
     assert check(first['retryToken'])['message']=='skipped'
     stand.env['XKM_TEST_HTTP_STATUS']='204'
-    assert check(second['retryToken'])['available'] and not profile()['retry']
+    final = check(second['retryToken'])
+    assert final['available'] and final['attempts']==3 and not profile()['retry']
+    assert profile()['check']['attempts']==3
     assert len(profile()['check']['history'])==1
     stand.env['XKM_TEST_HTTP_STATUS']='503'
     old=check()['retryToken']
@@ -399,7 +405,15 @@ def test_manual_series(stand):
     old=check()['retryToken']
     stand.env['XKM_TEST_HTTP_STATUS']='204'
     assert check()['available'] and check(old)['message']=='skipped'
-    assert len(profile()['check']['history'])==2
+    assert profile()['check']['attempts']==1
+    assert [r['attempts'] for r in profile()['check']['history']]==[3,1]
+    # Preserve pre-upgrade data without inventing a first-attempt success.
+    saved=json.loads((work / RESULTS).read_text())
+    saved['fixture']['history']=[{'at':i,'ms':88} for i in range(32)]
+    (work / RESULTS).write_text(json.dumps(saved))
+    assert check()['attempts']==1
+    entries=profile()['check']['history']
+    assert len(entries)==32 and entries[0]=={'at':1,'ms':88} and entries[-1]['attempts']==1
     print('PASS manual retry state, free locks, no transient red result, stale tokens and new session')
 
 
@@ -490,6 +504,7 @@ esac""")
     response(stand.cgi("check.cgi"),200)
     item = json.loads((work/RESULTS).read_bytes())["fixture"]
     assert item["scope"] == 'live' and item["available"] and item["latency"] == 126
+    assert item["history"][-1]["single"] and item["history"][-1]["attempts"]==1
     # A delayed listener is retryable only before HTTPS, and old results must
     # not appear on a new Xray session with the very same profile name.
     (work / HELPERS / 'meta.json').write_text('{"profiles":{},"order":[]}')

@@ -444,6 +444,49 @@ async function setupLive17(out){
   text('Проверка настроена и заработает при запуске Xray.','Checks will be available when Xray starts.');
  return true;
 }
+async function checkHistory17(profile,back){
+ const title=text('История проверок','Check history');
+ const host=node('div','checkHistory17'),content=node('div');
+ host.append(node('strong','',profile.title||profile.name),content,action(text('Назад','Back'),back));
+ openDrawer(title,host);
+ content.textContent=text('Загрузка…','Loading…');
+ let current;
+ try{
+  current=(await readProfiles()).find(p=>p.name===profile.name);
+ }catch{
+  content.textContent=text('Не удалось загрузить историю проверок.','Could not load check history.');
+  return;
+ }
+ if(!host.isConnected)return;
+ const items=current?.check?.history||[];
+ if(!items.length){
+  content.textContent=text('Сохранённых проверок пока нет.','No saved checks yet.');
+  return;
+ }
+ const table=node('table');
+ table.setAttribute('aria-label',title);
+ const head=table.createTHead().insertRow();
+ for(const label of [text('Время','Time'),text('Результат','Result'),text('Попытки','Attempts'),xkmT('latency')]){
+  const th=node('th','',label);th.scope='col';head.append(th);
+ }
+ const body=table.createTBody();
+ const clock=new Intl.DateTimeFormat(xkmLocale(),{hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false});
+ const date=new Intl.DateTimeFormat(xkmLocale(),{day:'2-digit',month:'2-digit',year:'2-digit'});
+ for(const item of [...items].reverse()){
+  const when=new Date(item.at*1000),ok=Number.isFinite(item.ms),row=body.insertRow();
+  row.insertCell().append(clock.format(when),node('small','muted17',date.format(when)));
+  const result=row.insertCell();
+  result.className=ok?'mint17':'failed17';
+  result.textContent=xkmT(ok?'reachable':'unreachable');
+  const attempts=row.insertCell();
+  attempts.textContent=item.single?'1':item.attempts?item.attempts+'/3':'—';
+  if(item.attempts>1)attempts.className=ok?'retried17':'failed17';
+  row.insertCell().textContent=ok?xkmNumber(item.ms)+xkmT('ms'):'—';
+ }
+ content.replaceChildren(table);
+ if(items.some(h=>!h.attempts))content.append(node('small','muted17',
+  text('Прочерк в графе «Попытки» означает, что число попыток не сохранялось.','A dash in Attempts means the count was not recorded.')));
+}
 function editRow(row,p){
  const box=node('div','actions17');
  const field=(k,original)=>{
@@ -480,6 +523,7 @@ function editRow(row,p){
  },'primary');
  box.append(save);
  box.append(action(text('Диагностика подключения','Connection diagnostics'),()=>diagnose17(p),'diagnose17'));
+ box.append(action(text('История проверок','Check history'),()=>checkHistory17(p,()=>openDrawer(a.value,box)),'checksButton17'));
  if(['normal','persistent'].includes(p.reconnect))box.append(action(text('Журнал восстановления','Recovery history'),()=>log17(p.name),'historyButton17'));
  for(const [i,t] of [[7,p.active?text('Просмотр JSON','View JSON'):text('Редактировать JSON','Edit JSON')],[8,xkmT('check')],[10,xkmT('delete')]]){
  const original=q('button',row.cells[i]),btn=action(t,()=>{drawer.close();original.click()},i===10?'delete':'');
@@ -796,7 +840,7 @@ function draw17(row){
  const pts=check?.history|| (check?[{ms:check.latency}]:[]);
  const ctx=chart.getContext('2d');ctx.clearRect(0,0,260,66);
  const values=pts.map(p=>p.ms).filter(Number.isFinite),max=Math.max(...values,1);
- chart.title=T('Задержка последних проверок, мс','Recent latency checks, ms')+' · '+(pts.map(p=>p.ms??'×').join(' / ')||'—');
+ chart.title=T('Задержка последних проверок, мс','Recent latency checks, ms')+' · '+(pts.map(p=>(p.ms??'×')+(p.attempts>1?' ('+p.attempts+'/3)':'')).join(' / ')||'—');
  chart.setAttribute('aria-label',chart.title);chart.hidden=!pts.length;
  ctx.lineWidth=3;ctx.strokeStyle='#6be4bd';let prev;
  pts.forEach(({ms},i)=>{
@@ -996,7 +1040,7 @@ function log17(selected=''){
   if(check?.checked_at){
    const kind=check.scope==='live'?T('Рабочий Xray','Running Xray'):T('Отдельная проверка','Separate check');
    const result=check.available?T('доступен','reachable'):T('нет ответа','no response');
-   scope.append(node('small',check.available?'mint17':'warn17',kind+' · '+stamp(check.checked_at)+' · '+result));
+   scope.append(node('small',check.available?'mint17':'warn17',kind+' · '+stamp(check.checked_at)+' · '+result+attemptSuffix(check)));
    const last=check.history?.filter(h=>h.ms===null&&h.at<check.checked_at).at(-1);
    if(check.available&&last)
     scope.append(node('small','muted17',T('Последняя проверка без ответа · ','Last check without a response · ')+stamp(last.at)));

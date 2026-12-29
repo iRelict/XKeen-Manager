@@ -332,6 +332,8 @@ fi
 
 # Publish only a final result. The short-lived progress is kept separate
 # from saved history, failover decisions and strict KillSwitch checks.
+# step counts prior misses. Save the total before clearing the pending retry.
+attempts=$((step+1))
 if [ "$series" = true ] && [ "$available" = false ] && [ "$step" -lt 2 ]; then
     step=$((step+1))
     next=${dir##*.}
@@ -357,10 +359,13 @@ jq --arg name "$name" \
    --argjson available "$available" \
    --argjson latency "$latency" \
    --argjson checked_at "$checked_at" \
+   --argjson attempts "$attempts" --argjson series "$series" \
    '(.[$name] | if .fingerprint==$fingerprint then (.history // []) else [] end) as $old |
    .[$name] = {
        scope:$scope,session:$session,
-       history:(($old + [{at:$checked_at,ms:$latency}])[-32:]),
+       attempts:$attempts,
+       history:(($old + [{at:$checked_at,ms:$latency,attempts:$attempts} +
+           (if $series then {} else {single:true} end)])[-32:]),
        available:$available,
        latency:$latency,
        started_at:$started_at,
@@ -383,5 +388,5 @@ if [ "$scope" = live ] && [ "$available" = false ] && [ -z "${XKM_PROBE_PRIORITY
    jq -e --arg n "$name" '.profiles[$n].reconnect | IN("normal","persistent")' "$DIR/meta.json" >/dev/null; then
     nohup "$DIR/reconnect.sh" --wake "$name" "$session" </dev/null >/dev/null 2>&1 8>&- 9>&- &
 fi
-jq -n --argjson available "$available" --arg fingerprint "$fingerprint" \
-   '{message:"Проверка завершена",available:$available,fingerprint:$fingerprint}'
+jq -n --argjson available "$available" --argjson attempts "$attempts" --arg fingerprint "$fingerprint" \
+   '{message:"Проверка завершена",available:$available,attempts:$attempts,fingerprint:$fingerprint}'

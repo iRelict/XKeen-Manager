@@ -413,6 +413,16 @@ dialog .plot17{height:115px}
 .diagnostics17 section>div{display:flex;flex-wrap:wrap;justify-content:space-between;font-size:13px;gap:4px 12px}
 .diagnostics17 .pass17{color:#6ce4c6}.diagnostics17 .warn17,.diagnostics17 section small{color:#ffc86b}
 .diagnostics17 strong{overflow-wrap:anywhere}
+.x17 .checkHistory17{display:grid;gap:16px;grid-template-columns:minmax(0,1fr);overflow-wrap:anywhere}
+.x17 .checkHistory17 table{font-variant-numeric:tabular-nums;font-size:13px;border-collapse:collapse}
+.x17 .checkHistory17 :is(td,th){text-align:left;padding:10px 4px;line-height:1.35;white-space:normal}
+.x17 .checkHistory17 tr>:nth-child(3){text-align:center}
+.x17 .checkHistory17 tr>:last-child{text-align:right}
+.x17 .checkHistory17 small{display:block;font-size:12px}
+.x17 .checkHistory17 table+small{margin-top:10px}
+.x17 .checkHistory17 .failed17{color:#ff9292}
+.x17 .checkHistory17 .retried17{color:#ffd184}
+@media(max-width:420px){.x17 .checkHistory17 :is(td,th){font-size:12px;padding:8px 2px}}
 
 .x17 .recoverLog17>div:first-child{display:flex;gap:8px}
 .x17 .recoverLog17 select{flex:1;min-width:0;width:0}

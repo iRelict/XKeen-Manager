@@ -374,6 +374,40 @@ async function run(browser) {
             return fail && (fail.textContent.includes('Alpha')||fail.textContent===off)
                 && note && (note.textContent===off||note.textContent.includes('SMTP')||note.textContent==='Telegram');
         },off);
+        const rowB=page.locator('#profiles tr').nth(1);
+        const statusTexts=await rowB.evaluate(row=>{
+            const saved=row.profileData;
+            const repaint=(available,attempts)=>{
+                const check={available,attempts,checked_at:Math.floor(Date.now()/1000),scope:'fresh'};
+                paintCheck(row,{...saved,check});
+                return row.dataset.healthLabel;
+            };
+            const labels=[repaint(true,1),repaint(true,2),repaint(true,3),repaint(false,3),repaint(true,undefined)];
+            paintCheck(row,saved);
+            return labels;
+        });
+        assert.deepEqual(statusTexts,en?
+            ['Reachable','Reachable · on attempt 2','Reachable · on attempt 3','Unreachable · 3 failed attempts','Reachable']:
+            ['Доступен','Доступен · со 2-й попытки','Доступен · с 3-й попытки','Недоступен · 3 неудачные попытки','Доступен']);
+        const alpha=responses['profiles.cgi'][0],oldCheck=alpha.check;
+        const samples=[{ms:30},{ms:77,attempts:1,single:true},{ms:300,attempts:1},
+            {ms:421,attempts:2},{ms:552,attempts:3},{ms:null,attempts:3}];
+        alpha.check={available:false,attempts:3,history:samples.map((h,i)=>({...h,at:1701000000+60*i}))};
+        const beforeHistory=sent.length;
+        await page.locator('#profiles tr').first().locator('button.plain17').last().click();
+        await page.locator('dialog[open] .checksButton17').click();
+        const history=page.locator('dialog[open] .checkHistory17');
+        await history.locator('tbody').waitFor();
+        assert.deepEqual(await history.locator('tbody td:nth-child(3)').allTextContents(),['3/3','3/3','2/3','1/3','1','—']);
+        assert.deepEqual(await history.locator('tbody tr').first().locator('td').allTextContents().then(c=>c.slice(1)),
+            [en?'Unreachable':'Недоступен','3/3','—']);
+        assert.equal(await history.locator('tbody tr').nth(1).locator('td').last().innerText(),en?'552 ms':'552 мс');
+        assert(await page.locator('dialog[open]').evaluate(e=>e.scrollWidth<=e.clientWidth));
+        assert.equal(sent.length,beforeHistory);
+        alpha.check=oldCheck;
+        await history.getByRole('button',{name:en?'Back':'Назад'}).click();
+        await page.locator('dialog[open] .checksButton17').waitFor();
+        await page.keyboard.press('Escape');
         for(const [index,expected] of [[0,['live','fresh','fresh','fresh']],[1,['fresh','fresh','fresh']]]){
             const start=sent.length;
             await page.locator('#profiles tr').nth(index).locator('button.plain17').last().click();

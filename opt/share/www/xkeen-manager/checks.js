@@ -23,6 +23,17 @@ checkAllButton.onclick = () => {
     );
 };
 
+function attemptSuffix(result) {
+    const ru = document.documentElement.lang === 'ru';
+    if (result.available && result.attempts === 2)
+        return ru ? ' · со 2-й попытки' : ' · on attempt 2';
+    if (result.available && result.attempts === 3)
+        return ru ? ' · с 3-й попытки' : ' · on attempt 3';
+    if (result.available === false && result.attempts === 3)
+        return ru ? ' · 3 неудачные попытки' : ' · 3 failed attempts';
+    return '';
+}
+
 function retryLabel(step) {
     return (document.documentElement.lang === 'ru' ? 'Повторная проверка ' : 'Retrying ') + step + '/2';
 }
@@ -198,7 +209,7 @@ function paintCheck(row, profile) {
             message = ru ? 'Данные устарели' : 'Outdated';
         } else {
             state = result.available ? 'online' : 'offline';
-            message = result.available ? xkmT('reachable') : xkmT('unreachable');
+            message = xkmT(result.available ? 'reachable' : 'unreachable') + attemptSuffix(result);
             color = result.available ? '#28df71' : '#f06464';
             if (!profile.active && age > 90 * 60) {
                 color = '#e4b83a';
