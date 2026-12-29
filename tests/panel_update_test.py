@@ -23,10 +23,11 @@ def exercise(work, args):
     stand.xkeen = snapshot(stand.xkeen)
     script(stand.opt / 'bin/curl', 'exit 1')
     stand.run('install', stand.template)
-    # The installed panel must precede the fixture release.
-    for page in ('index.html', 'index-v140.html'):
-        target = work / WEB / page
-        target.write_bytes(re.sub(b'class="manager-version">[^<]+', b'class="manager-version">v1.7.1', target.read_bytes()))
+    def installed(version):
+        for page in ('index.html', 'index-v140.html'):
+            target = work / WEB / page
+            target.write_bytes(re.sub(b'class="manager-version">[^<]+', b'class="manager-version">'+version.encode(), target.read_bytes()))
+    installed('v1.7.1')
     opt = stand.opt
     for folder in ('tmp', 'var/run', 'var/log'):
         (opt / folder).mkdir(parents=True, exist_ok=True)
@@ -100,8 +101,17 @@ esac
     assert before == snapshot(before)
     run(package(), 'done')
     assert tag in (work / WEB / 'index.html').read_text()
+    for local in (tag, 'v1.7.3-dev1', 'v1.7.2-beta', 'v1.07.2-rc.1'):
+        installed(local)
+        count = Path('calls').read_text().count('/download/')
+        run(package(), 'failed')
+        assert Path('calls').read_text().count('/download/') == count
+    for local in (tag+'-dev11', tag+'-rc.1'):
+        installed(local)
+        run(package(), 'done')
+        assert f'class="manager-version">{tag}</span>' in (work / WEB / 'index.html').read_text()
     assert snapshot(stand.xkeen) == stand.xkeen
-    assert len(list((opt / 'var/backups').glob('xkm-panel.*/manifest'))) == 2
+    assert len(list((opt / 'var/backups').glob('xkm-panel.*/manifest'))) == 4
 
 
 if __name__ == '__main__':

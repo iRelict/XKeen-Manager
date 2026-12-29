@@ -68,11 +68,15 @@ dir=$(mktemp -d /opt/tmp/xkm-upgrade.XXXXXX)
 latest "$dir" >"$dir/release"
 jq -e --arg tag "$tag" --arg hash "$expected" '.tag_name==$tag and .digest==("sha256:"+$hash)' "$dir/release" >/dev/null
 current=$(sed -n 's/.*class="manager-version">\([^<]*\)<.*/\1/p' "$web/index.html")
-valid_version() {
-    printf '%s\n' "$1" | grep -Eq '^v(0|[1-9][0-9]{0,7})\.(0|[1-9][0-9]{0,7})\.(0|[1-9][0-9]{0,7})$'
-}
-valid_version "$tag" && valid_version "$current" || exit 1
-jq -ne --arg v "$tag" --arg c "$current" 'def parts: .[1:]|split(".")|map(tonumber); ($v|parts)>($c|parts)' >/dev/null
+# Entware jq may lack regex support. Only the installed version can be a
+# preview. The fourth component ranks stable above dev/RC at the same base.
+case "$current$tag" in *[!v0-9.derc-]*) exit 1 ;; esac
+version='^v(0|[1-9][0-9]{0,7})(\.(0|[1-9][0-9]{0,7})){2}'
+printf '%s\n' "$tag" | grep -Eq "$version$" || exit 1
+printf '%s\n' "$current" | grep -Eq "$version"'(-(dev|rc\.)[0-9]{1,8})?$' || exit 1
+jq -ne --arg v "$tag" --arg c "$current" '
+    def parts: split("-") | (.[0][1:]|split(".")|map(tonumber)) + [length==1];
+    ($v|parts) > ($c|parts)' >/dev/null
 progress downloading
 file=xkeen-manager-$tag.tar.gz
 download 120 33554432 "$dir/package" "https://github.com/$repo/releases/download/$tag/$file"

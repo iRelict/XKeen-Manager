@@ -10,7 +10,7 @@ for (const page of ['index.html','index-v140.html']) {
     const html = fs.readFileSync(root+page,'utf8');
     const imports = Array.from(html.matchAll(/<script src="([^"?]+)/g), m=>m[1]);
     assert(imports.includes('updates.js') && imports.indexOf('updates.js')<imports.indexOf('panel.js'));
-    assert.match(html,/class="manager-version">v\d+\.\d+\.\d+(?:-dev\d+)?</);
+    assert.match(html,/class="manager-version">v\d+\.\d+\.\d+(?:-dev\d+|-rc\.\d+)?</);
 }
 
 function checker(locale) {
@@ -57,6 +57,12 @@ function checker(locale) {
             assert.ok(result.includes(tag));
         }
         assert.match(await check('v1.7.10','v1.7.11'),none);
+        for (const local of ['v2.0.0-dev11','v2.0.0-rc.1']) {
+            assert.match(await check('v2.0.0',local),newer);
+            assert.match(await check('v2.0.1',local),newer);
+            assert.match(await check('v1.9.9',local),none);
+        }
+        assert.match(await check('v2.0.0','v2.0.0'),none);
         const invalid=locale==='en'?/determine the version/:/определить версию/;
         for (const data of [{},'v1.8.0-rc.2','v2.0.0/../','v1.2','v1.01.4',{tag_name:'v2.0.0',draft:true},
                 {tag_name:'v3.0.0',prerelease:true}, {tag_name:'v1.7.9007199254740992'}]) {

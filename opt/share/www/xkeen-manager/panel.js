@@ -403,6 +403,37 @@ function diagnose17(profile){
  }
  run();
 }
+async function setupLive17(out){
+ const errors={
+  busy:text('Роутер занят. Повторите через минуту.','Router busy. Try again in a minute.'),
+  conflict:text('Порт 18087 или 18088 занят. Настройки не изменены.','Port 18087 or 18088 is busy. Settings unchanged.'),
+  invalid_config:text('Проверьте конфигурацию Xray и правила маршрутизации. Настройку применить не удалось.','Check Xray configuration and routing rules. Setup could not be applied.'),
+  inactive:text('Входы настроены, но рабочий Xray их не открыл. Проверьте порты 18087 и 18088.','Configured, but the running Xray has not opened the listeners. Check ports 18087 and 18088.'),
+  rolledback:text('Проверка после запуска не прошла. Прежняя маршрутизация восстановлена.','Startup check failed. Previous routing restored.'),
+  rollback_failed:text('Ошибка отката. Проверьте маршрутизацию и состояние Xray.','Rollback failed. Check routing and Xray status.')
+ };
+ const request=async payload=>{
+  try{return (await request17('live.cgi',payload)).state}
+  catch(e){throw Error(errors[e.state]||text('Не удалось проверить состояние Xray.','Could not check Xray status.'))}
+ };
+ out.textContent=text('Проверяем настройки Xray…','Checking Xray configuration…');
+ let state=await request();
+ if(state==='missing')state=await request({action:'validate'});
+ if(state==='validated'){
+  if(!out.isConnected)return false;
+  const yes=await xkmDialog.confirm(text(
+   'Настроить проверку рабочего Xray для всех профилей? Менеджер добавит два локальных входа на 127.0.0.1 для HTTPS-запросов через VPN. Если Xray запущен, он перезапустится и связь ненадолго прервётся. Выключенный VPN останется выключенным.',
+   'Set up running Xray checks for all profiles? Manager will add two listeners on 127.0.0.1 for HTTPS probes through the VPN. A running Xray will restart, briefly interrupting connections. A stopped VPN will stay off.'),
+   text('Настроить','Set up'));
+  if(!yes||!out.isConnected){out.textContent=text('Настройка отменена.','Setup cancelled.');return false}
+  out.textContent=text('Применяем настройки и проверяем Xray…','Applying settings and verifying Xray…');
+  state=await request({action:'apply',confirmed:true});
+ }
+ if(!['prepared','ready'].includes(state))throw Error(text('Настройка проверки Xray не подтверждена.','Xray probe setup was not confirmed.'));
+ out.textContent=state==='ready'?text('Проверка рабочего Xray настроена.','Running Xray checks are configured.'):
+  text('Проверка настроена и заработает при запуске Xray.','Checks will be available when Xray starts.');
+ return true;
+}
 function editRow(row,p){
  const box=node('div','actions17');
  const field=(k,original)=>{
@@ -423,15 +454,19 @@ function editRow(row,p){
  recovery.onchange();recoveryLabel.append(recovery);box.append(recoveryLabel,help);
  const save=action(xkmT('save'),async()=>{
  if(!name.value.trim())return name.focus();
- save.disabled=true;
+ save.disabled=name.disabled=comment.disabled=recovery.disabled=true;
  try{
+ if(recovery.value!=='off'){
+  try{if(!await setupLive17(help))return}
+  catch(e){help.textContent=e.message;return}
+ }
  for(const [input,orig,field] of [[name,a,'title'],[comment,b,'comment']]){
  if(input.value!==orig.value)await metadataRequest({action:'set',name:p.name,field,value:input.value});
  }
  if(recovery.value!==(p.reconnect||'off'))await metadataRequest({action:'set',name:p.name,field:'reconnect',value:recovery.value});
  drawer.close();await loadProfiles();
  }catch(e){drawer.close();await xkmDialog.alert(xkmT('save_error')+e.message);await loadProfiles()}
- finally{save.disabled=false}
+ finally{save.disabled=name.disabled=comment.disabled=recovery.disabled=false}
  },'primary');
  box.append(save);
  box.append(action(text('Диагностика подключения','Connection diagnostics'),()=>diagnose17(p),'diagnose17'));
@@ -706,7 +741,7 @@ async function request17(path,payload){
   headers:{'X-XKeen-Manager':'1','Content-Type':'application/json'},
   body:typeof payload==='string'?payload:JSON.stringify(payload)});
  const data=await res.json();
- if(!res.ok)throw Object.assign(Error(data.message||data.code||missing+' · '+res.status),{status:res.status});
+ if(!res.ok)throw Object.assign(Error(data.message||data.code||missing+' · '+res.status),{status:res.status,state:data.state});
  return data;
 }
 const recent=[];
@@ -714,7 +749,7 @@ function record(label){
  recent.unshift([Date.now(),label]);recent.length=Math.min(100,recent.length);
 }
 record(T('Панель открыта','Panel opened'));
-const events17={'configs.cgi':T('Конфигурация','Configuration'),'control.cgi':'VPN','check.cgi':T('Проверка VPN','VPN check'),'metadata.cgi':T('Профили','Profiles'),'failover.cgi':T('Резервирование','Failover'),'failover-notifications.cgi':T('Уведомления','Notifications'),'routing-v140.cgi':T('Маршрутизация','Routing'),'routing-profiles-v140.cgi':T('Профили маршрутизации','Routing profiles'),'autocheck.cgi':T('Автопроверка','Auto-check')};
+const events17={'live.cgi':T('Проверка рабочего Xray','Running Xray checks'),'configs.cgi':T('Конфигурация','Configuration'),'control.cgi':'VPN','check.cgi':T('Проверка VPN','VPN check'),'metadata.cgi':T('Профили','Profiles'),'failover.cgi':T('Резервирование','Failover'),'failover-notifications.cgi':T('Уведомления','Notifications'),'routing-v140.cgi':T('Маршрутизация','Routing'),'routing-profiles-v140.cgi':T('Профили маршрутизации','Routing profiles'),'autocheck.cgi':T('Автопроверка','Auto-check')};
 const originalFetch=window.fetch.bind(window);
 window.fetch=async (url,options)=>{
  const track=typeof url==='string'&&options?.method==='POST'&&/^[a-z0-9-]+\.cgi$/.test(url);
@@ -1071,6 +1106,9 @@ function restorePreview(data){
   apply.disabled=true;out.textContent='…';
   const step=async(label,fn)=>{try{out.textContent=label;await fn();ok++}catch(e){errors.push(label+' · '+e.message)}};
   try{
+   if(flags.vpn&&data.vpn.some(p=>['normal','persistent'].includes(p.reconnect))&&!await setupLive17(out)){
+    apply.disabled=false;return;
+   }
    const [vpn,profiles,lists]=await Promise.all(['profiles.cgi','routing-profiles-v140.cgi','user-lists-v140.cgi'].map(p=>request17(p)));
    const names=new Set(vpn.map(p=>p.name));
    if(flags.vpn)for(const p of data.vpn){
@@ -1189,6 +1227,26 @@ function settings(){
   });
   return btn;
  }
+ const liveStatus=node('small','muted17');
+ liveStatus.role='status';
+ const recheck=T('Проверить','Check');
+ const setup=action('…',async()=>{
+  setup.disabled=true;
+  try{if(await setupLive17(liveStatus))setup.textContent=recheck}
+  catch(e){liveStatus.textContent=e.message}
+  finally{setup.disabled=false}
+ });
+ line(T('Проверка рабочего Xray','Running Xray checks'),setup);
+ panel.append(liveStatus);
+ setup.disabled=true;
+ request17('live.cgi').then(({state})=>{
+  if(state==='missing'){setup.textContent=T('Настроить','Set up');return}
+  setup.textContent=recheck;
+  liveStatus.textContent=state==='ready'?T('Настроена','Configured'):T('Ожидает запуска Xray','Waiting for Xray');
+ }).catch(e=>{
+  setup.textContent=recheck;
+  liveStatus.textContent=e.state==='inactive'?T('Xray не открыл локальные входы','Xray listeners inactive'):missing;
+ }).finally(()=>{setup.disabled=false});
  const file=node('input');file.type='file';file.accept='.json';file.hidden=true;
  file.onchange=async()=>{try{const f=file.files[0];if(!f)return;if(f.size>16*1024*1024)throw Error('Max 16 MB');restorePreview(JSON.parse(await f.text()))}catch(e){status.textContent=e.message}file.value=''};
  const releaseBox=node('section','release17');releaseBox.hidden=true;

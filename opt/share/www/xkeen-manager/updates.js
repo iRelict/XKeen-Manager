@@ -1,15 +1,12 @@
 // The router caches the automatic check across devices. A manual check bypasses it.
 async function xkmCheckRelease(installed, translate, manual=true) {
     const unavailable = translate('Не удалось определить версию.', 'Could not determine the version.');
-    function parse(tag) {
-        const match = typeof tag==='string' && /^v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.exec(tag);
-        if (!match) throw Error(unavailable);
-        const parts = match.slice(1).map(Number);
-        if (!parts.every(Number.isSafeInteger)) throw Error(unavailable);
-        return parts;
+    function parse(tag,local=false) {
+        const match = typeof tag==='string' && /^v?(0|[1-9]\d{0,7})\.(0|[1-9]\d{0,7})\.(0|[1-9]\d{0,7})(-(?:dev|rc\.)\d{1,8})?$/.exec(tag);
+        if (!match || (!local && match[4])) throw Error(unavailable);
+        return {parts:match.slice(1,4).map(Number),preview:!!match[4]};
     }
-    const dev=typeof installed==='string' && /-dev\d+$/.test(installed);
-    const current=parse(dev?installed.split('-')[0]:installed);
+    const {parts:current,preview}=parse(installed,true);
     let response;
     try {
         response=await fetch('update.cgi?'+(manual?'manual':'daily'),{
@@ -21,9 +18,9 @@ async function xkmCheckRelease(installed, translate, manual=true) {
     if (!response.ok) throw Error('GitHub · HTTP '+response.status);
     const release=await response.json().catch(()=>null);
     if (!release || release.draft || release.prerelease) throw Error(unavailable);
-    const latest=parse(release.tag_name);
+    const latest=parse(release.tag_name).parts;
     const index=latest.findIndex((value,i)=>value!==current[i]);
-    const newer=index<0 ? dev : latest[index]>current[index];
+    const newer=index<0 ? preview : latest[index]>current[index];
     const message=newer?translate('Доступно обновление','Update available'):translate('Новых версий нет','No newer release');
     return {newer, message:message+' · GitHub '+release.tag_name, tag:release.tag_name,
         notes:typeof release.body==='string'?release.body.trim():'',

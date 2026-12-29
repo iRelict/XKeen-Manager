@@ -252,6 +252,7 @@ async function run(browser) {
     let release = {tag_name:'v1.7.2'};
     page.on('pageerror', error => errors.push(error.message));
     const ref='ext:geosite_refilter.dat:refilter', available=[ref,'ext:geosite_v2fly.dat:whatsapp','ext:geoip_zkeenip.dat:telegram'];
+    let probeState='ready';
     const live={enabled:[ref],options:{mode:'selective',asnEnabled:false},custom:{vpnDomains:[],directDomains:[],vpnIPs:[],directIPs:[],blockDomains:[],blockIPs:[]}};
     const responses={
         'update.cgi?daily':{tag_name:'v1.7.0'},
@@ -292,6 +293,14 @@ async function run(browser) {
         const name=file+url.search;
         calls.push(name);
         if (req.method()==='POST') sent.push([name,req.postDataJSON()]);
+        if(file==='live.cgi'){
+            if(req.method()==='GET')return route.fulfill({json:{state:probeState}});
+            const data=req.postDataJSON();
+            if(data.action==='validate')return route.fulfill({json:{state:'validated'}});
+            assert.deepEqual(data,{action:'apply',confirmed:true});
+            probeState='ready';
+            return route.fulfill({json:{state:probeState}});
+        }
         if(file==='check.cgi'&&req.postDataJSON().diagnostic){
             const scope=req.postDataJSON().diagnostic;
             return route.fulfill({json:{scope,targets:[
@@ -355,8 +364,22 @@ async function run(browser) {
         await mode.selectOption('normal');
         assert.match(await form.locator('small').first().textContent(),/пяти|five/);
         await mode.selectOption('persistent');
-        await form.locator('button.primary').click();
+        const prior=sent.length;
+        if(width===375){
+            probeState='missing';
+            await form.locator('button.primary').click();
+            const confirm=page.locator('dialog.xkm-message-dialog[open]');
+            await confirm.waitFor();
+            assert.match(await confirm.textContent(),/127[.]0[.]0[.]1/);
+            await page.keyboard.press('Escape');
+            await form.locator('button.primary:enabled').waitFor();
+            assert.deepEqual(sent.slice(prior),[['live.cgi',{action:'validate'}]]);
+            await form.locator('button.primary').click();
+            await confirm.locator('.primary').click();
+        }else await form.locator('button.primary').click();
         await page.locator('dialog[open] .actions17').waitFor({state:'hidden'});
+        assert.deepEqual(sent.slice(prior).map(([file,data])=>data.action),
+                         width===375?['validate','validate','apply','set']:['set']);
         assert.deepEqual(sent.filter(([f])=>f==='metadata.cgi').at(-1)[1],{action:'set',name:'A',field:'reconnect',value:'persistent'});
         await page.locator('#profiles tr').first().locator('button.plain17').last().click();
         await page.locator('dialog[open] .historyButton17').click();
@@ -492,6 +515,10 @@ async function run(browser) {
         await page.locator('#ca-close').click();
         await page.locator('#ca-info').waitFor({state:'hidden'});
         assert(await page.locator('dialog[open]').evaluate(e=>e.scrollWidth<=e.clientWidth));
+        const liveCheck=page.locator('.prefs17 small[role=status]');
+        await liveCheck.filter({hasText:en?'Configured':'Настроена'}).waitFor();
+        await liveCheck.locator('xpath=preceding-sibling::*[1]/button').click();
+        await page.waitForFunction(()=>/проверка рабочего xray настроена|running xray checks are configured/i.test(document.querySelector('.prefs17 small[role=status]').textContent));
         const check=page.getByRole('button',{name:en?'Check for updates':'Проверить обновления',exact:true});
         for (const item of [{status:429},{tag_name:'v1.7.2'}]) {
             release=item;

@@ -63,6 +63,11 @@ def build(tag, output):
             buffers[twin] = re.sub(rb'(<span class="manager-version">)[^<]+(</span>)',
                                    lambda m: m[1] + version + m[2], buffers[twin])
 
+        for name in (page, twin, 'opt/share/www/xkeen-manager/first-run.html'):
+            if name in buffers:
+                buffers[name] = re.sub(rb'(\.(?:js|css)\?v=)[0-9]+\.[0-9]+\.[0-9]+(?:-dev[0-9]+|-rc\.[0-9]+)?(?=")',
+                                       lambda m: m[1] + version[1:], buffers[name])
+
     # Older release tags predate the optional HTTPS wizard.
     if b'tools/https.sh' in buffers['install.sh']:
         for path in ('tools/https.sh', 'Trust-XKeen.ps1', 'HTTPS.md'):

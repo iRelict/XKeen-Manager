@@ -180,7 +180,13 @@ require_validated_snapshot() {
 if [ -n "${XKM_LIVE_MODE:-}" ]; then
     # Change only the two health listeners and their VPN-only route.
     case "$live:$XKM_LIVE_MODE" in
-      off:on) filter=live_add ;;
+      off:on)
+        listeners=$(netstat -lnt 2>/dev/null) || { echo "Cannot check local listeners"; exit 1; }
+        if printf '%s\n' "$listeners" | awk '$4 ~ /:(18087|18088)$/ {found=1} END{exit !found}'; then
+            echo "Live port conflict"
+            exit 1
+        fi
+        filter=live_add ;;
       on:off) filter=live_remove ;;
       off:off|on:on) echo "No changes required"; exit 0 ;;
       *) exit 1 ;;
@@ -335,7 +341,15 @@ if [ -z "$old_pid" ]; then
     exit 0
 fi
 
-if restart_xkeen "$old_pid"; then
+verify_live_start() {
+    [ "${XKM_LIVE_MODE:-}" = on ] || return 0
+    . "$DIR/live.sh"
+    live_ready && live_identity >/dev/null || {
+        echo "ERROR: Live listeners not ready"
+        return 1
+    }
+}
+if restart_xkeen "$old_pid" && verify_live_start; then
     echo "Routing successfully applied"
     exit 0
 fi

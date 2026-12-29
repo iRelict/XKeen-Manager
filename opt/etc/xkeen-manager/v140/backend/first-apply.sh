@@ -131,7 +131,7 @@ jq -ce --argjson catalog "$(cat "$tmp/defaults")" -f "$B/routing-catalog.jq" "$B
 jq -ce --argjson options "$(jq -c '{mode,asnEnabled:false}' "$tmp/request")" -f "$B/routing-options.jq" "$tmp/base" > "$tmp/config/$route" || fail 'Ошибка шаблона маршрутизации.'
 # Activate only the three verified list references in the first profile.
 known=$(jq -ce '{domain:[.[]|select(.kind=="domain").ref],ip:[.[]|select(.kind=="ip").ref]}' "$B/routing-catalog.json")
-ads=$(printf '%s' "$known" | jq -ce '[.domain[]|select(test("^ext:geosite_((v2fly|xkm_v2fly-geosite)\\.dat:category-ads-(all|and-telemetry)|(xkm_loyalsoldier-geosite|loyalsoldier)\\.dat:category-ads-all)$"))]|unique')
+ads=$(printf '%s' "$known" | jq -ce -L "$B" 'include "routing-ad-defaults"; [.domain[]|select(protected_ad_category)]|unique')
 jq -ce -L "$B" --argjson known "$known" --argjson options "$(cat "$tmp/request" | jq -c '{mode}')" \
     --argjson assignments "$(jq -cn --argjson ads "$ads" '{vpn:[],direct:[],block:[],ads:$ads}')" \
     -f "$B/routing-category-rules.jq" "$tmp/config/$route" > "$tmp/with-ads" || fail 'Проверьте категории рекламы.'
