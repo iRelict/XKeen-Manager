@@ -22,7 +22,12 @@ names=$("$WEB/profiles.cgi" | sed '1,3d' | jq -er --arg monitored "$monitored" '
 check_profiles() {
     pass=$1
     shift
-    for name in "$@"; do
+    for item in "$@"; do
+        retry_at=''
+        name=$item
+        if [ "$pass" = retry ]; then
+            case "$item" in *:*) name=${item%%:*}; retry_at=${item#*:} ;; esac
+        fi
         case "$name" in
             ''|before_*|*[!a-zA-Z0-9_-]*) continue ;;
         esac
@@ -41,10 +46,18 @@ check_profiles() {
             HTTP_X_XKEEN_MANAGER=1 \
             XKM_ALLOWED_HOST=localhost HTTP_HOST=localhost \
             CONTENT_LENGTH="${#body}" \
+            XKM_HOURLY_PASS="$pass" XKM_RETRY_AT="$retry_at" \
             "$WEB/check.cgi" 8>&-)
 
         case "$response" in
-            "Status: 200 OK"*) echo "$name: OK" ;;
+            "Status: 200 OK"*)
+                again=$(printf '%s\n' "$response" | sed '1,/^[[:space:]]*$/d' |
+                    jq -er '.retryAt | numbers' 2>/dev/null) || again=''
+                case "$pass:$again" in
+                    first:[0-9]*) retry="$retry $name:$again"; echo "$name: повтор после обхода" ;;
+                    *) echo "$name: OK" ;;
+                esac
+                ;;
             "Status: 409 Conflict"*)
                 if [ "$pass" = first ]; then
                     retry="$retry $name"
@@ -60,7 +73,7 @@ check_profiles() {
     done
 }
 
-# One delayed pass for conflicts only. Keep the batch lock, but no VPN probe lock.
+# One delayed pass for conflicts and failed checks of idle recovery profiles. Keep the batch lock, but no VPN probe lock.
 retry=''
 check_profiles first $names
 if [ -n "$retry" ]; then

@@ -421,3 +421,7 @@ dialog .plot17{height:115px}
 .recoverLog17 article>div{margin:5px 0 8px;font-size:14px}
 .recoverLog17 .warn17{color:#ffd184}
 .recoverLog17 small{font-size:12px}
+.recoverLog17 .logRefresh17{margin:8px 0 12px}
+.recoverLog17 .probeSummary17{padding:12px 14px;background:#1c252e;border-radius:10px;overflow-wrap:anywhere}
+.recoverLog17 .probeSummary17 small{margin-top:5px}
+.recoverLog17 .probeSummary17 b{font-size:14px}

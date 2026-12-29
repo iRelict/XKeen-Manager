@@ -41,7 +41,7 @@ async function checkRequest(name, dashboard = false, afterConnect = false) {
     return result;
 }
 
-async function checkWithRetry(name, afterConnect) {
+async function checkWithRetry(name, afterConnect, afterCreate) {
     // Release both router locks between attempts. Never repeat a completed probe.
     const waits = [400, 800, 1200, 1600, 2000];
     for (let attempt = 0; ; attempt++) {
@@ -49,7 +49,7 @@ async function checkWithRetry(name, afterConnect) {
             return await checkRequest(name, false, afterConnect);
         } catch (e) {
             const retryable = e.code === 'live_not_ready' ||
-                (afterConnect && ['probe_busy', 'manager_busy'].includes(e.code));
+                ((afterConnect || afterCreate) && ['probe_busy', 'manager_busy'].includes(e.code));
             if (!retryable || attempt >= waits.length || cancelRequested) throw e;
             await new Promise(resolve => setTimeout(resolve, waits[attempt]));
             if (cancelRequested) return;
@@ -153,6 +153,8 @@ function paintCheck(row, profile) {
         } else {
             state = result.available ? 'online' : 'offline';
             message = result.available ? xkmT('reachable') : xkmT('unreachable');
+            if (!profile.active && !result.available && result.scope === 'fresh')
+                message = ru ? 'Нет ответа при проверке' : 'No response on last check';
             color = result.available ? '#28df71' : '#f06464';
             if (!profile.active && age > 90 * 60) {
                 color = '#e4b83a';
@@ -188,6 +190,7 @@ function paintCheck(row, profile) {
             retry:'Retry in a minute', exhausted:'Attempt limit reached', unsupported:'Live Xray checks required'
         };
         label.textContent = '↻ ' + (mode === 'persistent' ? (ru?'Настойчивый':'Persistent') : (ru?'Обычный':'Normal'));
+        if (!profile.active) label.textContent += ru ? ' · При подключении' : ' · When connected';
         if (recovery && messages[recovery.status]) {
             if (recovery.status !== 'restored') label.style.color='#ffc86b';
             label.textContent += ' · ' + messages[recovery.status];
@@ -213,11 +216,11 @@ function paintCheck(row, profile) {
     timestamp.textContent = checkedAt.toLocaleString(xkmLocale(), {
         day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit'
     });
-    if (result.scope) timestamp.textContent += ' · ' + (live ? 'Xray' : (document.documentElement.lang === 'ru' ? 'Новый запуск' : 'New start'));
+    if (result.scope) timestamp.textContent += ' · ' + (live ? 'Xray' : (ru ? 'Отдельная проверка' : 'Separate check'));
     cell.appendChild(timestamp);
 }
 
-async function checkProfiles(names, afterConnect = false) {
+async function checkProfiles(names, afterConnect = false, afterCreate = false) {
     if (checking || switching || !names.length) return;
 
     checking = true;
@@ -271,7 +274,7 @@ async function checkProfiles(names, afterConnect = false) {
             try {
                 // A manual batch shares the single test port with the dashboard.
                 if (dashboardRequest) await dashboardRequest.catch(() => {});
-                const result = await checkWithRetry(name, afterConnect);
+                const result = await checkWithRetry(name, afterConnect, afterCreate);
                 if (afterConnect) available = result?.available;
             } catch (e) {
                 issue = e.code;

@@ -460,7 +460,7 @@ function editRow(row,p){
  ];
  for(const [key,label] of choices)recovery.add(new Option(label,key));
  recovery.value=p.reconnect||'off';
- recovery.onchange=()=>{help.textContent=choices[recovery.selectedIndex][2]+(recovery.value==='off'?'':text(' При подтверждённом сбое возможен перезапуск Xray и краткий перерыв связи.',' A confirmed outage may trigger an Xray restart and briefly interrupt connections.'))};
+ recovery.onchange=()=>{help.textContent=choices[recovery.selectedIndex][2]+(recovery.value==='off'?'':text(' Восстановление работает только пока профиль подключён. При сбое возможен перезапуск Xray и краткий перерыв связи.',' Recovery runs only while this profile is connected. An outage may trigger an Xray restart and briefly interrupt connections.'))};
  recovery.onchange();recoveryLabel.append(recovery);box.append(recoveryLabel,help);
  const save=action(xkmT('save'),async()=>{
  if(!name.value.trim())return name.focus();
@@ -480,7 +480,7 @@ function editRow(row,p){
  },'primary');
  box.append(save);
  box.append(action(text('Диагностика подключения','Connection diagnostics'),()=>diagnose17(p),'diagnose17'));
- box.append(action(text('Журнал восстановления','Recovery history'),()=>log17(p.name),'historyButton17'));
+ if(['normal','persistent'].includes(p.reconnect))box.append(action(text('Журнал восстановления','Recovery history'),()=>log17(p.name),'historyButton17'));
  for(const [i,t] of [[7,p.active?text('Просмотр JSON','View JSON'):text('Редактировать JSON','Edit JSON')],[8,xkmT('check')],[10,xkmT('delete')]]){
  const original=q('button',row.cells[i]),btn=action(t,()=>{drawer.close();original.click()},i===10?'delete':'');
  btn.disabled=original.disabled;box.append(btn)}
@@ -746,30 +746,14 @@ function duration(n){
  if(!Number.isFinite(n))return '—';
  return (n>=86400?Math.floor(n/86400)+T(' д. ',' d '):'')+[Math.floor(n/3600)%24,Math.floor(n/60)%60,n%60].map(v=>String(v).padStart(2,'0')).join(':');
 }
-async function request17(path,payload){
- const res=await fetch(path,{cache:'no-store',method:payload===undefined?'GET':'POST',
+async function request17(path,payload,signal){
+ const res=await fetch(path,{cache:'no-store',signal,method:payload===undefined?'GET':'POST',
   headers:{'X-XKeen-Manager':'1','Content-Type':'application/json'},
   body:typeof payload==='string'?payload:JSON.stringify(payload)});
  const data=await res.json();
  if(!res.ok)throw Object.assign(Error(data.message||data.code||missing+' · '+res.status),{status:res.status,state:data.state});
  return data;
 }
-const recent=[];
-function record(label){
- recent.unshift([Date.now(),label]);recent.length=Math.min(100,recent.length);
-}
-record(T('Панель открыта','Panel opened'));
-const events17={'live.cgi':T('Проверка рабочего Xray','Running Xray checks'),'configs.cgi':T('Конфигурация','Configuration'),'control.cgi':'VPN','check.cgi':T('Проверка VPN','VPN check'),'metadata.cgi':T('Профили','Profiles'),'failover.cgi':T('Резервирование','Failover'),'failover-notifications.cgi':T('Уведомления','Notifications'),'routing-v140.cgi':T('Маршрутизация','Routing'),'routing-profiles-v140.cgi':T('Профили маршрутизации','Routing profiles'),'autocheck.cgi':T('Автопроверка','Auto-check')};
-const originalFetch=window.fetch.bind(window);
-window.fetch=async (url,options)=>{
- const track=typeof url==='string'&&options?.method==='POST'&&/^[a-z0-9-]+\.cgi$/.test(url);
- const label=events17[url]||url;
- try{
-  const res=await originalFetch(url,options);
-  if(track)record(label+' · '+(res.ok?'OK':'HTTP '+res.status));
-  return res;
- }catch(e){if(track)record(label+' · '+missing);throw e}
-};
 function address(kind){
  const box=node('span','row17 ip17'),value=node('span','','•••.•••.•••.•••');
  const show=T('Показать IP','Show IP'),hide=T('Скрыть IP','Hide IP');
@@ -838,7 +822,7 @@ async function sample17(){
   if(profile!==key17)return;
   if(data.uptime==null)throw Error();
   const now=performance.now();
-  if(session17!==null&&session17!==data.session){vpnAddress.reset();record(T('Смена сеанса Xray','Xray session changed'));refreshCheckStatuses()}
+  if(session17!==null&&session17!==data.session){vpnAddress.reset();refreshCheckStatuses()}
   session17=data.session;
   device={...device,...data,model:data.model||device.model,info:true};stamp=elapsed();time17();
   if(device.model)host.textContent=device.model;
@@ -949,29 +933,15 @@ const statistics=action(T('Статистика','Statistics'),async()=>{
 },'plain17');
 flow.append(statistics);
 
-const fmtTime=n=>new Date(n).toLocaleTimeString(lang);
 function log17(selected=''){
- const panel=node('div','prefs17'),tabs=node('div','stats-tabs17'),body=node('div');
- const recovery=action(T('Автовосстановление','Auto-recovery'),()=>show(true));
- const local=action(T('Сеанс панели','Panel session'),()=>show(false));
- tabs.append(recovery,local);
- panel.append(tabs,body,action(T('К настройкам','Settings'),settings));
- openDrawer(T('Журнал событий','Event log'),panel);
- function show(router){
-  recovery.setAttribute('aria-pressed',String(router));
-  local.setAttribute('aria-pressed',String(!router));
-  body.replaceChildren();
-  if(router){recoveryLog17(body,selected,id=>{selected=id});return}
-  body.append(node('p','muted17',T('Текущий сеанс · до 100 событий','Current session · up to 100 events')));
-  for(const [t,msg] of recent){const row=node('div','between17',msg);row.append(node('small','muted17',fmtTime(t)));body.append(row)}
- }
- show(true);
-}
-function recoveryLog17(host,selected,remember){
- const panel=node('div','recoverLog17'),tools=node('div'),pick=node('select'),list=node('div');
+ const host=node('div','prefs17'),panel=node('div','recoverLog17'),tools=node('div'),pick=node('select'),list=node('div');
+ const updated=node('small','muted17 logRefresh17');
+ updated.role='status';
  pick.setAttribute('aria-label',xkmT('profile'));
- const refresh=action(T('Обновить','Refresh'),load);
- tools.append(pick,refresh);panel.append(tools,list);host.append(panel);
+ const reload=T('Обновить','Refresh'),refresh=action(reload,load);
+ tools.append(pick,refresh);panel.append(tools,updated,list);
+ host.append(panel,action(T('К настройкам','Settings'),settings));
+ openDrawer(T('Журнал автовосстановления','Auto-recovery log'),host);
  const stamp=s=>new Date(s*1000).toLocaleString(lang,{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false});
  const messages={
   retrying:T('Идёт восстановление','Recovery in progress'),
@@ -980,28 +950,59 @@ function recoveryLog17(host,selected,remember){
   exhausted:T('Лимит попыток исчерпан','Attempt limit reached'),
   interrupted:T('Серия прервана','Recovery interrupted')
  };
- let data,labels;
+ let data,profiles=[],previous,updatedAt='';
+ const signature=()=>JSON.stringify([selected,data.totals[selected],data.events.filter(e=>e.name===selected)]);
  async function load(){
-  refresh.disabled=true;
-  if(!data)list.textContent=T('Загрузка…','Loading…');
+  refresh.disabled=pick.disabled=true;
+  refresh.textContent=T('Загрузка…','Loading…');
+  updated.textContent=T('Запрашиваем журнал с роутера…','Fetching router history…');
+  updated.classList.remove('warn17');
   try{
-   data=await request17('recovery-log.cgi');
+   const [history,rows]=await Promise.all([request17('recovery-log.cgi',undefined,AbortSignal.timeout(15000)),readProfiles()]);
    if(!panel.isConnected)return;
-   labels=new Map(data.profiles.map(p=>[p.name,p.title||p.name]));
-   if(selected&&!labels.has(selected))labels.set(selected,selected);
-   pick.replaceChildren(new Option(T('Все профили','All profiles'),''));
-   for(const [id,title] of labels)pick.add(new Option(title,id));
-   pick.value=selected;render();
-  }catch{list.textContent=T('Не удалось загрузить журнал роутера','Could not load router history')}
-  finally{refresh.disabled=false}
+   profiles=rows.filter(p=>['normal','persistent'].includes(p.reconnect));
+   data=history;
+   if(!profiles.some(p=>p.name===selected))selected=(profiles.find(p=>p.active)||profiles[0])?.name||'';
+   pick.replaceChildren(...profiles.map(p=>new Option(p.title||p.name,p.name)));
+   pick.hidden=!profiles.length;
+   pick.value=selected;
+   render();
+   const current=signature();
+   updatedAt=T('Обновлено в ','Updated at ')+new Date().toLocaleTimeString(lang);
+   updated.textContent=updatedAt+
+    (current===previous&&selected?T(' · Новых событий нет',' · No new events'):'');
+   previous=current;
+  }catch{
+   updated.classList.add('warn17');
+   updated.textContent=data?T('Не удалось обновить журнал. Показаны прежние данные.','Refresh failed. Showing previous data.'):
+    T('Не удалось загрузить журнал роутера. Повторите попытку.','Could not load router history. Try again.');
+  }finally{refresh.disabled=false;pick.disabled=!profiles.length;refresh.textContent=reload}
  }
  function render(){
-  const summary=node('div','recoveryTotals17'),entries=data.events.filter(e=>!selected||e.name===selected);
-  const counters=Object.entries(data.totals).filter(([id])=>!selected||id===selected).map(([,v])=>v);
-  for(const [key,text] of [['incidents',T('Сбои','Incidents')],['restored',T('Восстановлено','Recovered')],['restarts',T('Перезапуски Xray','Xray restarts')]]){
-   const item=node('div');item.append(node('strong','',String(counters.reduce((n,r)=>n+r[key],0))),node('small','',text));summary.append(item);
+  const profile=profiles.find(p=>p.name===selected);
+  if(!profile){
+   list.replaceChildren(node('p','',T('Автовосстановление выключено для всех профилей. Включить его можно в меню «•••» у нужного VPN.','Auto-recovery is off for all profiles. Enable it in the VPN’s “•••” menu.')));
+   return;
   }
-  list.replaceChildren(summary);
+  const summary=node('div','recoveryTotals17'),entries=data.events.filter(e=>e.name===selected);
+  const counters=data.totals[selected]||{};
+  const scope=node('div','probeSummary17'),check=profile.check;
+  scope.append(node('b','',profile.active?T('VPN подключён','VPN connected'):T('Профиль не подключён','Profile disconnected')));
+  scope.append(node('small','muted17',profile.active?
+   T('Здесь отображаются сбои активного VPN и попытки восстановления.','This log shows active VPN outages and recovery attempts.'):
+   T('Автовосстановление начнётся при подключении. Отдельные проверки не меняют активный VPN и не входят в число сбоев.','Recovery starts when connected. Separate checks do not switch your VPN or count as outages.')));
+  if(check?.checked_at){
+   const kind=check.scope==='live'?T('Рабочий Xray','Running Xray'):T('Отдельная проверка','Separate check');
+   const result=check.available?T('доступен','reachable'):T('нет ответа','no response');
+   scope.append(node('small',check.available?'mint17':'warn17',kind+' · '+stamp(check.checked_at)+' · '+result));
+   const last=check.history?.filter(h=>h.ms===null&&h.at<check.checked_at).at(-1);
+   if(check.available&&last)
+    scope.append(node('small','muted17',T('Последняя проверка без ответа · ','Last check without a response · ')+stamp(last.at)));
+  }
+  for(const [key,text] of [['incidents',T('Сбои','Incidents')],['restored',T('Восстановлено','Recovered')],['restarts',T('Перезапуски Xray','Xray restarts')]]){
+   const item=node('div');item.append(node('strong','',String(counters[key]||0)),node('small','',text));summary.append(item);
+  }
+  list.replaceChildren(scope,summary);
   if(data.since)list.append(node('small','muted17',T('Итого с ','Totals since ')+stamp(data.since)));
   list.append(node('small','muted17',T('Последние 200 сбоев на роутере. Время местное. Попытка №1 — первая проверка после сбоя.','Last 200 router incidents. Local time. Attempt 1 is the first check after failure.')));
   if(!entries.length)list.append(node('p','',T('Сбоев в журнале нет','No incidents recorded')));
@@ -1009,7 +1010,7 @@ function recoveryLog17(host,selected,remember){
   for(const e of entries){
    const row=node('article'),ok=e.status==='restored';
    const headline=ok?T('Связь восстановлена с '+e.failed+'-й попытки','Connection restored on attempt '+e.failed):messages[e.status]||missing;
-   row.append(node('strong','',labels.get(e.name)||e.name),node('div',ok?'mint17':'warn17',headline));
+   row.append(node('strong','',profile.title||profile.name),node('div',ok?'mint17':'warn17',headline));
    row.append(node('small','',T('Сбой обнаружен · ','Failure detected · ')+stamp(e.start)));
    if(e.end!=null)row.append(node('small','',(ok?T('Связь восстановлена · ','Restored · '):T('Завершено · ','Ended · '))+stamp(e.end)));
    const details=[T('Перезапуски Xray · ','Xray restarts · ')+e.restarts];
@@ -1020,7 +1021,13 @@ function recoveryLog17(host,selected,remember){
    list.append(row);
   }
  }
- pick.onchange=()=>{selected=pick.value;remember(selected);if(data)render()};
+ pick.onchange=()=>{
+  selected=pick.value;
+  if(!data)return;
+  previous=signature();
+  if(!updated.classList.contains('warn17'))updated.textContent=updatedAt;
+  render();
+ };
  load();
 }
 // Copy only portable counters. Session IDs and raw Xray counters stay local.
@@ -1178,7 +1185,6 @@ function restorePreview(data){
    await loadProfiles();
   }catch(e){errors.push(e.message)}
   out.textContent=T('Сохранено ','Saved ')+ok+T(' · Пропущено ',' · Skipped ')+skip+T(' · Ошибок ',' · Errors ')+errors.length;
-  record(T('Импорт · ','Import · ')+out.textContent);
   for(const msg of errors)box.append(node('p','',msg));
   if(flags.channels)box.append(action(T('Проверить уведомления','Review notifications'),()=>{
    const fill=()=>{
@@ -1231,8 +1237,8 @@ function settings(){
    btn.disabled=true;
    out.dataset.state='pending';
    out.textContent=out===status?'…':T('Проверяем обновления…','Checking for updates…');
-   try{out.textContent=await fn();out.dataset.state='ok';record(out.textContent)}
-   catch(e){out.textContent=e.message;out.dataset.state='error';record(title+' · '+missing)}
+   try{out.textContent=await fn();out.dataset.state='ok'}
+   catch(e){out.textContent=e.message;out.dataset.state='error'}
    finally{btn.disabled=false}
   });
   return btn;
@@ -1266,7 +1272,7 @@ function settings(){
  ])details.append(node('p','',T(ru,en)));
  panel.append(details);
  const tools=node('div','tools17');
- tools.append(action(T('Журнал событий','Event log'),()=>log17()),action(T('Перезагрузить панель','Reload panel'),reload17));
+ tools.append(action(T('Журнал автовосстановления','Auto-recovery log'),()=>log17()),action(T('Перезагрузить панель','Reload panel'),reload17));
  panel.append(tools);
  openDrawer(pref.title,panel);
 }

@@ -177,6 +177,7 @@ editorSave.onclick = async () => {
 
     // The title is display metadata. Transliteration and stripping non-ASCII
     // characters used to collapse unrelated titles to the same filename.
+    const creating = !editingProfile;
     const id = editingProfile ? editingProfile.name : 'profile_' +
         Array.from(crypto.getRandomValues(new Uint8Array(12)), n=>n.toString(16).padStart(2,'0')).join('');
 
@@ -206,6 +207,7 @@ editorSave.onclick = async () => {
 
         dialog.close();
         await loadProfiles();
+        if (creating) await checkProfiles([id], false, true);
 
     } catch (e) {
         editorMessage.textContent = e.message;

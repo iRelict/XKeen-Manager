@@ -323,6 +323,34 @@ printf 'Status: 200 OK\r\n\r\n{"available":%s}\n' "$([ "$name" = down ] && echo 
     print("PASS one delayed retry for conflicts only, cancelled when autocheck is disabled")
 
 
+def test_idle_retry(stand):
+    enable_autocheck(stand)
+    work = stand.work
+    (work / "finish-probe").touch()
+    (work / CONFIGS / "04_outbounds.json").write_text('{}')
+    (work / HELPERS / "meta.json").write_text('{"profiles":{"fixture":{"reconnect":"normal"}}}')
+    stand.env['XKM_TEST_HTTP_STATUS'] = '503'
+    result = stand.sh('sh opt/etc/xkeen-manager/autocheck.sh')
+    assert result.returncode == 0, (result.stderr, result.stdout)
+    history = json.loads((work / RESULTS).read_text())['fixture']['history']
+    assert len(history) == 2 and all(r['ms'] is None for r in history), result.stdout
+    assert (work / "delays.log").read_text().splitlines() == ['retry']
+    assert not (work / "manual.log").exists()
+    stand.env['XKM_RETRY_AT'] = str(history[-1]['at'])
+    before = (work / 'curl.log').read_bytes()
+    shutil.copyfile(work / BACKUP, work / CONFIGS / '04_outbounds.json')
+    assert b'skipped' in stand.cgi('check.cgi').stdout
+    (work / CONFIGS / "04_outbounds.json").write_text('{}')
+    stand.env['XKM_RETRY_AT'] = '1'
+    assert b'skipped' in stand.cgi('check.cgi').stdout
+    assert (work / 'curl.log').read_bytes() == before
+    del stand.env['XKM_RETRY_AT']
+    stand.env['XKM_HOURLY_PASS'] = 'first'
+    (work / HELPERS / "meta.json").write_text('{"profiles":{"fixture":{"reconnect":"off"}}}')
+    assert b'retryAt' not in stand.cgi('check.cgi').stdout
+    print('PASS one idle retry, cancelled on switch or newer result, no VPN restart')
+
+
 def test_autocheck_slots(stand):
     enable_autocheck(stand)
     (stand.work / HELPERS / "failover.json").write_text('{"enabled":true,"primary":"office"}')
@@ -456,7 +484,7 @@ def main():
     tools = (*map(Path, binaries), args.msys_tools, args.repo)
     tests = [test_baseline] if args.baseline else [
         test_parallel_switch, test_scheduled_priority, test_scheduled_writer, test_wait_limit, test_wait_success,
-        test_autocheck_retry, test_autocheck_slots, test_result_during_write,
+        test_autocheck_retry, test_idle_retry, test_autocheck_slots, test_result_during_write,
         test_live, test_stale_result,
     ]
     for test in tests:

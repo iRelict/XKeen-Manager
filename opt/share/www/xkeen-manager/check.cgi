@@ -123,7 +123,21 @@ check_path() {
         reply "409 Conflict" "Для этого профиля нет активного туннеля с диагностикой"
     fi
 }
+# Only an inactive profile may get an extra hourly check. A newer result,
+# a changed profile or a switch to this VPN cancels the queued retry.
+idle_recovery() {
+    [ "$scope" = fresh ] &&
+    [ -f "$DIR/autocheck.enabled" ] &&
+    ! { pidof xray >/dev/null 2>&1 && cmp -s "$file" /opt/etc/xray/configs/04_outbounds.json; } &&
+    jq -e --arg n "$name" '.profiles[$n].reconnect | IN("normal","persistent")' "$DIR/meta.json" >/dev/null 2>&1
+}
 check_path start
+if [ -n "${XKM_RETRY_AT:-}" ]; then
+    idle_recovery && jq -e --arg n "$name" --arg hash "$fingerprint" --arg at "$XKM_RETRY_AT" '
+        .[$n] | .available==false and .scope=="fresh" and .fingerprint==$hash and
+        (.checked_at|tostring)==$at' "$RESULTS" >/dev/null 2>&1 ||
+        reply "200 OK" "skipped"
+fi
 initial="$scope/$session"
 
 # Both locks are held. Concurrent tabs either see a busy probe or reuse its result.
@@ -264,6 +278,7 @@ acquire 9 10 ||
     reply "409 Conflict" "Профиль изменён во время проверки, результат пропущен"
 
 check_path finish
+if [ -n "${XKM_RETRY_AT:-}" ]; then idle_recovery || reply "200 OK" "skipped"; fi
 [ "$initial" = "$scope/$session" ] ||
     reply "409 Conflict" "Сеанс Xray изменился, результат пропущен"
 
@@ -276,6 +291,7 @@ if [ "$dashboard" = true ]; then
     dashboard_allowed || reply "200 OK" "skipped"
 fi
 
+checked_at=$(date +%s)
 tmp=$(mktemp "$DIR/.results.XXXXXX") ||
     reply "500 Internal Server Error" "Ошибка создания файла"
 
@@ -285,7 +301,7 @@ jq --arg name "$name" \
    --argjson started_at "$started" \
    --argjson available "$available" \
    --argjson latency "$latency" \
-   --argjson checked_at "$(date +%s)" \
+   --argjson checked_at "$checked_at" \
    '(.[$name] | if .fingerprint==$fingerprint then (.history // []) else [] end) as $old |
    .[$name] = {
        scope:$scope,session:$session,
@@ -312,5 +328,10 @@ if [ "$scope" = live ] && [ "$available" = false ] && [ -z "${XKM_PROBE_PRIORITY
    jq -e --arg n "$name" '.profiles[$n].reconnect | IN("normal","persistent")' "$DIR/meta.json" >/dev/null; then
     nohup "$DIR/reconnect.sh" --wake "$name" "$session" </dev/null >/dev/null 2>&1 8>&- 9>&- &
 fi
-jq -n --argjson available "$available" --arg fingerprint "$fingerprint" \
-   '{message:"Проверка завершена",available:$available,fingerprint:$fingerprint}'
+retry_at=null
+if [ "${XKM_HOURLY_PASS:-}" = first ] && [ "$available" = false ] && idle_recovery; then
+    retry_at=$checked_at
+fi
+jq -n --argjson available "$available" --arg fingerprint "$fingerprint" --argjson retry "$retry_at" \
+   '{message:"Проверка завершена",available:$available,fingerprint:$fingerprint} +
+    (if $retry then {retryAt:$retry} else {} end)'

@@ -293,6 +293,10 @@ async function run(browser) {
         const name=file+url.search;
         calls.push(name);
         if (req.method()==='POST') sent.push([name,req.postDataJSON()]);
+        if(file==='metadata.cgi'&&req.method()==='POST'){
+            const data=req.postDataJSON();
+            if(data.field==='reconnect')responses['profiles.cgi'].find(p=>p.name===data.name).reconnect=data.value;
+        }
         if(file==='live.cgi'){
             if(req.method()==='GET')return route.fulfill({json:{state:probeState}});
             const data=req.postDataJSON();
@@ -340,6 +344,8 @@ async function run(browser) {
         const switches={telegram:{enabled:telegram},smtp:{enabled:smtp}};
         responses['failover-notifications.cgi?summary']=switches;
         Object.assign(responses['failover-notifications.cgi'],switches);
+        responses['profiles.cgi'][0].reconnect='off';
+        responses['profiles.cgi'][1].reconnect='normal';
         await page.goto(origin+file+'?xkm-language='+lang);
         const off=en?'Off':'Выключено';
         await page.waitForFunction(off=>{
@@ -501,19 +507,44 @@ async function run(browser) {
         }
         await page.keyboard.press('Escape');
         await page.getByRole('button',{name:en?'Panel settings':'Настройки панели',exact:true}).click();
-        await page.getByRole('button',{name:en?'Event log':'Журнал событий',exact:true}).click();
+        await page.getByRole('button',{name:en?'Auto-recovery log':'Журнал автовосстановления',exact:true}).click();
         const log=page.locator('dialog[open] .recoverLog17');
         await log.locator('article').first().waitFor();
-        assert.equal(await log.locator('article').count(),2);
-        assert.deepEqual(await log.locator('strong').first().textContent(),'5');
-        await log.locator('select').selectOption('A');
+        assert.deepEqual(await log.locator('option').allTextContents(),['Alpha','Beta']);
+        assert.equal(await log.locator('select').inputValue(),'A');
         assert.equal(await log.locator('article').count(),1);
         assert.match(await log.locator('article').innerText(),/3-й попытки|attempt 3/);
         assert.match(await log.locator('article').innerText(),/00:01:02/);
         assert.deepEqual(await log.locator('.recoveryTotals17 strong').allTextContents(),['4','3','2']);
         assert(await page.locator('dialog[open]').evaluate(e=>e.scrollWidth<=e.clientWidth));
-        await page.getByRole('button',{name:en?'Panel session':'Сеанс панели',exact:true}).click();
-        assert.equal(await log.count(),0);
+        assert.equal(await page.getByRole('button',{name:en?'Panel session':'Сеанс панели',exact:true}).count(),0);
+        const refreshLog=log.getByRole('button',{name:en?'Refresh':'Обновить',exact:true});
+        const callsBefore=calls.length;
+        await refreshLog.click();
+        await log.locator('.logRefresh17').filter({hasText:/Новых событий нет|No new events/}).waitFor();
+        assert(calls.slice(callsBefore).includes('recovery-log.cgi'));
+        const beta=responses['profiles.cgi'][1],savedCheck=beta.check;
+        beta.check={available:true,checked_at:1701000550,scope:'fresh',history:[{ms:null,at:1701000500},{ms:421,at:1701000550}]};
+        await log.locator('select').selectOption('B');
+        await refreshLog.click();
+        await log.locator('.probeSummary17').filter({hasText:/Последняя проверка без ответа|Last check without a response/}).waitFor();
+        assert.match(await log.locator('.probeSummary17').innerText(),/не подключён|disconnected/);
+        assert.deepEqual(await log.locator('.recoveryTotals17 strong').allTextContents(),['1','0','0']);
+        beta.check=savedCheck;
+        beta.reconnect='off';
+        await refreshLog.click();
+        await log.locator('option').nth(1).waitFor({state:'detached'});
+        assert.deepEqual(await log.locator('option').allTextContents(),['Alpha']);
+        assert.equal(await log.locator('select').inputValue(),'A');
+        await page.route(origin+'recovery-log.cgi',r=>r.fulfill({status:503,json:{}}),{times:1});
+        await refreshLog.click();
+        await log.locator('.logRefresh17.warn17').waitFor();
+        assert.equal(await log.locator('article').count(),1);
+        responses['profiles.cgi'][0].reconnect='off';
+        await refreshLog.click();
+        await log.locator('p').filter({hasText:/выключено для всех|off for all/}).waitFor();
+        assert.equal(await log.locator('option').count(),0);
+        assert.equal(await log.locator('article').count(),0);
         const beforeSettings=calls.length;
         await page.getByRole('button',{name:en?'Settings':'К настройкам',exact:true}).click();
         const installed=fs.readFileSync(path.join(www,file),'utf8').match(/class="manager-version">([^<]+)/)[1];
@@ -679,7 +710,7 @@ async function run(browser) {
     console.log('PASS release notes, defer, skip, explicit consent and rollback');
 
     await page.goto(origin+'index.html?xkm-language=ru');
-    const ids=[];
+    const ids=[],createStart=sent.length;
     for(const title of ['🇩🇪 Германия 2','Польша 2']){
         await page.evaluate(()=>openAddProfile());
         await page.evaluate(({title,link})=>{
@@ -700,6 +731,8 @@ async function run(browser) {
         return editorSave.onclick();
     });
     const hy=sent.filter(([file,p])=>file==='configs.cgi'&&p.action==='create').at(-1)[1];
+    assert.deepEqual(sent.slice(createStart).filter(([f])=>f==='check.cgi'||f==='control.cgi'),
+        [...ids,hy.name].map(name=>['check.cgi',{name}]));
     assert.equal(hy.config.outbounds[1].protocol,'hysteria');
     assert.equal(hy.config.outbounds[1].streamSettings.finalmask.udp[0].settings.password,'testmask');
     await page.evaluate(()=>{
