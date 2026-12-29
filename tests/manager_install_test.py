@@ -109,7 +109,7 @@ def clean_install(stand):
         stand.cgi(name, "403 Forbidden", REMOTE_USER="")
     assert stand.cgi("routing-profiles-v140.cgi") == {"profiles": []}
     assert stand.cgi("profiles.cgi")[0]["name"] == "local"
-    assert stand.cgi("autocheck.cgi") == {"enabled": False}
+    assert stand.cgi("autocheck.cgi") == {"enabled": False, "interval": 60, "managed": False}
     stand.run("install", stand.template, error="Existing manager detected")
 
 
@@ -176,7 +176,7 @@ def update(stand, legacy):
     }, added
     assert stand.cgi("routing-profiles-v140.cgi") == read(stand.fixture / "routing-profiles.json")
     assert stand.cgi("profiles.cgi")[0]["title"] == "Original title"
-    assert stand.cgi("autocheck.cgi") == {"enabled": True}
+    assert stand.cgi("autocheck.cgi") == {"enabled": True, "interval": 60, "managed": False}
 
 
 AD_FILE = "geosite_v2fly.dat"

@@ -280,7 +280,7 @@ document.addEventListener('visibilitychange',readGuard);
 document.addEventListener('xkm-probe-finished',()=>{if(guardState?.mode==='strict')readGuard()});
 setInterval(readGuard,60000);
 setTimeout(readGuard,0);
-auto.classList.add('auto17');toolbar.replaceChildren(auto,check,refresh);
+auto.classList.add('auto17');toolbar.replaceChildren(auto,q('.interval17',toolbar),check,refresh);
 refresh.title=refresh.textContent;refresh.textContent='↻';refresh.setAttribute('aria-label',refresh.title);
 vpn.replaceChildren(heading,dashboard,tiles,statusNode,shell);
 const footer=node('footer','between17');footer.append(node('span','','XKeen Manager · '+managerVersion),node('span','',location.host));document.body.append(footer);
@@ -1122,7 +1122,7 @@ async function snapshot17(){
  const {options,custom,assignments,enabled}=live;
  const notifications={routerName:channels.routerName||'',telegram:{chat_id:channels.telegram?.chat_id||''},smtp:{}};
  for(const k of ['host','port','interface','tls','username','from','to'])notifications.smtp[k]=channels.smtp?.[k]??'';
- return {format:'xkm-1.7',traffic:await trafficSnapshot(),killSwitch:{mode:guard.mode},notifications,created:new Date().toISOString(),vpn,profiles:routes.profiles,live:{options,custom,assignments,enabled},lists:lists.lists,failover:fail.config,auto:auto.enabled,lang,period:period.value};
+ return {format:'xkm-1.7',traffic:await trafficSnapshot(),killSwitch:{mode:guard.mode},notifications,created:new Date().toISOString(),vpn,profiles:routes.profiles,live:{options,custom,assignments,enabled},lists:lists.lists,failover:fail.config,auto:auto.enabled,autoInterval:auto.managed?auto.interval:undefined,lang,period:period.value};
 }
 async function download17(){
  const json=JSON.stringify(await snapshot17()),a=node('a');
@@ -1206,7 +1206,9 @@ function restorePreview(data){
    if(flags.automation){
     const f=data.failover;
     if(f&&typeof f.enabled==='boolean')await step('Failover',()=>request17('failover.cgi',f));
+    if(Number.isInteger(data.autoInterval))await step('Interval',()=>request17('autocheck.cgi',{interval:data.autoInterval}));
     if(typeof data.auto==='boolean')await step('Auto',()=>request17('autocheck.cgi',data.auto?'1':'0'));
+    window.dispatchEvent(new Event('xkm-auto-refresh'));
    }
    if(flags.guard){
     try{

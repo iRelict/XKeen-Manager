@@ -367,39 +367,80 @@ async function checkProfiles(names, afterConnect = false, afterCreate = false) {
     button.disabled = true;
     document.querySelector('.toolbar').appendChild(button);
 
-    let enabled = false;
+    const ru = document.documentElement.lang === 'ru';
+    const form = document.createElement('form');
+    form.className = 'interval17';
+    const label = document.createElement('label');
+    const input = document.createElement('input');
+    const save = document.createElement('button');
+    const status = document.createElement('span');
+    const hint = ru ? 'Интервал обхода VPN от 5 до 1440 минут. Мониторинг активного VPN не изменится.'
+                    : 'Check profiles every 5 to 1440 minutes. Active VPN monitoring is independent.';
+    Object.assign(input,{type:'number',min:'5',max:'1440',step:'1',required:true,disabled:true,
+                         inputMode:'numeric',id:'autoMinutes',title:hint});
+    input.setAttribute('aria-label',ru?'Интервал автопроверки в минутах':'Automatic check interval in minutes');
+    label.append(ru?'Каждые ':'Every ',input,ru?' мин':' min');
+    save.type='submit';
+    save.hidden=true;
+    save.textContent=ru?'Сохранить':'Save';
+    status.setAttribute('role','status');
+    form.append(label,save,status);
+    button.after(form);
 
-    async function update(method = 'GET', body) {
+    let enabled, saved, timer;
+    function message(text, error=false) {
+        clearTimeout(timer);
+        status.textContent=text;
+        status.classList.toggle('error',error);
+        if (!error && text) timer=setTimeout(()=>{status.textContent=''},2500);
+    }
+    function changed() {
+        save.hidden=input.value===String(saved);
+        message('');
+    }
+    input.oninput=changed;
+    input.onkeydown=e=>{
+        if(e.key==='Escape'){input.value=saved;changed()}
+    };
+    form.onsubmit=e=>{
+        e.preventDefault();
+        if (!input.disabled && !save.hidden && input.reportValidity())
+            update(JSON.stringify({interval:input.valueAsNumber}));
+    };
+
+    let managed=false;
+    async function update(body) {
         try {
-            button.disabled = true;
-
+            button.disabled=input.disabled=save.disabled=true;
             const response = await fetch('autocheck.cgi', {
-                method,
-                body,
-                cache: 'no-store',
-                headers: {'X-XKeen-Manager': '1'}
+                method:body===undefined?'GET':'POST', body, cache:'no-store',
+                headers:{'X-XKeen-Manager':'1'}
             });
-
             if (!response.ok) throw new Error(response.status);
-
-            const data = await response.json();
-            enabled = data.enabled;
-
-            button.textContent = enabled
-                ? xkmT("automatic_checks_on")
-                : xkmT("automatic_checks_off");
-
-            button.style.color = enabled ? '#28df71' : '#99a7b8';
-            button.setAttribute('aria-pressed', String(enabled));
-            button.title = xkmT("automatic_check_once_an_hour");
+            const data=await response.json();
+            const editing=!save.hidden && (body==='1'||body==='0');
+            managed=data.managed===true;
+            enabled=data.enabled;
+            saved=data.interval;
+            button.textContent=xkmT(enabled?'automatic_checks_on':'automatic_checks_off');
+            button.style.color=enabled?'#28df71':'#99a7b8';
+            button.setAttribute('aria-pressed',String(enabled));
+            button.title=hint;
+            label.hidden=!managed;
+            if(!editing){input.value=saved;changed()}
+            if(!managed) message(ru?'Расписание задаётся в cron':'Scheduled by cron',true);
+            else if(body?.startsWith('{')) message(ru?'Сохранено':'Saved');
         } catch (e) {
-            button.textContent = xkmT("automatic_checks_error");
+            if (enabled===undefined) button.textContent=xkmT('automatic_checks_error');
+            message(ru?'Не удалось обновить настройки':'Could not update settings',true);
         } finally {
-            button.disabled = false;
+            button.disabled=save.disabled=false;
+            input.disabled=!managed;
         }
     }
 
-    button.onclick = () => update('POST', enabled ? '0' : '1');
+    button.onclick=()=>update(enabled===undefined?undefined:enabled?'0':'1');
+    window.addEventListener('xkm-auto-refresh',()=>update());
     update();
 })();
 

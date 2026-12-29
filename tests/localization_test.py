@@ -29,14 +29,14 @@ SOURCES = {"installed": [
      "size": 1024, "modified": STAMP,
      "metadata": {"source": "url", "description": "Универсальная база доменных категорий"}},
 ]}
-PROFILE = {"name": "fixture", "title": "Сохранить", "comment": "Профиль обновлён", "active": True,
+PROFILE = {"name": "fixture", "title": "Сохранить", "comment": "Профиль обновлён", "active": True, "serverTime": STAMP,
            "check": {"available": True, "latency": 1234, "checked_at": STAMP}}
 RESPONSES = {
     "profiles.cgi": [PROFILE],
     "routing-v140.cgi": ROUTING,
     "routing-profiles-v140.cgi": {"profiles": []},
     "sources-v140.cgi": SOURCES,
-    "autocheck.cgi": {"enabled": False},
+    "autocheck.cgi": {"enabled": False, "managed": True, "interval": 60},
     "user-lists-v140.cgi": {"lists": []},
     "traffic.cgi": {},
 }

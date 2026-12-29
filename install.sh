@@ -45,10 +45,15 @@ first_state=$manager/first-run.pending
 outbound=$conf/04_outbounds.json
 first_run=no
 automatic=no
+migrate_tick=no
 if [ "$action" = auto ]; then
     automatic=yes
     . "$package/tools/auto.sh"
     prepare_auto "$@"
+elif [ "$action" = update ] && [ -x "$prefix/bin/crontab" ] &&
+    grep -Fqx '0 * * * * /opt/etc/xkeen-manager/autocheck.sh >/dev/null 2>&1 # xkm-auto' "$prefix/var/spool/cron/crontabs/root" 2>/dev/null; then
+    . "$package/tools/auto.sh"
+    migrate_tick=yes
 fi
 
 for command in jq flock; do
@@ -84,7 +89,7 @@ cleanup() {
     trap - EXIT
     trap '' HUP INT TERM
     [ -z "$pending" ] || rm -f "$pending"
-    if [ "$automatic" = yes ]; then auto_finish || rollback_failed=yes; fi
+    if [ "$automatic" = yes ] || [ "$migrate_tick" = yes ]; then auto_finish || rollback_failed=yes; fi
     if [ "$committed" = no ] && [ -s "$work/started" ]; then
         while IFS= read -r path; do
             if [ -f "$work/backup/$path" ]; then
@@ -520,9 +525,20 @@ if [ "$automatic" = yes ]; then
     if [ -d "$work/backup" ]; then cp -Rp "$work/backup" "$saved/files"; fi
 fi
 
+if [ "$migrate_tick" = yes ]; then
+    [ ! -L "$cronfile" ] || fail 'Проверьте ссылку crontab.'
+    read_cron "$work/root.before"
+    [ "$(tail -c 1 "$work/root.before" | wc -l)" -eq 1 ] || fail 'Проверьте конец crontab.'
+    [ "$(awk '$6=="/opt/etc/xkeen-manager/autocheck.sh"{n++} END{print n+0}' "$work/root.before")" -eq 1 ] ||
+        fail 'Проверьте задания автопроверки в crontab.'
+    cp "$work/root.before" "$work/root.after"
+    upgrade_autocheck
+fi
+
 # The panel retains the exact files the transaction can replace.
 if [ -n "${XKM_PANEL_BACKUP:-}" ]; then
     [ "$action" = update ] && [ -d "$XKM_PANEL_BACKUP" ] || fail 'Invalid backup directory'
+    if [ "$migrate_tick" = yes ]; then cp "$work/root.before" "$XKM_PANEL_BACKUP/crontab"; fi
     cp "$work/files" "$XKM_PANEL_BACKUP/manifest"
     cp -Rp "$work/backup" "$XKM_PANEL_BACKUP/files"
 fi
@@ -546,6 +562,8 @@ if [ "$automatic" = yes ]; then
     fi
     activate_schedule
     echo 'Вход: admin. HTTPS и расписание проверены.'
+elif [ "$migrate_tick" = yes ]; then
+    publish_schedule
 fi
 # Keep rollback armed until all files and a read-only CGI have been checked.
 if [ -n "${XKM_PANEL_BACKUP:-}" ]; then

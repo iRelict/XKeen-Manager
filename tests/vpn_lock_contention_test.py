@@ -422,6 +422,53 @@ def test_manual_series(stand):
     print('PASS manual retry state, free locks, no transient red result, stale tokens and new session')
 
 
+def test_interval(stand):
+    work = stand.work
+    api = work / WEB / "autocheck.cgi"
+    api.write_text(localize((ROOT / WEB / "autocheck.cgi").read_text()))
+    cron = work / "opt/var/spool/cron/crontabs/root"
+    cron.parent.mkdir(parents=True)
+    cron.write_text("* * * * * ./opt/etc/xkeen-manager/autocheck.sh --tick >/dev/null 2>&1 # xkm-auto\n")
+    def request(body="", status=200):
+        env = dict(stand.env, REMOTE_USER="admin", HTTP_X_XKEEN_MANAGER="1", HTTP_HOST="test",
+                   XKM_ALLOWED_HOST="test", REQUEST_METHOD="POST" if body else "GET", CONTENT_LENGTH=str(len(body)))
+        result = subprocess.run([stand.shell, api], input=body, text=True, capture_output=True,
+                                cwd=work, env=env, check=True)
+        assert result.stdout.startswith(f"Status: {status} "), (result.stdout,result.stderr)
+        return json.loads(result.stdout.split("\n\n")[1])
+    assert request()==dict(enabled=True,interval=60,managed=True)
+    shell_script(work/"bin/date",'case "$1" in +%M) cat minute;; +%s) cat now;; *) exit 1;; esac')
+    shell_script(work/WEB/"check.cgi", "echo 'Status: 200 OK'")
+    def tick(minute, expected, elapsed=0):
+        (work/'minute').write_text(f"{minute:02d}\n")
+        (work/'now').write_text(f"{1800000000+elapsed*60}\n")
+        p=stand.sh("sh opt/etc/xkeen-manager/autocheck.sh --tick")
+        assert p.returncode==0 and (b"fixture: OK" in p.stdout)==expected, (p.stdout,p.stderr)
+    tick(0,True)
+    tick(5,False)
+    assert request('{"interval":5}')['interval']==5
+    for bad in ['0x','-1','{}','{"interval":4}','{"interval":5.5}','{"interval":"5"}','{"interval":1441}','{"interval":7,"enabled":false}']:
+        request(bad,400)
+    assert request()['interval']==5
+    tick(8,False)
+    tick(10,True)
+    p=stand.sh("exec 7>opt/var/run/xkeen-manager-autocheck.flock; flock 7; sh opt/etc/xkeen-manager/autocheck.sh --tick")
+    assert p.returncode==0 and not p.stdout
+    request('0')
+    tick(15,False)
+    assert request('1')['interval']==5
+    assert request('{"interval":17}')['interval']==17
+    tick(0,False,16)
+    tick(1,True,17)
+    assert request('{"interval":1440}')['interval']==1440
+    tick(0,False,60)
+    tick(0,True,17+1440)
+    cron.write_text('12 * * * * ./opt/etc/xkeen-manager/autocheck.sh\n')
+    request('{"interval":5}',409)
+    assert request()==dict(enabled=True,interval=1440,managed=False)
+    print("PASS minute schedule, validation, toggle, independent external cron")
+
+
 def test_autocheck_slots(stand):
     enable_autocheck(stand)
     (stand.work / HELPERS / "failover.json").write_text('{"enabled":true,"primary":"office"}')
@@ -614,7 +661,7 @@ def main():
     tools = (*map(Path, binaries), args.msys_tools, args.repo)
     tests = [test_baseline] if args.baseline else [
         test_parallel_switch, test_scheduled_priority, test_scheduled_writer, test_wait_limit, test_wait_success,
-        test_autocheck_retry, test_profile_series, test_manual_series, test_autocheck_slots, test_result_during_write,
+        test_autocheck_retry, test_profile_series, test_manual_series, test_interval, test_autocheck_slots, test_result_during_write,
         test_live_overlap, test_live, test_stale_result,
     ]
     for test in tests:

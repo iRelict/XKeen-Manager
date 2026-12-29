@@ -438,3 +438,10 @@ dialog .plot17{height:115px}
 .recoverLog17 .probeSummary17{padding:12px 14px;background:#1c252e;border-radius:10px;overflow-wrap:anywhere}
 .recoverLog17 .probeSummary17 small{margin-top:5px}
 .recoverLog17 .probeSummary17 b{font-size:14px}
+
+.x17 .interval17,.x17 .interval17 label:not([hidden]){display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin:0;font-size:13px;color:#b4bfd0}
+.x17 .interval17 [hidden]{display:none}
+.x17 .interval17 input{width:5.5em;min-width:0;padding:7px 8px;font-size:13px;text-align:center}
+.x17 .interval17 button,.x17 .interval17 [role=status]{color:var(--mint)}
+.x17 .interval17 [role=status]:empty{display:none}
+.x17 .interval17 .error[role=status]{color:#ffca81}

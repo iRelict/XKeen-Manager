@@ -5,6 +5,30 @@ umask 077
 set -f
 
 WEB=/opt/share/www/xkeen-manager
+DIR=/opt/etc/xkeen-manager
+[ -f "$DIR/autocheck.enabled" ] || exit 0
+
+# Only the managed cron tick uses the interval. A direct run remains a one-off sweep.
+if [ "${1:-}" = --tick ]; then
+    period=60
+    anchor=0
+    if [ -f "$DIR/autocheck.interval" ]; then
+        read -r period anchor < "$DIR/autocheck.interval" || exit 1
+        case "$period" in ''|0*|*[!0-9]*) exit 1;; esac
+        case "$anchor" in ''|0[0-9]*|*[!0-9]*) exit 1;; esac
+        [ "$period" -ge 5 ] && [ "$period" -le 1440 ] && [ "$anchor" -ge 0 ] || exit 1
+    fi
+    if [ $((60 % period)) -eq 0 ]; then
+        # Preserve the local top of hour, including half-hour time zones.
+        minute=$(date +%M) || exit 1
+        minute=$((1$minute - 100))
+    else
+        now=$(date +%s) || exit 1
+        minute=$((now / 60 - anchor))
+        [ "$minute" -gt 0 ] || exit 0
+    fi
+    [ $((minute % period)) -eq 0 ] || exit 0
+fi
 
 exec 8>/opt/var/run/xkeen-manager-autocheck.flock || exit 1
 flock -n 8 || exit 0

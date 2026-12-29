@@ -88,6 +88,7 @@ read_root "$before" || fail 'Ошибка чтения crontab.'
 [ ! -s "$before" ] || [ "$(tail -c 1 "$before" | wc -l)" -eq 1 ] ||
     fail 'В конце crontab нет переноса строки.'
 awk '
+    $0=="* * * * * /opt/etc/xkeen-manager/autocheck.sh --tick >/dev/null 2>&1 # xkm-auto" {next}
     NF==10 && $6 ~ /^\/opt\/etc\/xkeen-manager\/(failover|autocheck|traffic)\.sh$/ &&
         $7==">/dev/null" && $8=="2>&1" && $9=="#" && $10=="xkm-auto" {next}
     {print}

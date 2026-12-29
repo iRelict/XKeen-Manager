@@ -290,7 +290,7 @@ async function run(browser) {
                   :{protocol:'VLESS',transport:'TCP',security:'REALITY'},check:{available:true,history:[],latency:48}})),
         'traffic.cgi':{date:'2026-12-27',weekStart:'2026-12-21',last7Start:'2026-12-21',last30Start:'2026-11-28',hours:{'10':{down:1,up:0}},
             profiles:{A:{today:{down:1,up:0},week:{down:3,up:0},last7:{down:3,up:0},month:{down:6,up:0},last30:{down:10,up:0},total:{down:10,up:0}}},
-            days:{'2026-11-30':{down:4,up:0},'2026-12-04':{down:3,up:0},'2026-12-26':{down:2,up:0},'2026-12-27':{down:1,up:0}}},'autocheck.cgi':{enabled:true},
+            days:{'2026-11-30':{down:4,up:0},'2026-12-04':{down:3,up:0},'2026-12-26':{down:2,up:0},'2026-12-27':{down:1,up:0}}},'autocheck.cgi':{enabled:true,managed:true,interval:60},
         'routing-v140.cgi':{...live,available,rules:[],catalog:available.map(ref=>({ref,name:ref.split(':')[2],kind:'domain'})),adCategories:[],assignments:{vpn:[ref],direct:[],block:[],ads:[]}},
         'routing-profiles-v140.cgi':{profiles:[]},'user-lists-v140.cgi':{lists:[]},'sources-v140.cgi':{installed:[]},
         'failover.cgi':{config:{enabled:true,autoReturn:true,primary:'A',reserve:'B'},status:{code:'primary_healthy'}},
@@ -314,6 +314,11 @@ async function run(browser) {
         const name=file+url.search;
         calls.push(name);
         if (req.method()==='POST') sent.push([name,req.postDataJSON()]);
+        if(file==='autocheck.cgi'&&req.method()==='POST'){
+            const body=req.postDataJSON();
+            if(typeof body==='number')responses[file].enabled=!!body;
+            else responses[file].interval=body.interval;
+        }
         if(file==='metadata.cgi'&&req.method()==='POST'){
             const data=req.postDataJSON();
             if(data.field==='reconnect')responses['profiles.cgi'].find(p=>p.name===data.name).reconnect=data.value;
@@ -374,6 +379,21 @@ async function run(browser) {
             return fail && (fail.textContent.includes('Alpha')||fail.textContent===off)
                 && note && (note.textContent===off||note.textContent.includes('SMTP')||note.textContent==='Telegram');
         },off);
+        const periodInput=page.locator('#autoMinutes');
+        await page.waitForFunction(()=>document.querySelector('#autoMinutes')?.value==='60');
+        await periodInput.fill('4');
+        await page.locator('.interval17 button').click();
+        assert.equal(responses['autocheck.cgi'].interval,60);
+        await periodInput.fill('5');
+        await periodInput.press('Enter');
+        await page.locator('.interval17 button').waitFor({state:'hidden'});
+        assert.equal(responses['autocheck.cgi'].interval,5);
+        await page.locator('.auto17').click();
+        await page.waitForSelector('.auto17[aria-pressed=false]');
+        assert.equal(await periodInput.inputValue(),'5');
+        await page.locator('.auto17').click();
+        await page.waitForSelector('.auto17[aria-pressed=true]');
+        responses['autocheck.cgi'].interval=60;
         const rowB=page.locator('#profiles tr').nth(1);
         const statusTexts=await rowB.evaluate(row=>{
             const saved=row.profileData;

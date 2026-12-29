@@ -186,7 +186,18 @@ def fresh(s):
     assert 'Продолжить?' not in updated and 'Чтобы продолжить' not in updated
     assert 'HTTPS и расписание проверены.' in updated
     assert snapshot(before) == before, [str(k.relative_to(s.work)) for k,v in before.items() if not k.exists() or k.read_bytes()!=v]
-    print('PASS clean HTTPS-only, dependency, port conflict, cron and repeat')
+    tick = '* * * * * /opt/etc/xkeen-manager/autocheck.sh --tick >/dev/null 2>&1 # xkm-auto'
+    old = '0 * * * * /opt/etc/xkeen-manager/autocheck.sh >/dev/null 2>&1 # xkm-auto'
+    expected = cron.read_text()
+    assert tick in expected
+    period = s.work/MANAGER/'autocheck.interval'
+    period.write_text('5 30000000\n')
+    for cmd in ('update', 'auto'):
+        cron.write_text(expected.replace(tick, old))
+        run(s, cmd, answers='1\n' if cmd=='auto' else '')
+        assert cron.read_text() == expected
+        assert period.read_text() == '5 30000000\n'
+    print('PASS clean HTTPS-only, dependency, port conflict, managed tick upgrade and repeat')
 
 
 def remove_auto(s):

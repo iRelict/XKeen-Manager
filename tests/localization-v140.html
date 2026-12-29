@@ -53,6 +53,10 @@
         assert(row.querySelector('.name').value === 'Сохранить' &&
             row.cells[6].querySelector('input').value === 'Профиль обновлён',
             'User profile name and comment remain verbatim');
+        const interval = doc.querySelector('#autoMinutes');
+        assert(interval && interval.value === '60' && interval.getAttribute('aria-label') ===
+            (language === 'ru' ? 'Интервал автопроверки в минутах' : 'Automatic check interval in minutes'),
+            'Scheduled interval uses the selected language');
         const locale = language === 'ru' ? 'ru-RU' : 'en-US';
         assert(row.cells[5].textContent === (1234).toLocaleString(locale) + (language === 'ru' ? ' мс' : ' ms'),
             'Latency follows the active number locale');
@@ -134,10 +138,22 @@
             'The active navigation button indicates the current page');
         const first = bounds(doc.querySelector('.xkm-nav button:first-child'));
         const last = bounds(doc.querySelector('.xkm-nav button:last-child'));
-        assert(first.left >= bounds(doc.querySelector("header h1")).right && last.right <= bounds(doc.querySelector(".language-picker")).left,
-            'Tab group fits between the header controls');
-        assert(Math.abs(bounds(header).top) <= 1 && Math.abs(bounds(actions).top - bounds(header).bottom) <= 1,
-            'The header and routing actions remain pinned at the bottom of the page');
+        const heading = bounds(doc.querySelector("header h1")), picker = bounds(doc.querySelector(".language-picker"));
+        if (view.matchMedia('(max-width:790px)').matches) {
+            assert(first.top >= Math.max(heading.bottom, picker.bottom) - 1 &&
+                first.left >= 0 && last.right <= doc.documentElement.clientWidth + 1,
+                'Mobile tabs fit on their own row below the header controls');
+        } else {
+            assert(first.left >= heading.right && last.right <= picker.left,
+                'Tab group fits between the header controls');
+        }
+        assert(Math.abs(bounds(header).top) <= 1, 'The header stays pinned');
+        if (view.matchMedia('(max-width:790px)').matches) {
+            assert(view.getComputedStyle(actions).position==='static', 'Mobile actions scroll with content');
+            view.scrollTo(0, 0);
+        } else {
+            assert(Math.abs(bounds(actions).top - bounds(header).bottom) <= 1, 'Desktop actions stay pinned');
+        }
         for (const selector of ['.routing-save', '.routing-profile-save', '.routing-close']) {
             const node = actions.querySelector(selector);
             assert(node && bounds(node).left >= -1 && bounds(node).top >= bounds(header).bottom - 1 &&

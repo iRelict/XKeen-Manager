@@ -370,7 +370,7 @@ prepare_schedule() {
     for job in failover autocheck traffic; do
         case "$job" in
             failover) interval='* * * * *';;
-            autocheck) interval='0 * * * *';;
+            autocheck) interval='* * * * *';;
             traffic) interval='*/5 * * * *';;
         esac
         path="/opt/$manager/$job.sh"
@@ -379,11 +379,24 @@ prepare_schedule() {
             { sub(/[[:space:]]+#.*/, ""); for(i=1;i<=NF;i++) if($i==cmd) {n++;break} }
             END{print n+0}' "$work/root.before")
         case "$count" in
-            0) printf '%s %s >/dev/null 2>&1 # xkm-auto\n' "$interval" "$path" >> "$work/root.after";;
-            1) echo "Сохранено расписание: $job";;
+            0) if [ "$job" = autocheck ]; then path="$path --tick"; fi
+               printf '%s %s >/dev/null 2>&1 # xkm-auto\n' "$interval" "$path" >> "$work/root.after";;
+            1) if [ "$job" = autocheck ]; then upgrade_autocheck; fi
+               echo "Сохранено расписание: $job";;
             *) fail "В crontab несколько заданий $job. Проверьте вручную.";;
         esac
     done
+}
+
+# Only migrate our exact default entry. Preserve user-defined schedules.
+upgrade_autocheck() {
+    awk '
+        $0=="0 * * * * /opt/etc/xkeen-manager/autocheck.sh >/dev/null 2>&1 # xkm-auto" {
+            $0="* * * * * /opt/etc/xkeen-manager/autocheck.sh --tick >/dev/null 2>&1 # xkm-auto"
+        }
+        {print}
+    ' "$work/root.after" > "$work/root.next"
+    mv "$work/root.next" "$work/root.after"
 }
 
 activate_schedule() {
@@ -392,6 +405,10 @@ activate_schedule() {
         cron_started=yes
         pidof "$cron_name" >/dev/null || fail 'Проверьте службу cron.'
     fi
+    publish_schedule
+}
+
+publish_schedule() {
     if ! cmp -s "$work/root.before" "$work/root.after"; then
         read_cron "$work/root.now"
         cmp -s "$work/root.before" "$work/root.now" || fail 'Расписание изменилось во время установки.'
