@@ -404,12 +404,13 @@ async function run(browser) {
             assert.equal(await usage.locator('.plot17>div').count(),count);
             assert.equal(await page.locator('#profiles tr').first().locator('[data-traffic-profile] div').last().textContent(),await usage.locator('.number17').textContent());
         };
-        await checkPeriod('today',1,'27.12.2026',24);
-        await checkPeriod('week',3,'21.12.2026',7);
+        await checkPeriod('today',1,'27.12.2026',14);
+        await checkPeriod('week',3,'21.12.2026',2);
         assert.equal(await usage.locator('option[value=last7]').textContent(),en?'Last 7 days':'Последние 7 дней');
-        await checkPeriod('last7',3,'21.12.2026',7);
-        await checkPeriod('month',6,'01.12.2026',27);
-        await checkPeriod('last30',10,'28.11.2026',30);
+        await checkPeriod('last7',3,'21.12.2026',2);
+        await checkPeriod('month',6,'01.12.2026',24);
+        assert.equal(await usage.locator('.no-sample17').count(),21);
+        await checkPeriod('last30',10,'28.11.2026',28);
         await checkPeriod('total',10,'30.11.2026',4);
         if (width===1360 && enabled) {
             const old=responses['traffic.cgi'];
@@ -417,11 +418,20 @@ async function run(browser) {
             responses['traffic.cgi']={...old,days:{'2026-12-26':days['2026-12-26'],'2026-12-27':days['2026-12-27']},
                 profiles:{A:{...profiles.A,month:profiles.A.week,total:profiles.A.week}}};
             await page.evaluate(()=>window.refreshTrafficNow());
-            await checkPeriod('week',3,'21.12.2026',7);
-            assert.equal(await usage.locator('.no-sample17').count(),5);
-            await checkPeriod('month',3,'01.12.2026',27);
+            await checkPeriod('week',3,'21.12.2026',2);
+            assert.equal(await usage.locator('.no-sample17').count(),0);
+            await checkPeriod('month',3,'01.12.2026',2);
             assert.equal(await usage.locator('.usage-dates17 small').textContent(),'Данные с 26.12.2026');
             await checkPeriod('total',3,'26.12.2026',2);
+            const four={'2026-12-29':days['2026-12-27'],'2026-12-27':days['2026-12-27'],
+                '2026-12-28':days['2026-12-27'],'2026-12-26':days['2026-12-26']};
+            responses['traffic.cgi']={...old,date:'2026-12-29',days:four,profiles:{A:{...profiles.A,month:{down:5,up:0}}}};
+            await page.evaluate(()=>window.refreshTrafficNow());
+            await checkPeriod('month',5,'01.12.2026',4);
+            assert.deepEqual(await usage.locator('.short-axis17 span').allTextContents(),['26.12','27.12','28.12','29.12']);
+            const positions=await usage.locator('.plot17>div').evaluateAll(cols=>cols.map(c=>[c.title.slice(0,5),c.getBoundingClientRect().left]));
+            assert.deepEqual(positions.map(([date])=>date),['26.12','27.12','28.12','29.12']);
+            assert(positions.every((p,i)=>!i||positions[i-1][1]<p[1]));
             const history={'2026-12-28':{down:90,up:0},'2026-12-29':{down:1,up:1},'2027-01-04':{down:2,up:1}};
             responses['traffic.cgi']={...old,date:'2027-01-04',weekStart:'2027-01-04',last7Start:'2026-12-29',days:history,
                 profiles:{A:{...profiles.A,days:history,week:{down:2,up:1},last7:{down:3,up:2}}}};
@@ -445,7 +455,7 @@ async function run(browser) {
                 await daily.locator('.period-link17').last().click();
                 assert.match(await daily.locator('table').innerText(),/2026-12-28/);
                 assert.doesNotMatch(await daily.locator('table').innerText(),/2027-01-04/);
-                assert.equal(await daily.locator('.plot17>div').count(),31);
+                assert.equal(await daily.locator('.plot17>div').count(),4);
                 await daily.locator('select').last().selectOption('last7');
             }
             await page.keyboard.press('Escape');
@@ -515,7 +525,7 @@ async function run(browser) {
         await page.locator('#ca-close').click();
         await page.locator('#ca-info').waitFor({state:'hidden'});
         assert(await page.locator('dialog[open]').evaluate(e=>e.scrollWidth<=e.clientWidth));
-        const liveCheck=page.locator('.prefs17 small[role=status]');
+        const liveCheck=page.locator('.prefs17 .versionCard17 + .probeCard17 small[role=status]');
         await liveCheck.filter({hasText:en?'Configured':'Настроена'}).waitFor();
         await liveCheck.locator('xpath=preceding-sibling::*[1]/button').click();
         await page.waitForFunction(()=>/проверка рабочего xray настроена|running xray checks are configured/i.test(document.querySelector('.prefs17 small[role=status]').textContent));

@@ -71,6 +71,9 @@ function drawUsage(box,data,source,range){
   for(let d=start;d<=end && dates.length<31;d+=86400000)
    dates.push(new Date(d).toISOString().slice(0,10));
  }
+ // Keep calendar gaps between samples, but do not reserve columns before recording began.
+ const first=dates.findIndex(k=>values[k]!=null);
+ if(first>0)dates=dates.slice(first);
  const sums=dates.map(k=>(values[k]?.down||0)+(values[k]?.up||0));
  const max=sums.reduce((a,b)=>Math.max(a,b),0);
  if(!max){box.textContent=text('Нет данных за период','No samples for this period');return}
@@ -91,7 +94,14 @@ function drawUsage(box,data,source,range){
   }
   plot.append(col);
  });
- for(const k of new Set([dates[0],dates[Math.floor(dates.length/2)],dates.at(-1)]))axis.append(node('span','',label(k)));
+ if(dates.length<=4){
+  // Align each short label with its bar, starting in the leftmost slot.
+  axis.className='short-axis17';
+  plot.style.width=axis.style.width=dates.length*25+'%';
+  for(const k of dates)axis.append(node('span','',hourly?label(k):label(k).slice(0,5)));
+ }else{
+  for(const k of [dates[0],dates[Math.floor(dates.length/2)],dates.at(-1)])axis.append(node('span','',label(k)));
+ }
  box.append(plot,axis);
 }
 dashboard.append(connection,flow);
@@ -1229,15 +1239,18 @@ function settings(){
  }
  const liveStatus=node('small','muted17');
  liveStatus.role='status';
- const recheck=T('Проверить','Check');
+ const recheck=T('Проверить настройку','Check setup');
  const setup=action('…',async()=>{
   setup.disabled=true;
   try{if(await setupLive17(liveStatus))setup.textContent=recheck}
   catch(e){liveStatus.textContent=e.message}
   finally{setup.disabled=false}
  });
- line(T('Проверка рабочего Xray','Running Xray checks'),setup);
- panel.append(liveStatus);
+ const liveCard=node('section','probeCard17'),liveRow=node('div','versionRow17');
+ liveRow.append(node('strong','',T('Проверка рабочего Xray','Running Xray checks')),setup);
+ liveCard.append(liveRow,liveStatus,node('small','muted17',T(
+  'Для автовосстановления роутер проверяет доступ к сайтам через тот же VPN, которым вы пользуетесь.',
+  'Auto-recovery checks website access through the same VPN connection you use.')));
  setup.disabled=true;
  request17('live.cgi').then(({state})=>{
   if(state==='missing'){setup.textContent=T('Настроить','Set up');return}
@@ -1258,7 +1271,7 @@ function settings(){
  check.classList.add('primary');
  row.append(label,check);
  updates.append(row,result,releaseBox);
- panel.prepend(updates);
+ panel.prepend(updates,liveCard);
  const controls=node('div','tools17 transfer17');
  const exp=task(T('Экспорт настроек','Export settings'),download17),imp=action(T('Импорт настроек','Import settings'),()=>file.click());
  exp.disabled=imp.disabled=location.protocol!=='https:';

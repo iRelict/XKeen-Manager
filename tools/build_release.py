@@ -65,7 +65,7 @@ def build(tag, output):
 
         for name in (page, twin, 'opt/share/www/xkeen-manager/first-run.html'):
             if name in buffers:
-                buffers[name] = re.sub(rb'(\.(?:js|css)\?v=)[0-9]+\.[0-9]+\.[0-9]+(?:-dev[0-9]+|-rc\.[0-9]+)?(?=")',
+                buffers[name] = re.sub(rb'(\.(?:js|css)\?v=)[0-9]+\.[0-9]+\.[0-9]+(?:-dev[0-9]+|-rc\.[0-9]+)?(?:&amp;ui=[0-9]+)?(?=")',
                                        lambda m: m[1] + version[1:], buffers[name])
 
     # Older release tags predate the optional HTTPS wizard.
