@@ -97,6 +97,11 @@ class Stand:
         if (repo / helper).is_file():
             (work / helper).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(repo / helper, work / helper)
+        live = HELPERS / "v140/backend/live.sh"
+        (work / live).parent.mkdir(parents=True, exist_ok=True)
+        if (repo / live).is_file():
+            (work / live).write_text((repo / live).read_text().replace("/opt/", "./opt/").replace("/proc/", "./proc/"))
+        (work / HELPERS / "autocheck.enabled").touch()
         for path, source in SCRIPTS.items():
             shell_script(work / path, source)
         jq_name = "jq-native.exe" if os.name == "nt" else "jq-native"
@@ -278,9 +283,9 @@ def test_wait_success(stand):
 
 def enable_autocheck(stand):
     (stand.work / HELPERS / "autocheck.enabled").touch()
-    # Record the long retry delay without slowing down the real contention tests.
+    # Record the conflict delay without slowing down the real contention tests.
     shell_script(stand.work / "bin/sleep", """
-if [ "$1" = 75 ]; then
+if [ "$1" = 3 ]; then
     echo retry >> delays.log
     if [ -f disable-during-wait ]; then rm -f opt/etc/xkeen-manager/autocheck.enabled; fi
     exit 0
@@ -438,17 +443,21 @@ echo 'Status: 200 OK'
     (stand.work / "clock").write_text("1800000000")
     result = stand.sh("sh opt/etc/xkeen-manager/autocheck.sh")
     assert result.returncode == 0, result.stderr
-    assert (stand.work / "slots.log").read_text().splitlines() == ["backup 1800000030", "extra 1800000090"]
-    assert "75" not in (stand.work / "waits.log").read_text().splitlines()
-    print("PASS hourly probes use separate :30 slots and skip a freshly monitored primary")
+    assert (stand.work / "slots.log").read_text().splitlines() == ["backup 1800000000", "extra 1800000026"]
+    assert not (stand.work / "waits.log").exists()
+    print("PASS hourly probes run back to back and skip a freshly monitored primary")
 
 
 def test_result_during_write(stand):
     enable_autocheck(stand)
     before = (stand.work / RESULTS).read_bytes()
     with stand.background() as probe, stand.hold_main_lock():
-        assert "fixture: занято, пропуск" in stand.finish_check(probe)
-        assert (stand.work / RESULTS).read_bytes() == before
+        (stand.work / "finish-probe").touch()
+        time.sleep(0.35)
+        assert probe.poll() is None and (stand.work / RESULTS).read_bytes() == before
+        (stand.work / "release-lock").touch()
+        assert "fixture: OK" in stand.finish_check(probe)
+        assert json.loads((stand.work / RESULTS).read_bytes())["fixture"]["available"]
     assert stand.lockable() and stand.lockable(PROBE_LOCK)
     print("PASS background result publication yields to an active writer")
 
@@ -472,7 +481,7 @@ def test_stale_result(stand):
     print("PASS a changed profile gets a fresh probe before publishing")
 
 
-def test_live(stand):
+def prepare_live(stand):
     work = stand.work
     backend = work / HELPERS / 'v140/backend'
     backend.mkdir(exist_ok=True, parents=True)
@@ -489,6 +498,60 @@ def test_live(stand):
     assert result.returncode == 0, result.stderr
     shell_script(work/'bin/netstat', """echo 'tcp 0 0 127.0.0.1:18087 0.0.0.0:* LISTEN 123/xray'
 echo 'tcp 0 0 127.0.0.1:18088 0.0.0.0:* LISTEN 123/xray'""")
+    return proc
+
+
+def test_live_overlap(stand):
+    work=stand.work
+    prepare_live(stand)
+    backup=BACKUP.with_name('04_outbounds_slow.bak')
+    (work / backup).write_bytes((work/BACKUP).read_bytes()+b'\n')
+    (work / HELPERS / 'failover.sh').write_text(localize((ROOT/HELPERS/'failover.sh').read_text()))
+    config={'enabled':True,'revision':'test','primary':'fixture','strategy':'fixed','reserve':'slow'}
+    (work / HELPERS / 'failover.json').write_text(json.dumps(config))
+    (work / 'proc/456').mkdir()
+    (work / 'proc/456/comm').write_text('xkm-probe\n')
+    shell_script(work / WEB / 'profiles.cgi',r"""
+printf 'Content-Type: application/json\r\nCache-Control: no-store\r\n\r\n[{"name":"slow"}]\n'
+""")
+    shell_script(work/'bin/usleep', 'echo "$1" >> polls.log; sleep 0.05')
+    shell_script(work/'bin/netstat', r"""
+if [ "$1" = -lntp ] && [ -f probe.pid ]; then
+    # A different process on the same port must not pass the readiness check.
+    owner=76543
+    if [ "$(wc -l < polls.log)" -ge 2 ]; then owner=$(cat probe.pid); fi
+    echo "tcp 0 0 127.0.0.1:18081 0.0.0.0:* LISTEN $owner/xkm-probe"
+fi
+echo 'tcp 0 0 127.0.0.1:18087 0.0.0.0:* LISTEN 123/xray'
+echo 'tcp 0 0 127.0.0.1:18088 0.0.0.0:* LISTEN 123/xray'
+""")
+    shell_script(work/'bin/curl',r"""
+case "$*" in *127.0.0.1:18087*) echo '204 0.234'; exit 0 ;; esac
+""" + SCRIPTS['bin/curl'])
+    with stand.background() as probe:
+        assert not stand.lockable(PROBE_LOCK) and stand.lockable()
+        response(stand.cgi('check.cgi',name='slow'),409)
+        assert (work / "polls.log").read_text().splitlines()==["200000","200000"]
+        for pids in ('456 123','123 456'):
+            (work/'xray.pid').write_text(pids+'\n')
+            job=stand.sh('sh opt/etc/xkeen-manager/failover.sh')
+            assert job.returncode==0 and probe.poll() is None, (job.stdout,job.stderr)
+            assert json.loads((work / HELPERS / 'failover-state.json').read_text())['code']=='primary_healthy'
+        (work/'xray.pid').write_text('123 999\n')
+        assert stand.sh('sh opt/etc/xkeen-manager/failover.sh').returncode==0
+        assert len(json.loads((work/RESULTS).read_text())['fixture']['history'])==2
+        (work/'xray.pid').write_text('123\n')
+        assert 'slow: OK' in stand.finish_check(probe)
+    results=json.loads((work/RESULTS).read_text())
+    assert results['fixture']['scope']=='live' and results['fixture']['latency']==234
+    assert results['slow']['scope']=='fresh' and results['slow']['available']
+    assert not (work/'manual.log').exists()
+    print('PASS minute job while hourly probe is blocked, both PID orders, unknown PID veto, independent results')
+
+
+def test_live(stand):
+    work = stand.work
+    proc = prepare_live(stand)
     shell_script(work/'bin/curl', """case "$*" in
  *127.0.0.1:18087*www.gstatic.com/generate_204) printf '204 0.126' ;;
  *127.0.0.1:18088*api.ipify.org) printf '000 8.000'; exit 28 ;;
@@ -552,7 +615,7 @@ def main():
     tests = [test_baseline] if args.baseline else [
         test_parallel_switch, test_scheduled_priority, test_scheduled_writer, test_wait_limit, test_wait_success,
         test_autocheck_retry, test_profile_series, test_manual_series, test_autocheck_slots, test_result_during_write,
-        test_live, test_stale_result,
+        test_live_overlap, test_live, test_stale_result,
     ]
     for test in tests:
         with tempfile.TemporaryDirectory(prefix="xkeen-vpn-lock-") as work:

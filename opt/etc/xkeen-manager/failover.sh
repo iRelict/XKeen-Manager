@@ -182,6 +182,7 @@ if [ ! -f "$primary_file" ] || [ -L "$primary_file" ] ||
     exit $?
 fi
 
+. "$DIR/v140/backend/live.sh"
 # traffic.sh temporarily starts another process named xray (api statsquery).
 # Read the service PID under the same lock as traffic.sh and control.cgi.
 # Release it before network I/O. An ambiguous snapshot must never overwrite
@@ -189,7 +190,7 @@ fi
 service_pid() (
     exec 9>>/opt/var/run/xkeen-manager.flock || exit 1
     flock -n 9 || timeout 10 flock 9 || exit 1
-    set -- $(pidof xray 2>/dev/null || :)
+    set -- $(xkm_service_pids 2>/dev/null || :)
     [ "$#" -le 1 ] || exit 1
     printf '%s' "${1:-}"
 )

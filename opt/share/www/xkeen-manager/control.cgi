@@ -56,6 +56,8 @@ exec 9>"$LOCK" || reply "500 Internal Server Error" "Ошибка блокиро
 flock -n 9 || timeout 2 flock 9 ||
     reply "409 Conflict" "Другая операция XKeen ещё выполняется. Повторите переключение"
 
+. /opt/etc/xkeen-manager/v140/backend/live.sh
+
 # Only a successful automatic switch owns the running backup session.
 owner=/opt/var/run/xkeen-manager-auto-reserve
 
@@ -65,7 +67,7 @@ failover_snapshot_matches() {
     source_file="$BASE/04_outbounds_${XKM_FAILOVER_FROM}.bak"
     [ "$action" = connect ] && [ -f "$source_file" ] && [ ! -L "$source_file" ] &&
         [ -f "$file" ] && [ ! -L "$file" ] && cmp -s "$source_file" "$ACTIVE" &&
-        [ "$(pidof xray 2>/dev/null)" = "$XKM_FAILOVER_PID" ] &&
+        [ "$(xkm_service_pids 2>/dev/null)" = "$XKM_FAILOVER_PID" ] &&
         jq -e --arg revision "$XKM_FAILOVER_REVISION" --arg from "$XKM_FAILOVER_FROM" --arg to "$name" \
             --arg direction "$XKM_FAILOVER_DIRECTION" '
             def allowed($candidate):
@@ -97,7 +99,7 @@ fi
 reconnect_matches() {
     [ "$action" = connect ] && [ -z "${XKM_FAILOVER_REVISION:-}" ] &&
     [ "$XKM_RECONNECT_SESSION" = "$(live_identity)" ] && live_ready &&
-    [ "$(pidof xray)" = "${XKM_RECONNECT_SESSION%%:*}" ] &&
+    [ "$(xkm_service_pids)" = "${XKM_RECONNECT_SESSION%%:*}" ] &&
     [ ! -L "$file" ] && cmp -s "$file" "$ACTIVE" &&
     [ "$(md5sum "$file")" = "$XKM_RECONNECT_HASH  $file" ] &&
     jq -e --arg n "$name" --arg m "$XKM_RECONNECT_MODE" '
@@ -108,7 +110,6 @@ reconnect_matches() {
     [ -n "$XKM_RECONNECT_DOWN" ] && [ "$XKM_RECONNECT_DOWN" = "$(live_downlink)" ]
 }
 if [ -n "${XKM_RECONNECT_SESSION:-}" ]; then
-    . /opt/etc/xkeen-manager/v140/backend/live.sh
     reconnect_matches || reply "409 Conflict" "Условия восстановления изменились"
 fi
 
@@ -144,7 +145,7 @@ fi
 if [ "$action" = disconnect ] && [ "$guard" = off ]; then
     rm -f "$owner" || reply "500 Internal Server Error" "Ошибка сброса автовозврата"
     /opt/etc/xkeen-manager/traffic.sh --locked >/opt/var/log/xkeen-manager-traffic.log 2>&1 || : # XKM_TRAFFIC_HOOK
-    if XKEEN_FOREGROUND=1 /opt/sbin/xkeen -stop 9>&- >"$LOG" 2>&1 && ! pidof xray >/dev/null 2>&1; then
+    if XKEEN_FOREGROUND=1 /opt/sbin/xkeen -stop 9>&- >"$LOG" 2>&1 && ! xkm_service_pids >/dev/null 2>&1; then
         reply "200 OK" "XKeen остановлен"
     else
         reply "500 Internal Server Error" "Не удалось остановить XKeen"
@@ -206,7 +207,7 @@ cp "$dir/04_outbounds.json" "$candidate" &&
     chmod 600 "$candidate" ||
     reply "500 Internal Server Error" "Ошибка применения профиля"
 
-old_pid=$(pidof xray 2>/dev/null || :)
+old_pid=$(xkm_service_pids 2>/dev/null || :)
 xray_config_snapshot_matches "$BASE/configs" "$dir" 04_outbounds.json "$original" ||
     reply "409 Conflict" "Конфигурация изменена вручную"
 if [ -n "${XKM_FAILOVER_REVISION:-}" ]; then
@@ -227,7 +228,7 @@ candidate=""
 
 restart_xkeen() {
     XKEEN_FOREGROUND=1 /opt/sbin/xkeen -restart 9>&- >>"$LOG" 2>&1 || return 1
-    new_pid=$(pidof xray 2>/dev/null || :)
+    new_pid=$(xkm_service_pids 2>/dev/null || :)
     [ -n "$new_pid" ] && [ "$new_pid" != "$1" ] && return 0
     printf '%s\n' 'Xray restart was not confirmed' >>"$LOG"
     return 1
@@ -281,9 +282,9 @@ fi
 keep_rollback=no
 
 if [ -n "$old_pid" ]; then
-    restart_xkeen "$(pidof xray 2>/dev/null || :)" ||
+    restart_xkeen "$(xkm_service_pids 2>/dev/null || :)" ||
         reply "500 Internal Server Error" "Конфигурация VPN восстановлена. Не удалось восстановить состояние XKeen"
-elif ! XKEEN_FOREGROUND=1 /opt/sbin/xkeen -stop 9>&- >>"$LOG" 2>&1 || pidof xray >/dev/null 2>&1; then
+elif ! XKEEN_FOREGROUND=1 /opt/sbin/xkeen -stop 9>&- >>"$LOG" 2>&1 || xkm_service_pids >/dev/null 2>&1; then
     reply "500 Internal Server Error" "Конфигурация VPN восстановлена. Не удалось восстановить состояние XKeen"
 fi
 

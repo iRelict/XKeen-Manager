@@ -21,9 +21,11 @@ if [ -f /opt/var/run/xkm-reconnect.json ]; then
     recovery=$(jq -ce 'select(.at > now-180 and .at <= now+2)' /opt/var/run/xkm-reconnect.json 2>/dev/null) || recovery=null
 fi
 # A recent successful check can belong to a previous start of the same profile.
+. /opt/etc/xkeen-manager/v140/backend/live.sh
+running=false
+if xkm_service_pids >/dev/null; then running=true; fi
 session=""
 if grep -q 'xkm-health-' /opt/etc/xray/configs/05_routing.json 2>/dev/null; then
-    . /opt/etc/xkeen-manager/v140/backend/live.sh
     session=$(live_identity) || session=unavailable
 fi
 progress={}
@@ -43,7 +45,7 @@ for file in /opt/etc/xray/04_outbounds_*.bak; do
 
     active=false
 
-    if pidof xray >/dev/null 2>&1 &&
+    if [ "$running" = true ] &&
        cmp -s "$file" /opt/etc/xray/configs/04_outbounds.json; then
         active=true
     fi

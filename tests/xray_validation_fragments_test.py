@@ -35,6 +35,7 @@ def install_commands(fixture):
         destination.chmod(0o755)
     if (ROOT / HELPER).exists():
         shutil.copyfile(ROOT / HELPER, work / HELPER)
+    shutil.copyfile(ROOT / BACKEND / "live.sh", work / BACKEND / "live.sh")
 
     xray = f'''[ "$1 $2" = 'run -test' ] || exit 1
 {shlex.quote(fixture.xray.as_posix())} "$@" > xray-test.log 2>&1 || {{

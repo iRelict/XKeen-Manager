@@ -75,7 +75,7 @@ def main():
             path = Path(path)
             path.write_text(contents, encoding='utf8')
             path.chmod(0o755)
-        for f in (web/'control.cgi', web/'guard.cgi', base/'guard.sh', base/'v140/backend/xray-config-snapshot.sh'):
+        for f in (web/'control.cgi', base/'v140/backend/live.sh', web/'guard.cgi', base/'guard.sh', base/'v140/backend/xray-config-snapshot.sh'):
             script(f, (root/f).read_text(encoding='utf8').replace('/opt/', './opt/'))
         for tool in ('xray','jq','iptables','ip6tables','iptables-restore','ip6tables-restore'):
             target = Path('opt/sbin')/tool

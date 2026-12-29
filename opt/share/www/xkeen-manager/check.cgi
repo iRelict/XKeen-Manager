@@ -48,7 +48,7 @@ dashboard_allowed() {
     { [ ! -f "$DIR/failover.json" ] || jq -e --arg name "$name" '
         .enabled == false or (.enabled == true and (.primary | type == "string") and .primary != "" and .primary != $name)
     ' "$DIR/failover.json" >/dev/null 2>&1; } &&
-    pidof xray >/dev/null 2>&1 &&
+    xkm_service_pids >/dev/null 2>&1 &&
     cmp -s "$file" /opt/etc/xray/configs/04_outbounds.json
 }
 
@@ -64,15 +64,32 @@ if [ -z "$diagnostic" ] && [ -z "${XKM_PROBE_PRIORITY:-}" ] &&
         reply "400 Bad Request" "Некорректная серия проверок"
 fi
 
-# The minute job gets the next free slot. Only continuations may also wait
-# for a running probe instead of discarding the two earlier samples.
+# Only scheduled work and continuations wait. An interactive first
+# request reports contention immediately.
 acquire() {
     flock -n "$1" && return 0
-    [ "${XKM_PROBE_PRIORITY:-}" = failover ] || { [ "$1" = 8 ] && [ -n "$token" ]; } || return 1
+    [ "${XKM_PROBE_PRIORITY:-}" = failover ] || [ "${XKM_HOURLY:-}" = 1 ] ||
+        { [ "$1" = 8 ] && [ -n "$token" ]; } || return 1
     timeout "$2" flock "$1"
 }
 
-exec 8>"$PROBE_LOCK" || reply "500 Internal Server Error" "Ошибка блокировки проверки"
+# Installation and removal still take the exclusive maintenance lock.
+# The running Xray uses 18087/18088, independent probes share 18081.
+# Select a lane before waiting, then verify it under the configuration lock.
+. "$DIR/v140/backend/live.sh"
+route=/opt/etc/xray/configs/05_routing.json
+live_configured() {
+    [ "$diagnostic" != fresh ] && grep -q 'xkm-health-' "$route" 2>/dev/null
+}
+uses_live() {
+    cmp -s "$file" /opt/etc/xray/configs/04_outbounds.json &&
+    { [ "$after_connect" = true ] || xkm_service_pids >/dev/null; }
+}
+exec 6>>"$PROBE_LOCK" || reply "500 Internal Server Error" "Ошибка блокировки проверки"
+flock -s -n 6 || reply "409 Conflict" "Проверка VPN уже выполняется" probe_busy
+lane=fresh
+if live_configured && uses_live; then lane=live; fi
+exec 8>>"/opt/var/run/xkeen-manager-probe-$lane.flock" || reply "500 Internal Server Error" "Ошибка блокировки проверки"
 acquire 8 30 || reply "409 Conflict" "Проверка VPN уже выполняется" probe_busy
 
 dir=""
@@ -111,17 +128,14 @@ fingerprint=$(md5sum "$file") ||
     reply "500 Internal Server Error" "Ошибка чтения профиля"
 fingerprint=${fingerprint%% *}
 
-route=/opt/etc/xray/configs/05_routing.json
 scope=fresh
 session=""
 # Never silently substitute a new session if a configured listener is missing.
 check_path() {
     scope=fresh
     session=""
-    if [ "$diagnostic" != fresh ] && grep -q 'xkm-health-' "$route" 2>/dev/null; then
-        if cmp -s "$file" /opt/etc/xray/configs/04_outbounds.json &&
-            { [ "$after_connect" = true ] || pidof xray >/dev/null 2>&1; }; then
-            . "$DIR/v140/backend/live.sh"
+    if live_configured; then
+        if uses_live; then
             live_ready || reply "409 Conflict" "Проверка рабочего Xray недоступна" live_config
             if ! session=$(live_identity); then
                 # Only a pre-probe conflict is safe to retry. Never publish a stale result.
@@ -155,11 +169,12 @@ save_progress() {
 connection_id() {
     if [ "$scope" = live ]; then printf 'live/%s' "$session"
     elif cmp -s "$file" /opt/etc/xray/configs/04_outbounds.json; then
-        printf 'fresh/%s' "$(pidof xray 2>/dev/null)"
+        printf 'fresh/%s' "$(xkm_service_pids 2>/dev/null)"
     else printf 'fresh/idle'
     fi
 }
 check_path start
+[ "$scope" = "$lane" ] || reply "409 Conflict" "Профиль изменился до начала проверки"
 identity=""
 if [ "$series" = true ]; then identity=$(connection_id); fi
 step=0
@@ -176,7 +191,7 @@ if [ -n "$token" ]; then
 fi
 initial="$scope/$session"
 
-# Both locks are held. Concurrent tabs either see a busy probe or reuse its result.
+# The probe and configuration locks are held. Concurrent tabs either see a busy probe or reuse its result.
 started=$(date +%s)
 if [ "$dashboard" = true ]; then
     dashboard_allowed || reply "200 OK" "skipped"
@@ -228,18 +243,30 @@ ln -s /opt/sbin/xray "$dir/xkm-probe" ||
 
 XRAY_LOCATION_ASSET=/opt/etc/xray/dat \
 XRAY_LOCATION_CONFDIR="$dir" \
-"$dir/xkm-probe" run 8>&- > "$dir/probe.log" 2>&1 &
+"$dir/xkm-probe" run 6>&- 8>&- > "$dir/probe.log" 2>&1 &
 
 probe_pid=$!
 
-sleep 2
-
-kill -0 "$probe_pid" 2>/dev/null ||
-    reply "500 Internal Server Error" "Тестовый Xray не запустился"
-
-netstat -lntp 2>/dev/null | awk -v p="$probe_pid" '
-    $4=="127.0.0.1:18081" && index($7,p"/")==1 {found=1} END{exit !found}' ||
-    reply "409 Conflict" "Тестовый порт недоступен"
+# Only the hourly sweep polls for readiness. Never use another process's SOCKS port.
+polling=no
+polls=1
+if [ "${XKM_HOURLY:-}" = 1 ] && command -v usleep >/dev/null 2>&1; then
+    polling=yes
+    polls=10
+else
+    sleep 2
+fi
+while :; do
+    if [ "$polling" = yes ]; then
+        usleep 200000 || { sleep 2; polls=1; }
+    fi
+    kill -0 "$probe_pid" 2>/dev/null ||
+        reply "500 Internal Server Error" "Тестовый Xray не запустился"
+    netstat -lntp 2>/dev/null | awk -v p="$probe_pid" '
+        $4=="127.0.0.1:18081" && index($7,p"/")==1 {found=1} END{exit !found}' && break
+    polls=$((polls-1))
+    [ "$polls" -gt 0 ] || reply "409 Conflict" "Тестовый порт недоступен"
+done
 else
     exec 9>&-
 fi
@@ -260,7 +287,7 @@ for host in www.gstatic.com api.ipify.org; do
     if [ -f "$dir/probe.log" ]; then offset=$(wc -c < "$dir/probe.log"); fi
     rc=0
     result=$(
-        exec 8>&-
+        exec 6>&- 8>&-
         curl -q "$@" --proto '=https' --connect-timeout 8 --max-time 12 \
             --max-filesize 1024 -s -o "$dir/answer" -w '%{http_code} %{time_total}' "$url"
     ) || rc=$?
@@ -379,14 +406,14 @@ mv -f "$tmp" "$RESULTS" ||
 # lock descriptor in the child (guard.sh uses its own lock on fd 8).
 if [ -f "$DIR/killswitch.json" ] && cmp -s "$file" /opt/etc/xray/configs/04_outbounds.json &&
     jq -e '.mode=="strict"' "$DIR/killswitch.json" >/dev/null; then
-    "$DIR/guard.sh" restore 8>&- || logger -t xkm-guard 'Cannot apply active probe result'
+    "$DIR/guard.sh" restore 6>&- 8>&- || logger -t xkm-guard 'Cannot apply active probe result'
 fi
 
 printf 'Status: 200 OK\r\nContent-Type: application/json\r\nCache-Control: no-store\r\n\r\n'
 if [ "$scope" = live ] && [ "$available" = false ] && [ -z "${XKM_PROBE_PRIORITY:-}" ] &&
    [ "$after_connect" = true ] &&
    jq -e --arg n "$name" '.profiles[$n].reconnect | IN("normal","persistent")' "$DIR/meta.json" >/dev/null; then
-    nohup "$DIR/reconnect.sh" --wake "$name" "$session" </dev/null >/dev/null 2>&1 8>&- 9>&- &
+    nohup "$DIR/reconnect.sh" --wake "$name" "$session" </dev/null >/dev/null 2>&1 6>&- 8>&- 9>&- &
 fi
 jq -n --argjson available "$available" --argjson attempts "$attempts" --arg fingerprint "$fingerprint" \
    '{message:"Проверка завершена",available:$available,attempts:$attempts,fingerprint:$fingerprint}'

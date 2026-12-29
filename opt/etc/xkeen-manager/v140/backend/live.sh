@@ -1,3 +1,20 @@
+# Entware pidof follows the xkm-probe symlink back to xray. Ignore only
+# confirmed probes. Keep unknown PIDs so ambiguous service snapshots fail closed.
+xkm_service_pids() (
+    found=
+    for candidate in $(pidof xray 2>/dev/null); do
+        case "$candidate" in ''|*[!0-9]*) continue ;; esac
+        comm=
+        if [ -r "/proc/$candidate/comm" ]; then
+            read -r comm < "/proc/$candidate/comm" || :
+        fi
+        [ "$comm" != xkm-probe ] || continue
+        found="${found:+$found }$candidate"
+    done
+    [ -n "$found" ] || return 1
+    printf '%s\n' "$found"
+)
+
 # Xray must own BOTH fixed loopback listeners throughout a check.
 # Never count a listener collision or service restart as an outage.
 live_identity() (
