@@ -280,7 +280,44 @@ document.addEventListener('visibilitychange',readGuard);
 document.addEventListener('xkm-probe-finished',()=>{if(guardState?.mode==='strict')readGuard()});
 setInterval(readGuard,60000);
 setTimeout(readGuard,0);
-auto.classList.add('auto17');toolbar.replaceChildren(auto,q('.interval17',toolbar),check,refresh);
+const autoTitle=text('Как работает автопроверка','How automatic checks work');
+function showAutoHelp(){
+ const dialog=node('dialog','xkm-modal autoHelp17');
+ const heading=node('h2','',autoTitle);
+ heading.id='autoHelpTitle';
+ dialog.setAttribute('aria-labelledby',heading.id);
+ const schedule=auto.dataset.schedule;
+ let period=text('Расписание пока недоступно','Schedule unavailable');
+ if(auto.getAttribute('aria-pressed')==='false')period=text('Обход выключен','Off');
+ else if(schedule==='cron')period=text('По расписанию cron','Custom cron schedule');
+ else if(schedule==='60')period=text('Раз в час','Once an hour');
+ else if(schedule)period=text('Каждые '+schedule+' мин','Every '+schedule+' min');
+ const list=node('dl');
+ function row(label,value){list.append(node('dt','',label),node('dd','',value))}
+ row(text('Все профили','All profiles'),period);
+ row(text('Основной VPN при резервировании','Primary VPN with failover'),text('Каждую минуту','Every minute'));
+ row(text('Резервный VPN','Backup VPN'),text('Перед переключением','Before switching'));
+ row(text('Основной VPN при автовозврате','Primary VPN for auto-return'),text('Каждые 2 минуты','Every 2 minutes'));
+ const close=action(xkmT('close'),()=>dialog.close(),'primary');
+ const actions=node('div','xkm-dialog-actions');
+ actions.append(close);
+ dialog.append(heading,list,
+  node('p','',text('Если профиль не отвечает при обходе, менеджер повторяет проверку через 3 секунды и при необходимости ещё раз через 5 секунд.','If a profile does not respond during a sweep, the manager retries after 3 seconds, then after another 5 seconds if needed.')),
+  node('p','',text('Чтобы проверить один профиль сейчас, откройте его меню «⋯» и выберите «Проверить».','To check one profile now, open its ⋯ menu and select “Check”.')),
+  node('p','muted17',text('Переключатель «Автопроверка» управляет только общим обходом. Резервирование работает независимо.','The automatic checks switch only controls scheduled checks of all profiles. Failover runs independently.')),actions);
+ dialog.onclose=()=>dialog.remove();
+ document.body.append(dialog);
+ dialog.showModal();
+}
+const autoInfo=action('',showAutoHelp,'plain17 autoInfo17');
+autoInfo.title=autoTitle;
+autoInfo.setAttribute('aria-label',autoTitle);
+autoInfo.setAttribute('aria-haspopup','dialog');
+autoInfo.append(icon('M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M12 11v6 M12 7v2'));
+const autoGroup=node('div','autoGroup17');
+auto.classList.add('auto17');
+autoGroup.append(auto,autoInfo);
+toolbar.replaceChildren(autoGroup,check,refresh);
 refresh.title=refresh.textContent;refresh.textContent='↻';refresh.setAttribute('aria-label',refresh.title);
 vpn.replaceChildren(heading,dashboard,tiles,statusNode,shell);
 const footer=node('footer','between17');footer.append(node('span','','XKeen Manager · '+managerVersion),node('span','',location.host));document.body.append(footer);

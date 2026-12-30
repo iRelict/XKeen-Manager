@@ -439,9 +439,23 @@ dialog .plot17{height:115px}
 .recoverLog17 .probeSummary17 small{margin-top:5px}
 .recoverLog17 .probeSummary17 b{font-size:14px}
 
-.x17 .interval17,.x17 .interval17 label:not([hidden]){display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin:0;font-size:13px;color:#b4bfd0}
-.x17 .interval17 [hidden]{display:none}
-.x17 .interval17 input{width:5.5em;min-width:0;padding:7px 8px;font-size:13px;text-align:center}
-.x17 .interval17 button,.x17 .interval17 [role=status]{color:var(--mint)}
-.x17 .interval17 [role=status]:empty{display:none}
-.x17 .interval17 .error[role=status]{color:#ffca81}
+.autoGroup17{display:flex;align-items:center;max-width:100%}
+.x17 .toolbar .auto17{padding-inline:0 6px}
+.x17 .toolbar .autoInfo17{flex:none;padding:8px;color:var(--blue)}
+.x17 dialog.autoHelp17{width:min(510px,calc(100vw - 28px));max-height:calc(100dvh - 28px);overflow:auto;padding:22px;font-size:14px}
+.x17 .autoHelp17 h2{font-size:20px}
+.autoHelp17 dl{display:grid;grid-template-columns:1fr auto;gap:10px 14px;padding-block:16px;border-block:1px solid var(--line)}
+.autoHelp17 dd{margin:0;color:var(--mint);text-align:right}
+.autoHelp17 p{margin:12px 0}
+@media(max-width:500px){
+ .x17 dialog.autoHelp17{padding:16px}
+ .autoHelp17 dl{grid-template-columns:1fr;gap:0}
+ .autoHelp17 dd{text-align:left}
+ .autoHelp17 dt:not(:first-child){margin-top:9px}
+}
+@media(max-width:600px){
+ .x17 .list17 .bar17{gap:10px 8px}
+ .x17 .list17 .toolbar{display:contents}
+ .x17 .list17 .autoGroup17{margin-left:auto}
+ .x17 .list17 .toolbar [data-i18n="check_all"]{flex:1 0 calc(100% - 54px)}
+}

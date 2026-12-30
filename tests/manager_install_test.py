@@ -167,7 +167,7 @@ def update(stand, legacy):
     assert updated[:len(stand.catalog)] == stand.catalog
     added = [item["ref"] for item in updated[len(stand.catalog):]]
     assert len(added) == len(set(added))
-    assert set(added) == AD_REFS | {LOYAL_REF} | {
+    assert set(added) == AD_REFS | {
         f"ext:{file}.dat:{code}" for file, codes in {
             "geosite_refilter":"refilter", "geoip_refilter":"refilter",
             "geosite_v2fly":"whatsapp", "geosite_zkeen":"domains youtube politic other",
@@ -180,7 +180,7 @@ def update(stand, legacy):
 
 
 AD_FILE = "geosite_v2fly.dat"
-AD_CODES = ("category-ads-all", "category-ads-and-telemetry")
+AD_CODES = ("category-ads-all", "category-ads-and-telemetry", "category-ads", "category-ads-ir")
 AD_REFS = {f"ext:{AD_FILE}:{code}" for code in AD_CODES}
 
 
@@ -205,20 +205,18 @@ echo called >> downloads
 case "$3" in
     https://github.com/v2fly/domain-list-community/releases/latest/download/dlc.dat.sha256sum) cp dlc.sha256sum "$2" ;;
     https://github.com/v2fly/domain-list-community/releases/latest/download/dlc.dat) cp repository/{ASSETS.as_posix()}/{AD_FILE} "$2" ;;
-    https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geosite.dat.sha256sum) cp loyal.sha256sum "$2" ;;
-    https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geosite.dat) cp repository/{ASSETS.as_posix()}/{LOYAL_FILE} "$2" ;;
     *) exit 5 ;;
 esac""")
     return db
 
 
-def loyal_ad_categories(stand):
+def six_dat_defaults(stand):
     ad_fixture(stand)
-    contents = (ROOT / "defaults" / LOYAL_FILE).read_bytes()
     stand.run("install", stand.template)
-    assert (stand.work / ASSETS / LOYAL_FILE).read_bytes() == contents
+    assert not (stand.work / ASSETS / LOYAL_FILE).exists()
     catalog = stand.work / BACKEND / "routing-catalog.json"
-    assert {item["ref"] for item in read(catalog)} >= AD_REFS | {LOYAL_REF}
+    assert AD_REFS <= {item["ref"] for item in read(catalog)}
+    assert LOYAL_REF not in {item["ref"] for item in read(catalog)}
     # Simulate an upgrade with a missing DAT and an incomplete catalog.
     target = stand.work / ASSETS / "geoip_zkeenip.dat"
     ref = "ext:geoip_zkeenip.dat:discord"
@@ -230,12 +228,12 @@ def loyal_ad_categories(stand):
     assert target.read_bytes() == original
     assert [e["ref"] for e in read(catalog)].count(ref) == 1
     restored = catalog.read_bytes()
-    assert LOYAL_REF in stand.cgi("routing-v140.cgi")["adCategories"]
+    assert set(stand.cgi("routing-v140.cgi")["adCategories"]) == AD_REFS
     assert not (stand.work / "downloads").exists()
     stand.run("update")
     assert not (stand.work / "downloads").exists()
     assert catalog.read_bytes() == restored
-    assert [item["ref"] for item in read(catalog)].count(LOYAL_REF) == 1
+    assert [item["ref"] for item in read(catalog)].count(LOYAL_REF) == 0
 
 
 def missing_ad_source(stand):
@@ -269,7 +267,16 @@ def existing_managed_source(stand):
     stand.run("install", stand.template)
     assert not (stand.work / ASSETS / AD_FILE).exists()
     assert not (stand.work / "unwanted-download").exists()
-    assert {e["ref"] for e in read(stand.work / BACKEND / "routing-catalog.json")} >= refs | {LOYAL_REF}
+    catalog = stand.work / BACKEND / "routing-catalog.json"
+    assert refs <= {e["ref"] for e in read(catalog)}
+    assert LOYAL_REF not in {e["ref"] for e in read(catalog)}
+    # Older users can still have explicit routes to their own database.
+    old = (stand.work / ASSETS / LOYAL_FILE).read_bytes()
+    write(catalog,read(catalog)+[dict(ref=LOYAL_REF,kind="domain",name="legacy",description="user")])
+    stand.run("update")
+    assert (stand.work / ASSETS / LOYAL_FILE).read_bytes() == old
+    assert [e["ref"] for e in read(catalog)].count(LOYAL_REF) == 1
+    assert not (stand.work / "unwanted-download").exists()
 
 
 def default_ad_categories(stand):
@@ -281,7 +288,7 @@ def default_ad_categories(stand):
     valid = db.read_bytes()
     db.write_bytes(target.read_bytes())
     (stand.work / "dlc.sha256sum").write_text(hashlib.sha256(db.read_bytes()).hexdigest() + "  dlc.dat\n", encoding="ascii")
-    stand.run("install", stand.template, error="both default ad categories")
+    stand.run("install", stand.template, error="all four default ad categories")
     assert not (stand.work / WEB / "index.html").exists()
     target.write_bytes(valid)
     stand.xkeen = snapshot(stand.xkeen)
@@ -289,12 +296,12 @@ def default_ad_categories(stand):
     stand.run("install", stand.template)
     catalog = stand.work / BACKEND / "routing-catalog.json"
     assert not (stand.work / "downloads").exists()
-    assert AD_REFS | {LOYAL_REF} <= {entry["ref"] for entry in read(catalog)}
+    assert AD_REFS <= {entry["ref"] for entry in read(catalog)}
     entries = [entry for entry in read(catalog) if entry["ref"] in core]
     entries[0]["description"] = "existing"
     write(catalog, entries)
     stand.run("update")
-    assert AD_REFS | {LOYAL_REF} <= {entry["ref"] for entry in read(catalog)}
+    assert AD_REFS <= {entry["ref"] for entry in read(catalog)}
     assert read(catalog)[:len(entries)] == entries
     installed = catalog.read_bytes()
     stand.run("update")
@@ -312,7 +319,7 @@ def default_ad_categories(stand):
                                   env=env, encoding="utf-8", capture_output=True, timeout=30)
             assert proc.returncode == 2 and "is protected" in proc.stderr, (proc.stdout, proc.stderr)
     assert catalog.read_bytes() == installed
-    optional = [f"ext:{AD_FILE}:{code}" for code in ("category-ads", "category-ads-ir")]
+    optional = [f"ext:{AD_FILE}:whatsapp-test"]
     original = read(catalog)
     assert not any(item["ref"] in optional for item in original)
     write(catalog, original + [dict(ref=ref, kind="domain", name=ref.split(":")[-1], description="") for ref in optional])
@@ -335,7 +342,7 @@ def main():
     parser.add_argument("--tools", type=Path, action="append", default=[])
     models = ("KN-1011", "NC-1012")
     parser.add_argument("--model", choices=models)
-    cases = (clean_install, update, default_ad_categories, missing_ad_source, existing_managed_source, loyal_ad_categories)
+    cases = (clean_install, update, default_ad_categories, missing_ad_source, existing_managed_source, six_dat_defaults)
     parser.add_argument("--case", choices=[case.__name__ for case in cases])
     args = parser.parse_args()
     for model in (args.model,) if args.model else models:

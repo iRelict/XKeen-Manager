@@ -108,14 +108,27 @@ if [ "${1:-}" = --wake ]; then
     publish waiting 3
     sleep 3
 fi
-# Give the configured reserve its scheduled turn after the first restart.
-# Repeated PID changes must not reset failover's consecutive failure count.
-defer_to_reserve() {
-    [ "$attempt" -gt 3 ] && [ -f "$dir/failover.json" ] &&
-    jq -e --arg n "$name" '.enabled==true and .primary==$n' "$dir/failover.json" >/dev/null &&
-    [ -s "$dir/failover-state.json" ] &&
-    jq -e '.code=="primary_failed"' "$dir/failover-state.json" >/dev/null
+# Hand the confirmed burst to failover under the existing lock. Only a
+# conclusive negative reserve check can authorize a fallback restart.
+reserve_first() {
+    [ -f "$dir/failover.json" ] || return 0
+    rev=$(jq -r --arg n "$name" 'if .enabled==true and .primary==$n then .revision else "" end' "$dir/failover.json") || exit 1
+    [ -n "$rev" ] || return 0
+    publish retry
+    probe_start=$(date +%s)
+    rc=0
+    "$dir/failover.sh" --confirmed "$rev" "$name" "$session" "$hash" "$after" "$mode" >&2 || rc=$?
+    if [ "$rc" -ne 10 ]; then
+        [ "$rc" -eq 0 ] || exit 1
+        finish handled
+    fi
+    # A slow candidate search can outlive control.cgi's 30 s safety
+    # window. Recheck the live primary once without repeating the search.
+    fallback_rev=$rev
+    current || exit 1
+    jq -e --arg rev "$rev" '.enabled and .revision==$rev' "$dir/failover.json" >/dev/null || exit 1
 }
+fallback_rev=''
 # One short burst per outage. Subsequent attempts run on the minute job.
 # Three failures with no received payload are required for each restart.
 while :; do
@@ -149,7 +162,17 @@ while :; do
     if [ "$log_failure" = true ]; then record failed; fi
     lastDown=$after
     streak=$((streak+1))
-    if [ "$streak" -ge 3 ] && ! defer_to_reserve && { [ "$mode" = persistent ] || [ "$attempt" -lt 5 ]; }; then
+    if [ "$streak" -ge 3 ]; then
+        if [ -n "$fallback_rev" ]; then
+            jq -e --arg rev "$fallback_rev" '.enabled and .revision==$rev' "$dir/failover.json" >/dev/null || exit 1
+        else
+            reserve_first
+            if [ -n "$fallback_rev" ] && [ "$(($(date +%s)-probe_start))" -ge 20 ]; then
+                continue
+            fi
+        fi
+    fi
+    if [ "$streak" -ge 3 ] && { [ "$mode" = persistent ] || [ "$attempt" -lt 5 ]; }; then
         publish restarting
         if ! (export XKM_RECONNECT_SESSION="$session" XKM_RECONNECT_MODE="$mode" XKM_RECONNECT_HASH="$hash" XKM_RECONNECT_DOWN="$after"
               request control.cgi); then
@@ -166,6 +189,7 @@ while :; do
         done
         current || exit 1
         record restarted
+        fallback_rev=''
         streak=0
         publish waiting 3
         sleep 3

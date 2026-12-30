@@ -8,7 +8,7 @@ import sys
 import shlex
 from pathlib import Path
 
-from manager_install_test import AD_REFS, LOYAL_REF
+from manager_install_test import AD_REFS, LOYAL_REF, ROOT
 from auto_install_test import Stand, fixture, run, READY, LIVE, WEB, snapshot, script, MANAGER
 
 
@@ -239,8 +239,10 @@ esac""")
     assert not (work / WEB / "panel-ready.html").exists()
     db = json.loads((manager/'routing-profiles.json').read_bytes())['profiles']
     initial_mode = "foreign" if cli or reuse else "selective"
-    assert len(list((s.opt/'etc/xray/dat').glob('*.dat'))) >= 7
-    assert len(db[0]["assignments"]["ads"])==3
+    assets = {f.name for f in (s.opt/'etc/xray/dat').glob('*.dat')}
+    assert {row.split()[0] for row in (ROOT/'defaults/sources.txt').read_text().splitlines()} <= assets
+    assert LOYAL_REF.split(':')[1] not in assets
+    assert set(db[0]["assignments"]["ads"]) == AD_REFS
     assert len(db)==1 and db[0]['options']['mode']==initial_mode
     assert db[0]['name']==('Весь зарубежный трафик через VPN' if initial_mode=="foreign" else "Выборочная")
 
@@ -268,7 +270,7 @@ esac""")
             assert state.get("installed"), (endpoint,list(state))
             categories = [r for f in state["installed"] for r in f.get("categories",[]) if r.get("adDefault")]
             assert defaults.issubset({r["ref"] for f in state["installed"] for r in f.get("categories",[])})
-            assert len(categories) == 3 and {r["ref"] for r in categories} == AD_REFS | {LOYAL_REF}
+            assert len(categories) == 4 and {r["ref"] for r in categories} == AD_REFS
             assert all(r.get("system") and not r.get("removable") for r in categories)
         print("PASS API", endpoint)
     assert profile.read_bytes() == out.read_bytes() and not pending.exists()

@@ -65,7 +65,7 @@ def build(tag, output):
 
         for name in (page, twin, 'opt/share/www/xkeen-manager/first-run.html'):
             if name in buffers:
-                buffers[name] = re.sub(rb'(\.(?:js|css)\?v=)[0-9]+\.[0-9]+\.[0-9]+(?:-dev[0-9]+|-rc\.[0-9]+)?(?:&amp;ui=[0-9]+)?(?=")',
+                buffers[name] = re.sub(rb'(\.(?:js|css)\?v=)[0-9]+\.[0-9]+\.[0-9]+(?:-dev[0-9]+|-rc\.[0-9]+|-[0-9]+[a-z]?)?(?:&amp;ui=[0-9]+)?(?=")',
                                        lambda m: m[1] + version[1:], buffers[name])
 
     # Older release tags predate the optional HTTPS wizard.
@@ -89,7 +89,9 @@ def build(tag, output):
         if any(path.endswith('.dat') for path in buffers):
             raise ValueError('Release must not bundle third-party databases')
         rows = buffers['defaults/sources.txt'].decode('ascii').splitlines()
-        if len(rows) != 7 or len({row.split()[0] for row in rows}) != 7 or not all(
+        required = {'geoip_refilter.dat', 'geoip_v2fly.dat', 'geoip_zkeenip.dat',
+                    'geosite_refilter.dat', 'geosite_v2fly.dat', 'geosite_zkeen.dat'}
+        if len(rows) != len(required) or {row.partition(' ')[0] for row in rows} != required or not all(
                 re.fullmatch(r'[a-z0-9_-]+\.dat [a-f0-9]{64} https://github\.com/[\w.-]+/[\w.-]+/releases/download/[\w.-]+/[\w.-]+', row)
                 for row in rows):
             raise ValueError('Invalid DAT manifest')

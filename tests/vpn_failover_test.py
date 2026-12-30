@@ -24,6 +24,13 @@ def assert_status(response, status):
 
 def stand_for(root, args):
     stand = Stand(root, (args.shell, args.jq, args.tools, ROOT))
+    shell_script(root/"bin/sleep", """
+case "$1" in
+  3|5) echo "$1" >> delays; exit 0 ;;
+  2) set -- 0.1 ;;
+esac
+exec /bin/sleep "$@"
+""")
     (root / "boot-id").write_text("fixture-boot")
     for path in (WEB / "control.cgi", WEB / "failover.cgi", WEB / "profiles.cgi", HELPERS / "failover.sh"):
         localized = localize((ROOT / path).read_text(encoding="utf-8"))
@@ -39,6 +46,12 @@ for file in opt/tmp/xkeen-probe.*/test.json; do
     name=$(jq -er '.outbounds[0].settings.fixture' "$file") || exit 1
 done
 printf '%s\n' "$name" >> probes.log
+if [ "$name" = primary ] && [ -f recover-next ]; then
+    rm -f recover-next
+    echo 204 > primary.http
+    echo '000 8.0'
+    exit 28
+fi
 if [ "$name" = backup ] && [ -f change-primary-during-probe ]; then
     printf '\n' >> opt/etc/xray/04_outbounds_fixture.bak
 fi
@@ -102,7 +115,7 @@ if [ "$1" = +%s ]; then cat clock; else PATH=${PATH#*:} exec date "$@"; fi
     # Keep real CGI, locks and switch transaction, but advance the minute job locally.
     shell_script(root / "bin/sleep", """
 # Allow the fake Xray process to publish its PID before netstat reads it.
-[ "$1" = 2 ] && set -- 0.2
+case "$1" in 3|5) exit 0 ;; 2) set -- 0.2 ;; esac
 PATH=${PATH#*:} exec sleep "$@"
 """)
 
@@ -119,8 +132,6 @@ PATH=${PATH#*:} exec timeout "$@"
 
     def fail_over(n):
         (root / "primary.http").write_text("000")
-        minute(n, "primary_failed")
-        minute(n+1, "primary_failed")
         switched = minute(n+2, "switched")
         assert switched["nextProbe"] == 1800000000 + (n+4)*60
         (root / "primary.http").write_text("204")
@@ -225,8 +236,6 @@ def test_fastest(stand):
         checks[name] = dict(fingerprint=hashlib.md5(path.read_bytes()).hexdigest(),
                             available=True, latency=latency, checked_at=int(time.time()) - (6000 if name=="slow" else 60))
     (root / HELPERS / "results.json").write_text(json.dumps(checks))
-    tick(stand, "primary_failed", 1)
-    tick(stand, "primary_failed", 2)
     switched = tick(stand, "switched")
     assert switched["activeReserve"] == switched["lastSwitch"]["reserve"] == "backup"
     assert (root / ACTIVE).read_bytes() == (root / RESERVE).read_bytes()
@@ -241,8 +250,6 @@ def test_fastest(stand):
     assert (root / ACTIVE).read_bytes() == (root / BACKUP).read_bytes()
     for name in ("primary", "backup", "slow"):
         (root / f"{name}.http").write_text("000")
-    tick(stand, "primary_failed", 1)
-    tick(stand, "primary_failed", 2)
     tick(stand, "no_candidate", 3)
     assert (root / ACTIVE).read_bytes() == (root / BACKUP).read_bytes()
     assert_status(stand.cgi("control.cgi", name="slow", action="connect"), 200)
@@ -261,23 +268,23 @@ def main():
     with tempfile.TemporaryDirectory(prefix="xkm-failover-") as temp:
         root = Path(temp)
         stand = stand_for(root, args)
-        tick(stand, "primary_failed", 1)
+        (root/"recover-next").touch()
+        tick(stand, "primary_healthy", 0)
+        assert (root/"delays").read_text().splitlines()==["3"]
+        assert "backup" not in (root/"probes.log").read_text()
         pid_file = root / "xray.pid"
         original_pid = pid_file.read_bytes()
         first_failure = (root / STATE).read_bytes()
         pid_file.write_text("999 " + original_pid.decode())
-        tick(stand, "primary_failed", 1)
+        tick(stand, "primary_healthy", 0)
         assert (root / STATE).read_bytes() == first_failure
         pid_file.write_bytes(original_pid)
-        tick(stand, "primary_failed", 2)
-        assert "backup" not in (root / "probes.log").read_text()
-        (root / "primary.http").write_text("204")
-        tick(stand, "primary_healthy", 0)
         (root / "primary.http").write_text("000")
-        tick(stand, "primary_failed", 1)
-        tick(stand, "primary_failed", 2)
+        (root / "probes.log").write_text("")
         (root / "backup.http").write_text("000")
         tick(stand, "reserve_unavailable", 3)
+        assert (root/"delays").read_text().splitlines()==["3","3","5"]
+        assert (root/"probes.log").read_text().splitlines()==["primary"]*6+["backup"]*2
         assert (root / ACTIVE).read_bytes() == (root / BACKUP).read_bytes()
         assert not (root / "manual.log").exists()
         assert not (root / "queued-events.jsonl").exists()
@@ -289,8 +296,6 @@ def main():
         assert not (root / "manual.log").exists()
         (root / "change-primary-during-probe").unlink()
         shutil.copyfile(root / BACKUP, root / ACTIVE)
-        tick(stand, "primary_failed", 1)
-        tick(stand, "primary_failed", 2)
         outcome = tick(stand, "switched", 0)
         assert outcome["lastSwitch"]["reserve"] == "backup"
         assert not (root / "opt/var/xkeen-manager-switches").exists()

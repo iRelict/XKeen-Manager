@@ -49,7 +49,12 @@ case "$1" in start) touch cron.running;; stop) rm -f cron.running;; *) exit 4;; 
     script(opt / 'bin/crontab', '''file=opt/var/spool/cron/crontabs/root
 case "$1" in
  -l) if [ -f "$file" ]; then cat "$file"; else echo "no crontab for root" >&2; exit 1; fi;;
- *) [ ! -f cron-fail ] || exit 1; cp "$1" "$file"; echo write >> cron.writes;;
+ *) [ ! -f cron-fail ] || exit 1
+    cp "$1" "$file"; echo write >> cron.writes
+    if [ -f fail-after-write ] && grep -q xkm-auto "$1"; then
+        if [ -f concurrent-edit ]; then echo "# concurrent" >> "$file"; fi
+        exit 1
+    fi;;
 esac''')
     script(opt / 'bin/opkg', '''echo "$*" >> packages
 case "$1" in
@@ -380,7 +385,17 @@ def rollback(s):
     assert cron.read_bytes() == b'0 0 * * * /opt/bin/other\n'
     for f in ('etc/xkm-web','etc/xkeen-manager-https','etc/init.d/S89xkm-web','share/www/xkeen-manager/index.html'):
         assert not (s.opt/f).exists(),f
-    print('PASS rollback on crontab error')
+    (s.work/'cron-fail').unlink()
+    (s.work/'fail-after-write').touch()
+    log = run(s, 'auto', answers=READY, success=False)
+    assert 'Rollback incomplete' not in log and 'crontab' in log, log[-500:]
+    assert cron.read_bytes() == b'0 0 * * * /opt/bin/other\n'
+    (s.work/'concurrent-edit').touch()
+    log = run(s, 'auto', answers=READY, success=False)
+    assert 'Rollback incomplete' in log and 'Cannot verify crontab rollback' in log, log[-500:]
+    assert cron.read_bytes().endswith(b'# concurrent\n')
+    assert not (s.work/WEB/'index.html').exists()
+    print('PASS failures before and after cron write, concurrent edit preserved')
 
 def conflict(s):
     cron = fixture(s)

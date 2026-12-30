@@ -1,25 +1,29 @@
-# XKeen Manager v1.7.2
+# XKeen Manager v2.2.1-rc.1
 
-[Русский](README.md) · [Setup](#one-command-setup) · [Screenshots](#screenshots) · [Release 1.7.2](https://github.com/iRelict/XKeen-Manager/releases/tag/v1.7.2) · [Keenetic forum (Russian)](https://forum.keenetic.ru/topic/31891-xkeen-manager-%E2%80%94-%D0%BF%D1%80%D0%BE%D1%81%D1%82%D0%BE%D0%B9-%D0%B2%D0%B5%D0%B1-%D0%B8%D0%BD%D1%82%D0%B5%D1%80%D1%84%D0%B5%D0%B9%D1%81-%D0%B4%D0%BB%D1%8F-%D1%83%D0%BF%D1%80%D0%B0%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D1%8F-xkeen-%D0%BD%D0%B0-keenetic-netcraze/) · [Changelog](CHANGELOG.md)
+[Русский](README.md) · [Setup](#one-command-setup) · [Screenshots](#screenshots) · [Release 2.2.1-rc.1](RELEASE_NOTES.md) · [Keenetic forum (Russian)](https://forum.keenetic.ru/topic/31891-xkeen-manager-%E2%80%94-%D0%BF%D1%80%D0%BE%D1%81%D1%82%D0%BE%D0%B9-%D0%B2%D0%B5%D0%B1-%D0%B8%D0%BD%D1%82%D0%B5%D1%80%D1%84%D0%B5%D0%B9%D1%81-%D0%B4%D0%BB%D1%8F-%D1%83%D0%BF%D1%80%D0%B0%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D1%8F-xkeen-%D0%BD%D0%B0-keenetic-netcraze/) · [Changelog](CHANGELOG.md)
 
 **XKeen Manager** runs on Keenetic and Netcraze routers with Entware, XKeen and Xray. Use a browser on your home network to add VPN profiles, check connections and route individual sites without editing JSON by hand. The interface supports English and Russian. Your browser remembers the language you choose.
 
-![Dashboard showing the active VPN, latency, monthly traffic and failover status](docs/screenshots/ru/vpn-profiles.png)
+![Dashboard showing the active VPN, latency, monthly traffic and failover status](docs/screenshots/en/vpn-profiles.png)
 
 ## One-command setup
 
-Install Entware and XKeen with the Xray core first. A fresh XKeen install with both stock configuration templates also works. [Back up the router and XKeen](INSTALL.md#перед-запуском), check the available space on `/opt` and open an interactive Entware SSH session as `root`. Copy the entire line. It verifies the 1.7.2 installer against its SHA-256 digest before running it.
+Install Entware and XKeen with the Xray core first. A fresh XKeen install with both stock configuration templates also works. [Back up the router and XKeen](INSTALL.md#перед-запуском), check the available space on `/opt` and open an interactive Entware SSH session as `root`. For the release candidate, verify and unpack the matching archive as described below. In the directory containing `install.sh`, run
 
 ```sh
-sh -c 'set -eu;umask 077;export PATH=/opt/bin:/opt/sbin:$PATH;f=$(mktemp /opt/tmp/xkm.XXXXXX);trap "rm -f \"$f\"" EXIT;u=https://github.com/iRelict/XKeen-Manager/releases/download/v1.7.2/xkeen-manager-v1.7.2-setup.sh;if command -v curl >/dev/null;then curl -q -fSL --max-time 120 --proto =https --proto-redir =https -o "$f" "$u";else wget -O "$f" "$u";fi;echo "56b9fed031019e4b2f948feedbbdcdb1a5e6dc9431fd839f8764e6a3f9f01d97  $f"|sha256sum -c - && sh "$f"'
+sh install.sh auto
 ```
 
 - **First install.** Enter the router's LAN IPv4 address, choose an available HTTPS port (default `8443`) and set a password for the panel's `admin` account. Open the URL printed by the wizard. [Verify the certificate fingerprint](HTTPS.md) before signing in.
-- **First connection.** If the wizard prints a first-run link, open it, select a saved profile or add a `vless://` link or JSON with one VLESS outbound. Choose a routing mode and run the connection test to start XKeen.
+- **First connection.** If the wizard prints a first-run link, open it, select a saved profile or paste a `vless://`, `hysteria2://` or `hy2://` link or load a single VLESS or Hysteria 2 outbound in Xray JSON. Choose a routing mode and run the connection test to start XKeen.
 - **Upgrade.** Run the same command, type **1** and press Enter. Pressing Enter alone exits. Refresh with **Ctrl+F5** and check the version in the footer, VPN profiles and routes. The wizard preserves existing HTTPS credentials and custom cron intervals.
-- **Manual download.** Verify the release archive with `sha256sum -c xkeen-manager-v1.7.2.tar.gz.sha256` and extract it to an empty directory. Run `sh install.sh auto` there for the same wizard. See [manual setup](#install-update-and-remove) for existing web servers.
+- **Manual download.** Verify the release archive with `sha256sum -c xkeen-manager-v2.2.1-rc.1.tar.gz.sha256` and extract it to an empty directory. Run `sh install.sh auto` there for the same wizard. See [manual setup](#install-update-and-remove) for existing web servers.
 
 ## Routing and profiles
+
+Hysteria 2 requires UDP and a compatible Xray build. TLS and Salamander are supported. Drag profiles to reorder them. Open the profile menu to check a connection, inspect its history or enable automatic recovery. The ⓘ button shows the schedule. The full list is checked hourly by default.
+
+After three unsuccessful checks, Manager tests the backup before restarting the primary. Switching profiles restarts Xray once. With automatic return enabled, six consecutive successful checks two minutes apart bring the primary back.
 
 | Mode | Through the VPN | Direct |
 | --- | --- | --- |
@@ -54,7 +58,7 @@ Before updating or removing Manager, pause its CGI route and scheduled jobs. Bac
 
 Missing default DAT files are fetched over HTTPS from [pinned sources](defaults/sources.txt) and verified with SHA-256. To install offline, place the matching files under `defaults/` in the unpacked package. See [third-party terms](THIRD_PARTY_NOTICES.md).
 
-Install and update check `geosite_v2fly.dat` and `geosite_xkm_v2fly-geosite.dat` in `/opt/etc/xray/dat`. The two required lists are `category-ads-all` and `category-ads-and-telemetry`. Unused `category-ads` and `category-ads-ir` entries can be removed. If neither source has both lists, the installer downloads [V2Fly GeoSite](https://github.com/v2fly/domain-list-community/releases/latest) using HTTPS, checks SHA-256 and validates the staged database against the running configuration and template with Xray. Back up any custom copy before replacing an incomplete `geosite_v2fly.dat`. Registration preserves the current ad-blocking setting. After the update, check the version in the footer, your VPN pair, routing and the two V2Fly system entries in Sources, then resume Manager jobs.
+Manager checks four ad lists in `geosite_v2fly.dat` or `geosite_xkm_v2fly-geosite.dat` with Xray. These are `category-ads`, `category-ads-all`, `category-ads-and-telemetry` and `category-ads-ir`. All six default databases are listed in [sources.txt](defaults/sources.txt). Setup no longer downloads Loyalsoldier. Existing data and saved routes stay in place. To switch an existing ad filter to V2Fly, turn ad blocking off and back on, then apply once. Update any saved routing profiles you want to migrate. Keep databases referenced by custom rules.
 
 Install and update validate the live configuration and the routing template with Xray before writing. If a file cannot be installed or removed, the script attempts to restore affected files and reports the backup location if rollback is incomplete.
 
@@ -72,7 +76,16 @@ The offline suite covers fresh installation, upgrades from 1.6.17 with existing 
 
 ## Screenshots
 
-The screenshots show the Russian interface of XKeen Manager 1.7.0. Connection addresses are hidden.
+The dashboard and VPN dialogs use sample profiles. Some older screenshots are in Russian.
+
+<details>
+<summary>VPN failover and automatic checks</summary>
+
+![Primary and backup VPN](docs/screenshots/en/vpn-failover.png)
+
+![Check schedule](docs/screenshots/en/vpn-checks.png)
+
+</details>
 
 <details>
 <summary>Routing, ad blocking and category assignments</summary>

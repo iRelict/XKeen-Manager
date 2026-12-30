@@ -10,7 +10,7 @@ new_web=no
 cron_started=no
 web_created=no
 state_created=no
-cron_changed=no
+cron_attempted=no
 echo_mode=''
 
 . "$package/tools/prompts.sh"
@@ -412,8 +412,9 @@ publish_schedule() {
     if ! cmp -s "$work/root.before" "$work/root.after"; then
         read_cron "$work/root.now"
         cmp -s "$work/root.before" "$work/root.now" || fail 'Расписание изменилось во время установки.'
+        # A writer can fail after replacing the file. Check what actually survived.
+        cron_attempted=yes
         "$prefix/bin/crontab" "$work/root.after" || fail 'Ошибка записи crontab.'
-        cron_changed=yes
         "$prefix/bin/crontab" -l > "$work/root.now"
         cmp -s "$work/root.now" "$work/root.after" || fail 'Проверка crontab не пройдена.'
     fi
@@ -423,10 +424,23 @@ auto_finish() {
     if [ -n "$echo_mode" ]; then stty "$echo_mode" || echo "stty: проверьте эхо терминала" >&2; fi
     [ "$committed" = no ] || return 0
     restore_failed=0
-    if [ "$cron_changed" = yes ]; then
-        "$prefix/bin/crontab" -l > "$work/root.now" &&
-            cmp -s "$work/root.after" "$work/root.now" &&
-            "$prefix/bin/crontab" "$work/root.before" || restore_failed=1
+    if [ "$cron_attempted" = yes ]; then
+        # Run read_cron in a subshell: a read error must not abort file rollback.
+        if ! (read_cron "$work/root.now"); then
+            restore_failed=1
+        elif cmp -s "$work/root.before" "$work/root.now"; then
+            :
+        elif cmp -s "$work/root.after" "$work/root.now"; then
+            "$prefix/bin/crontab" "$work/root.before" || :
+            (read_cron "$work/root.now") &&
+                cmp -s "$work/root.before" "$work/root.now" || restore_failed=1
+        else
+            # Preserve a concurrent edit and leave backups for manual recovery.
+            restore_failed=1
+        fi
+        if [ "$restore_failed" = 1 ]; then
+            printf 'Cannot verify crontab rollback. Original: %s\n' "$work/root.before" >&2
+        fi
     fi
     if [ "$cron_started" = yes ]; then "$cron_init" stop || restore_failed=1; fi
     if [ "$web_created" = yes ]; then

@@ -24,13 +24,16 @@ def exercise(root):
         (proc/'comm').write_text('xray')
         (proc/'stat').write_text(str(pid)+' '+'0 '*20+'100\n')
     shell_script(root/'bin/netstat', """if [ -f starting ]; then rm -f starting; exit 0; fi
+if [ "$1" = -lntp ] && [ -f probe.pid ] && kill -0 "$(cat probe.pid)" 2>/dev/null; then echo "tcp 0 0 127.0.0.1:18081 0.0.0.0:* LISTEN $(cat probe.pid)/xkm-probe"; fi
 for port in 18087 18088; do
 echo "tcp 0 0 127.0.0.1:$port 0.0.0.0:* LISTEN $(cat xray.pid)/xray"
 done""")
-    shell_script(root/'bin/sleep', """if [ -f disconnect ]; then rm -f xray.pid; fi
+    shell_script(root/'bin/sleep', """if [ "$1" = 2 ]; then /bin/sleep 0.1; fi
+if [ -f disconnect ]; then rm -f xray.pid; fi
 if [ -f cancel ]; then echo '{"profiles":{}}' > opt/etc/xkeen-manager/meta.json; fi
 exit 0""")
     shell_script(root/'opt/sbin/xray', """[ "$1 $2" = "run -test" ] && exit 0
+if [ "$1" = run ]; then echo $$ > probe.pid; exec /bin/sleep 30; fi
 [ "$1" = api ] || exit 1
 [ ! -f missing ] || exit 1
 printf '{"stat":[{"name":"outbound>>>vless-reality>>>traffic>>>downlink","value":%s}]}' "$(cat down)" """)
@@ -38,7 +41,13 @@ printf '{"stat":[{"name":"outbound>>>vless-reality>>>traffic>>>downlink","value"
 echo restart >> actions
 touch starting
 echo $(($(cat xray.pid)+1)) > xray.pid""")
-    shell_script(root/'bin/curl', """echo hit >> probes
+    shell_script(root/'bin/curl', """case "$*" in *--socks5-hostname*)
+    echo backup >> probes
+    if [ -f resumed ]; then echo 456 > down; fi
+    if [ -f backup-up ]; then printf '204 0.125'; exit 0; fi
+    printf '000 8.00'; exit 28;;
+esac
+echo hit >> probes
 if [ -f receive ]; then echo $(($(cat down)+1)) > down; fi
 if [ "$(wc -l < probes)" -ge "$(cat succeed)" ]; then printf '204 0.125';else printf '000 8.00';exit 28;fi""")
     (root/'down').write_text('123')
@@ -131,22 +140,61 @@ if [ "$(wc -l < probes)" -ge "$(cat succeed)" ]; then printf '204 0.125';else pr
         tick()
         assert not (root/'actions').exists(),reason
     print('PASS incoming data, mode change, manual stop and missing counters veto restarts',flush=True)
-    # The automatic reserve gets priority over another restart after the initial burst.
+    # Exercise both real workers and the CGI switch transaction in one tick.
+    pair=dict(enabled=True,revision='one',primary='fixture',reserve='other',autoReturn=True)
+    (root/HELPERS/'failover.json').write_text(json.dumps(pair))
+    other=root/'opt/etc/xray/04_outbounds_other.bak'
+    other.write_text('{"outbounds":[{"tag":"vless-reality","protocol":"vless"}]}')
+    def saved():
+        return json.loads((root/HELPERS/'failover-state.json').read_text())
+    def active():
+        return (root/CONFIGS/'04_outbounds.json').read_bytes()
+    # An unavailable backup can take longer than the restart guard permits.
+    # Advance only the shell clock after the first backup request.
+    shell_script(root/'bin/date', """if [ "$1" = +%s ] && [ -f slow ] && grep -q backup probes 2>/dev/null; then
+    echo $(( $(/bin/date +%s) + 35 ))
+else exec /bin/date "$@"; fi""")
+    reset('persistent',9)
+    (root/'slow').touch()
+    tick()
+    assert status()=='restored' and not (root/'actions').exists()
+    assert (root/'probes').read_text().splitlines()==['hit']*6+['backup']*2+['hit']
+    (root/'slow').unlink()
+    reset('persistent',5)
+    tick()
+    assert status()=='restored' and not (root/'actions').exists()
+    assert (root/'probes').read_text().splitlines()==['hit']*5
+    reset('normal')
+    tick()
+    assert status()=='exhausted' and (root/'actions').read_text()=='restart\n'
+    assert (root/'probes').read_text().splitlines()==['hit']*6+['backup']*2+['hit']*4
+    assert active()==(root/BACKUP).read_bytes()
+    print('PASS primary recovery before threshold, unreachable reserve precedes fallback restart',flush=True)
     reset('persistent')
-    (root/HELPERS/'failover.json').write_text(json.dumps(dict(enabled=True,revision='one',primary='fixture',reserve='other')))
-    (root/'opt/etc/xray/04_outbounds_other.bak').write_text('{"outbounds":[{"tag":"vless-reality","protocol":"vless"}]}')
-    for count in (1,2):
-        tick()
-        saved=json.loads((root/HELPERS/'failover-state.json').read_text())
-        assert saved['code']=='primary_failed' and saved['failures']==count,saved
+    # A busy testing port does not prove that the backup is down.
+    netstat=root/'bin/netstat'
+    routine=netstat.read_text()
+    shell_script(netstat, 'if [ "$1" = -lnt ]; then echo "127.0.0.1:18081 busy"; fi\n'+routine)
+    tick()
+    assert saved()['code']=='reserve_probe_error' and not (root/'actions').exists()
+    netstat.write_text(routine)
+    reset('persistent')
+    (root/'backup-up').touch()
+    (root/'resumed').touch()
+    tick()
+    assert saved()['code']=='switch_skipped',saved()
+    assert not (root/'actions').exists() and active()==(root/BACKUP).read_bytes()
+    (root/'resumed').unlink()
+    reset('persistent')
+    tick()
+    assert saved()['code']=='switched',saved()
+    assert active()==other.read_bytes()
+    assert (root/'probes').read_text().splitlines()==['hit']*6+['backup']
     assert (root/'actions').read_text()=='restart\n'
-    before=history()
-    assert before['events'][0]['status']=='retrying'
-    assert stand.sh('sh opt/etc/xkeen-manager/reconnect.sh --switched fixture').returncode==0
-    assert history()['events'][0]['status']=='switched'
-    assert before['totals']==history()['totals']
-    print('PASS persistent recovery log, retry numbers, authentication and reserve handover',flush=True)
-    print('PASS a reconnect cannot starve the configured reserve',flush=True)
+    entry=history()['events'][0]
+    assert entry['status']=='switched' and entry['restarts']==0,entry
+    assert saved()['lastSwitch']['direction']=='backup' and saved()['nextProbe']>0
+    print('PASS incoming data vetoes switch; healthy reserve takes priority, only switch restarts Xray',flush=True)
 
 with tempfile.TemporaryDirectory() as d:
     exercise(Path(d))

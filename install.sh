@@ -275,8 +275,6 @@ validate_xray() {
 # corresponding list still exists. Keep these probes out of the live rules.
 ad_dir=$package/opt/$manager/v140
 ad_path=etc/xray/dat/geosite_v2fly.dat
-loyal_file=geosite_xkm_loyalsoldier-geosite.dat
-loyal_path=etc/xray/dat/$loyal_file
 stage_assets() {
     [ "$assets" != "$work/assets" ] || return 0
     mkdir "$work/assets"
@@ -292,17 +290,16 @@ has_ad_lists() {
     jq -ne -L "$package/opt/$backend" --arg file "$1" '
         include "routing-ad-defaults";
         {outbounds:[{protocol:"freedom",tag:"direct"}],
-         routing:{rules:[ad_codes_for($file)[] |
+         routing:{rules:[ad_category_codes[] |
             {type:"field",outboundTag:"direct",domain:[("ext:" + $file + ":" + .)]}]}}
     ' > "$work/probe/test.json" || fail 'Cannot prepare GeoSite probe'
     XRAY_LOCATION_ASSET="$assets" "$prefix/sbin/xray" run -test -confdir "$work/probe" > "$work/ad-test.log" 2>&1
 }
 
 # Fill gaps on install, recovery and update. Never overwrite an installed database.
-for f in geoip_refilter.dat geoip_v2fly.dat geoip_zkeenip.dat geosite_refilter.dat geosite_v2fly.dat geosite_xkm_loyalsoldier-geosite.dat geosite_zkeen.dat; do
+for f in geoip_refilter.dat geoip_v2fly.dat geoip_zkeenip.dat geosite_refilter.dat geosite_v2fly.dat geosite_zkeen.dat; do
     case "$f" in
         geosite_v2fly.dat) if [ -s "$assets/geosite_xkm_v2fly-geosite.dat" ] && has_ad_lists geosite_xkm_v2fly-geosite.dat; then continue; fi ;;
-        geosite_xkm_loyalsoldier-geosite.dat) if [ -s "$assets/geosite_loyalsoldier.dat" ] && has_ad_lists geosite_loyalsoldier.dat; then continue; fi ;;
     esac
     [ ! -s "$assets/$f" ] || continue
     [ ! -e "$assets/$f" ] && [ ! -L "$assets/$f" ] || fail "Check $f"
@@ -327,38 +324,16 @@ if [ -z "$ad_file" ]; then
     rm -f "$work/assets/$ad_file"
     sh "$ad_dir/dat-repository-install.sh" fetch v2fly-geosite "$assets/$ad_file" > "$work/download.json" ||
         fail 'Cannot install V2Fly GeoSite. Check HTTPS access or provide a complete geosite_v2fly.dat.'
-    has_ad_lists "$ad_file" || fail 'V2Fly GeoSite must contain both default ad categories'
+    has_ad_lists "$ad_file" || fail 'V2Fly GeoSite must contain all four default ad categories'
     printf '644 %s\n' "$ad_path" >> "$work/files"
-fi
-
-# Use an existing compatible Loyalsoldier database when available.
-loyal=''
-for candidate in "$loyal_file" geosite_loyalsoldier.dat; do
-    if [ -f "$assets/$candidate" ] && has_ad_lists "$candidate"; then
-        loyal=$candidate
-        break
-    fi
-done
-if [ "$action" = install ] && [ "$recovering" = no ] && [ -z "$loyal" ] &&
-   [ ! -e "$assets/$loyal_file" ] && [ ! -L "$assets/$loyal_file" ]; then
-    stage_assets "$loyal_file"
-    if sh "$ad_dir/dat-repository-install.sh" fetch loyalsoldier-geosite "$assets/$loyal_file" > "$work/loyal.json" &&
-       has_ad_lists "$loyal_file"; then
-        loyal=$loyal_file
-        printf '644 %s\n' "$loyal_path" >> "$work/files"
-    else
-        rm -f "$assets/$loyal_file"
-        echo 'Loyalsoldier GeoSite unavailable. Using V2Fly for ad blocking.' >&2
-    fi
 fi
 
 validate_xray
 mv "$work/configs/05_routing.json" "$work/previous-routing"
 
-jq -ce -L "$package/opt/$backend" --arg file "$ad_file" --arg loyal "$loyal" --slurpfile base "$work/original.json" '
+jq -ce -L "$package/opt/$backend" --arg file "$ad_file" --slurpfile base "$work/original.json" '
     include "routing-ad-defaults";
-    add_ad_defaults($file; $base[0]; ad_category_codes) |
-    if $loyal == "" then . else add_ad_defaults($loyal; $base[0]; ad_codes_for($loyal)) end
+    add_ad_defaults($file; $base[0]; ad_category_codes)
 ' "$work/catalog.json" > "$work/ad-catalog.json" || fail 'Cannot register ad categories'
 # A rule mismatch affects the whole catalog, not each individual DAT.
 # Detect it before starting a separate Xray process per optional category.
@@ -481,7 +456,7 @@ fi
 while read -r mode path; do
     case "$path" in
         *../*|*//*|*' '*|*\\*) fail "Invalid package path: $path" ;;
-        "$manager/"*|"$web/"*|etc/xray/configs/"$tail"|"$ad_path"|"$loyal_path"|etc/xray/dat/geoip_refilter.dat|etc/xray/dat/geoip_v2fly.dat|etc/xray/dat/geoip_zkeenip.dat|etc/xray/dat/geosite_refilter.dat|etc/xray/dat/geosite_v2fly.dat|etc/xray/dat/geosite_xkm_loyalsoldier-geosite.dat|etc/xray/dat/geosite_zkeen.dat) ;;
+        "$manager/"*|"$web/"*|etc/xray/configs/"$tail"|"$ad_path"|etc/xray/dat/geoip_refilter.dat|etc/xray/dat/geoip_v2fly.dat|etc/xray/dat/geoip_zkeenip.dat|etc/xray/dat/geosite_refilter.dat|etc/xray/dat/geosite_v2fly.dat|etc/xray/dat/geosite_zkeen.dat) ;;
         *) fail "Unexpected package path: $path" ;;
     esac
     destination=$prefix/$path
@@ -491,7 +466,6 @@ while read -r mode path; do
         644:"$web/index.html") if [ "$first_run" = yes ]; then source=$package/opt/$web/first-run.html; fi ;;
         600:"$first_state") source=$work/first-run.pending ;;
         644:etc/xray/dat/*.dat) source=$work/assets/${path##*/} ;;
-        644:"$loyal_path") source=$work/assets/$loyal_file ;;
         644:"$ad_path") source=$work/assets/geosite_v2fly.dat ;;
         600:"$original"|600:"$legacy_original") source=$work/original.json ;;
         600:"$catalog") source=$work/catalog.json ;;
@@ -615,7 +589,8 @@ if [ "$automatic" = yes ]; then
         if [ -n "${url:-}" ]; then printf 'Откройте панель: %s?ready=%s\n' "$url" "$(date +%s)"; fi
     fi
 else
-    echo 'XKeen Manager v1.7.0 установлен. Служба XKeen продолжает работу в прежнем состоянии.'
+    version=$(sed -n 's/.*class="manager-version">\([^<]*\)<.*/\1/p' "$package/opt/$web/index.html")
+    printf 'XKeen Manager %s установлен. Служба XKeen продолжает работу в прежнем состоянии.\n' "$version"
 fi
 
 # Run the optional wizard only after the Manager transaction is committed.

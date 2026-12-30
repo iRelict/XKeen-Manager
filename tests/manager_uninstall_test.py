@@ -143,7 +143,7 @@ def verify(stand, model):
     updated = read(catalog)
     assert updated[:len(original)] == original
     refs = [item["ref"] for item in updated]
-    assert len(refs) == len(set(refs)) and LOYAL_REF in refs
+    assert len(refs) == len(set(refs)) and LOYAL_REF not in refs and AD_REFS <= set(refs)
     assert snapshot(kept) == kept
     stand.run("update")
     assert read(catalog) == updated and snapshot(kept) == kept

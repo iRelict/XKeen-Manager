@@ -13,9 +13,23 @@ RECOVERY_LIMIT=6
 INTERVAL=120
 owner=/opt/var/run/xkeen-manager-auto-reserve
 
+# A confirmed burst comes from reconnect.sh (scheduled or post-connect)
+# with the failover lock still held. Do not start another reconnect worker.
+confirmed=false
+if [ "${1:-}" = --confirmed ]; then
+    [ "$#" -eq 7 ] && flock -n 7 || exit 1
+    confirmed=true
+    expected_revision=$2
+    expected_name=$3
+    expected_session=$4
+    expected_hash=$5
+    expected_down=$6
+    expected_mode=$7
+fi
+
 # The existing minute job also covers strict mode when failover is off.
 # Leave primary probes to failover; check.cgi serializes dashboard probes.
-if [ -f "$DIR/killswitch.json" ] && jq -e '.mode=="strict"' "$DIR/killswitch.json" >/dev/null; then
+if [ "$confirmed" = false ] && [ -f "$DIR/killswitch.json" ] && jq -e '.mode=="strict"' "$DIR/killswitch.json" >/dev/null; then
     "$DIR/guard.sh" restore || logger -t xkm-guard 'Cannot refresh strict rules'
     body=$("$WEB/profiles.cgi" | sed '1,3d' | jq -ce '
         [.[]|select(.active and .dashboardProbeAllowed)]|first|select(.!=null)|
@@ -26,12 +40,14 @@ if [ -f "$DIR/killswitch.json" ] && jq -e '.mode=="strict"' "$DIR/killswitch.jso
     fi
 fi
 
-exec 7>>/opt/var/run/xkeen-manager-failover.flock || exit 1
-flock -n 7 || exit 0
-
 managed=""
-if [ -x "$DIR/reconnect.sh" ]; then
-    managed=$("$DIR/reconnect.sh") || exit 0
+if [ "$confirmed" = false ]; then
+    exec 7>>/opt/var/run/xkeen-manager-failover.flock || exit 1
+    flock -n 7 || exit 0
+    if [ -x "$DIR/reconnect.sh" ]; then
+        managed=$("$DIR/reconnect.sh") || exit 0
+        case "$managed" in *" handled") exit 0 ;; esac
+    fi
 fi
 [ -f "$DIR/failover.json" ] || exit 0
 config=$(jq -ce 'select(.enabled == true)' "$DIR/failover.json") || exit 0
@@ -45,6 +61,9 @@ primary=$(printf '%s' "$config" | jq -r '.primary')
 reserve=$(printf '%s' "$config" | jq -r '.reserve')
 strategy=$(printf '%s' "$config" | jq -r '.strategy // "fixed"')
 active_reserve=''
+if [ "$confirmed" = true ]; then
+    [ "$revision" = "$expected_revision" ] && [ "$primary" = "$expected_name" ] || exit 1
+fi
 valid_id() {
     case "$1" in ''|before_*|*[!a-zA-Z0-9_-]*) return 1 ;; esac
     [ "${#1}" -le 128 ]
@@ -117,7 +136,26 @@ queue_switch() (
         '[$seq,$at,$direction,$primary,$reserve]' > "$tmp" && mv "$tmp" "$seq.event"
 )
 
+# Revalidate after potentially slow reserve probes. Incoming payload,
+# a successful concurrent probe or a new session vetoes a stale switch.
+still_failed() {
+    [ "$confirmed" = true ] || return 0
+    [ "$expected_session" = "$(live_identity)" ] &&
+    [ "$expected_down" = "$(live_downlink)" ] &&
+    jq -e --arg n "$primary" --arg m "$expected_mode" '.profiles[$n].reconnect==$m' "$DIR/meta.json" >/dev/null &&
+    jq -e --arg n "$primary" --arg s "$expected_session" --arg h "$expected_hash" '
+        .[$n] | .session==$s and .fingerprint==$h and .scope=="live" and .available==false' "$DIR/results.json" >/dev/null
+}
+
+reserve_down() {
+    publish "$1" || exit 1
+    # Do not drain mail before the parent can try the fallback restart.
+    if [ "$confirmed" = true ]; then trap - EXIT; exit 10; fi
+    exit 0
+}
+
 switch_vpn() {
+    if ! still_failed; then publish switch_skipped; return $?; fi
     direction=$1
     source_name=$2
     source_hash=$3
@@ -222,6 +260,10 @@ service_pid() (
     printf '%s' "${1:-}"
 )
 pid=$(service_pid) || exit 0
+if [ "$confirmed" = true ]; then
+    [ "$pid" = "${expected_session%%:*}" ] &&
+        cmp -s "$primary_file" "$ACTIVE" && still_failed || exit 1
+fi
 if [ -z "$pid" ] || ! cmp -s "$primary_file" "$ACTIVE"; then
     code=waiting_primary
     if [ "$strategy" = fastest ] && [ -n "$pid" ] && [ -s "$owner" ]; then
@@ -242,28 +284,40 @@ if [ -z "$pid" ] || ! cmp -s "$primary_file" "$ACTIVE"; then
     exit $?
 fi
 
-if [ "$managed" = "$primary $pid hold" ]; then
+if [ "$confirmed" = true ]; then
+    primary_hash=$expected_hash
+    failures=$LIMIT
+elif [ "$managed" = "$primary $pid hold" ]; then
     publish probe_error
     exit $?
-elif [ "$managed" = "$primary $pid ok" ] || [ "$managed" = "$primary $pid failed" ]; then
-    result=$(jq -ce --arg n "$primary" --arg pid "$pid" '.[$n] |
-        select(.scope=="live" and (.session|startswith($pid+":")) and .checked_at>=now-45)' "$DIR/results.json") || exit 0
-elif ! result=$(probe "$primary"); then
-    publish probe_error
-    exit $?
-fi
-primary_hash=$(printf '%s' "$result" | jq -r '.fingerprint')
-if [ "$(printf '%s' "$result" | jq -r '.available')" = true ]; then
-    publish primary_healthy
-    exit $?
-fi
-
-failures=$(printf '%s' "$previous" | jq -r --arg pid "$pid" --arg hash "$primary_hash" --argjson limit "$LIMIT" '
-    if .pid == $pid and .primaryHash == $hash and (.failures | type) == "number"
-    then [(.failures + 1), $limit] | min else 1 end') || exit 1
-if [ "$failures" -lt "$LIMIT" ]; then
-    publish primary_failed
-    exit $?
+else
+    # Profiles without auto-reconnect also use one short burst. Never
+    # combine failures across different processes or profile edits.
+    while :; do
+        if [ "$managed" = "$primary $pid ok" ] || [ "$managed" = "$primary $pid failed" ]; then
+            result=$(jq -ce --arg n "$primary" --arg pid "$pid" '.[$n] |
+                select(.scope=="live" and (.session|startswith($pid+":")) and .checked_at>=now-45)' "$DIR/results.json") || exit 0
+        elif ! result=$(probe "$primary"); then
+            publish probe_error
+            exit $?
+        fi
+        fingerprint=$(printf '%s' "$result" | jq -r '.fingerprint')
+        [ -z "$primary_hash" ] || [ "$primary_hash" = "$fingerprint" ] || exit 0
+        primary_hash=$fingerprint
+        if [ "$(printf '%s' "$result" | jq -r '.available')" = true ]; then
+            failures=0
+            publish primary_healthy
+            exit $?
+        fi
+        failures=$((failures+1))
+        [ "$failures" -lt "$LIMIT" ] || break
+        publish primary_failed || exit 1
+        # The reconnect worker owns retries and incoming-traffic guards.
+        [ -z "$managed" ] || exit 0
+        if [ "$failures" = 1 ]; then sleep 3; else sleep 5; fi
+        [ "$(service_pid)" = "$pid" ] && cmp -s "$primary_file" "$ACTIVE" &&
+            jq -e --arg rev "$revision" '.enabled and .revision==$rev' "$DIR/failover.json" >/dev/null || exit 0
+    done
 fi
 
 if [ "$strategy" = fastest ]; then
@@ -300,6 +354,7 @@ if [ "$strategy" = fastest ]; then
     done <<EOF
 $candidates
 EOF
+    if [ "$code" = no_candidate ]; then reserve_down "$code"; fi
     publish "$code"
     exit $?
 fi
@@ -309,8 +364,7 @@ if ! result=$(probe "$reserve"); then
     exit $?
 fi
 if [ "$(printf '%s' "$result" | jq -r '.available')" != true ]; then
-    publish reserve_unavailable
-    exit $?
+    reserve_down reserve_unavailable
 fi
 reserve_hash=$(printf '%s' "$result" | jq -r '.fingerprint')
 

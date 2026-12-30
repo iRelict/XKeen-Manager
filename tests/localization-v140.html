@@ -53,10 +53,10 @@
         assert(row.querySelector('.name').value === 'Сохранить' &&
             row.cells[6].querySelector('input').value === 'Профиль обновлён',
             'User profile name and comment remain verbatim');
-        const interval = doc.querySelector('#autoMinutes');
-        assert(interval && interval.value === '60' && interval.getAttribute('aria-label') ===
-            (language === 'ru' ? 'Интервал автопроверки в минутах' : 'Automatic check interval in minutes'),
-            'Scheduled interval uses the selected language');
+        const info = doc.querySelector('.autoInfo17');
+        assert(!doc.querySelector('#autoMinutes') && info && info.getAttribute('aria-label') ===
+            (language === 'ru' ? 'Как работает автопроверка' : 'How automatic checks work'),
+            'Scheduled check help uses the selected language');
         const locale = language === 'ru' ? 'ru-RU' : 'en-US';
         assert(row.cells[5].textContent === (1234).toLocaleString(locale) + (language === 'ru' ? ' мс' : ' ms'),
             'Latency follows the active number locale');

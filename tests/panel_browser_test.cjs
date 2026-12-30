@@ -379,21 +379,48 @@ async function run(browser) {
             return fail && (fail.textContent.includes('Alpha')||fail.textContent===off)
                 && note && (note.textContent===off||note.textContent.includes('SMTP')||note.textContent==='Telegram');
         },off);
-        const periodInput=page.locator('#autoMinutes');
-        await page.waitForFunction(()=>document.querySelector('#autoMinutes')?.value==='60');
-        await periodInput.fill('4');
-        await page.locator('.interval17 button').click();
-        assert.equal(responses['autocheck.cgi'].interval,60);
-        await periodInput.fill('5');
-        await periodInput.press('Enter');
-        await page.locator('.interval17 button').waitFor({state:'hidden'});
-        assert.equal(responses['autocheck.cgi'].interval,5);
+        await page.waitForSelector('.auto17[aria-pressed=true]');
+        assert.equal(await page.locator('#autoMinutes,.interval17').count(),0);
+        const info=page.getByRole('button',{name:en?'How automatic checks work':'Как работает автопроверка'});
+        const help=page.locator('dialog.autoHelp17[open]');
+        const autoPosts=()=>sent.filter(([file])=>file==='autocheck.cgi').length;
+        if(width===375){
+            const [checkBox,refreshBox]=await Promise.all(['[data-i18n="check_all"]','button:last-child'].map(
+                sel=>page.locator('.toolbar > '+sel).boundingBox()));
+            assert.ok(Math.abs(checkBox.y-refreshBox.y)<2);
+        }
+        const beforeHelp=autoPosts();
+        await info.click();
+        assert.deepEqual(await help.locator('dd').allTextContents(),en?
+            ['Once an hour','Every minute','Before switching','Every 2 minutes']:
+            ['Раз в час','Каждую минуту','Перед переключением','Каждые 2 минуты']);
+        assert.ok(await help.evaluate(el=>el.scrollWidth<=el.clientWidth));
+        assert.ok((await help.innerText()).includes(en?'3 seconds':'3 секунды'));
+        await page.keyboard.press('Escape');
+        await help.waitFor({state:'hidden'});
+        assert.equal(autoPosts(),beforeHelp);
+        assert.equal(await info.evaluate(el=>document.activeElement===el),true);
         await page.locator('.auto17').click();
         await page.waitForSelector('.auto17[aria-pressed=false]');
-        assert.equal(await periodInput.inputValue(),'5');
+        await info.click();
+        assert.equal(await help.locator('dd').first().textContent(),en?'Off':'Обход выключен');
+        await help.getByRole('button',{name:en?'Close':'Закрыть'}).click();
         await page.locator('.auto17').click();
         await page.waitForSelector('.auto17[aria-pressed=true]');
-        responses['autocheck.cgi'].interval=60;
+        assert.equal(responses['autocheck.cgi'].interval,60);
+        assert.equal(autoPosts(),beforeHelp+2);
+        for(const [managed,interval,expected] of [
+            [true,15,en?'Every 15 min':'Каждые 15 мин'],
+            [false,15,en?'Custom cron schedule':'По расписанию cron'],
+            [true,60,en?'Once an hour':'Раз в час']
+        ]){
+            Object.assign(responses['autocheck.cgi'],{managed,interval});
+            await page.evaluate(()=>window.dispatchEvent(new Event('xkm-auto-refresh')));
+            await page.waitForSelector('.auto17[data-schedule="'+(managed?interval:'cron')+'"]');
+            await info.click();
+            assert.equal(await help.locator('dd').first().textContent(),expected);
+            await page.keyboard.press('Escape');
+        }
         const rowB=page.locator('#profiles tr').nth(1);
         const statusTexts=await rowB.evaluate(row=>{
             const saved=row.profileData;
@@ -751,7 +778,7 @@ async function run(browser) {
 
     const updatePage=origin+'index.html?xkm-language=ru';
     const notice=page.locator('section.release17').first();
-    const testRelease={tag_name:'v2.0.1',digest:'sha256:'+'a'.repeat(64),body:'## Изменения\n\n- **VPN**\n- <img> Исправления'};
+    const testRelease={tag_name:'v2.2.2',digest:'sha256:'+'a'.repeat(64),body:'## Изменения\n\n- **VPN**\n- <img> Исправления'};
     responses['update.cgi?daily']=testRelease;
     await page.goto(updatePage);
     await notice.waitFor();
@@ -766,21 +793,21 @@ async function run(browser) {
     await page.reload();
     await page.waitForTimeout(300);
     assert.equal(await notice.isVisible(),false);
-    testRelease.tag_name='v2.0.2';
+    testRelease.tag_name='v2.2.3';
     await page.reload();
     await notice.getByText('Пропустить версию').click();
     await page.reload();
     await page.waitForTimeout(300);
     assert.equal(await notice.isVisible(),false);
     assert.equal(sent.filter(([file])=>file==='update.cgi').length,0);
-    testRelease.tag_name='v2.0.3';
+    testRelease.tag_name='v2.2.4';
     responses['update.cgi']={job:'test-id'};
     responses['update.cgi?status']={job:'test-id',stage:'rolledback'};
     await page.reload();
     await notice.locator('.primary').click();
     await page.locator('dialog[open] button.primary').last().click();
     await notice.getByText(/Предыдущая версия восстановлена/).waitFor();
-    assert.deepEqual(sent.filter(([file])=>file==='update.cgi'),[['update.cgi',{tag:'v2.0.3',digest:'a'.repeat(64),confirmed:true}]]);
+    assert.deepEqual(sent.filter(([file])=>file==='update.cgi'),[['update.cgi',{tag:'v2.2.4',digest:'a'.repeat(64),confirmed:true}]]);
     responses['update.cgi?daily']={tag_name:'v1.7.0'};
     console.log('PASS release notes, defer, skip, explicit consent and rollback');
 

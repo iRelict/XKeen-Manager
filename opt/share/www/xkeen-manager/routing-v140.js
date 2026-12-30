@@ -1012,19 +1012,14 @@
     }
 
     function defaultAdRefs(available) {
-        const loyal = available.find(ref =>
-            /^ext:geosite_(?:xkm_loyalsoldier-geosite|loyalsoldier)\.dat:category-ads-all$/i.test(ref));
-        const codes = ['category-ads-all', 'category-ads-and-telemetry'];
-        const defaults = codes.flatMap(code => {
-            const matching = available.filter(ref => ref.split(':').at(-1).toLowerCase() === code);
-            const ref = matching.find(item => item.startsWith('ext:geosite_v2fly.dat:')) ||
-                matching.find(item => item.startsWith('ext:geosite_xkm_v2fly-geosite.dat:')) || matching[0];
-            return ref ? [ref] : [];
+        const codes = ['category-ads', 'category-ads-all', 'category-ads-and-telemetry', 'category-ads-ir'];
+        return codes.flatMap(code => {
+            for (const file of ['geosite_v2fly.dat', 'geosite_xkm_v2fly-geosite.dat']) {
+                const ref = available.find(value => value.toLowerCase() === 'ext:' + file + ':' + code);
+                if (ref) return [ref];
+            }
+            return [];
         });
-        if (!loyal) return defaults;
-        const v2fly = defaults.filter(ref => /^ext:geosite_(?:v2fly|xkm_v2fly-geosite)\.dat:/i.test(ref));
-        const supplement = v2fly.filter(ref => /:category-ads-(?:all|and-telemetry)$/i.test(ref));
-        return [...(supplement.length === 2 ? supplement : defaults.filter(ref => ref !== loyal)), loyal];
     }
 
     let availableAdRefs = [];
