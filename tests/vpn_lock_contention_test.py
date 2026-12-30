@@ -593,6 +593,7 @@ while [ "$1" != -o ]; do shift; done
 case "$*" in
     *www.gstatic.com*) echo "204 0.125";;
     *speed.cloudflare.com*)
+        if [ -f refused ]; then echo "$(cat refused) 0.500"; exit 0; fi
         n=512
         [ ! -f truncated ] || n=1
         dd if=/dev/zero of="$2" bs=1024 count=$n 2>/dev/null
@@ -644,6 +645,20 @@ esac""")
     assert score()["hits"] == 9
     assert [s["hits"] for s in score()["history"]] == [3, 9]
     assert score()["history"][-1]["rounds"] == [3, 3, 3]
+    assert score()["issues"] == []
+    for code, rounds in (("403", [2,2,2]), ("429", [2,3,2])):
+        token = ""
+        for i, passed in enumerate(rounds,1):
+            if passed==2:
+                (work/"refused").write_text(code)
+            else:
+                (work/"refused").unlink()
+            token = run(i,token)
+        result = score()
+        assert result["rounds"] == rounds and result["hits"] == sum(rounds)
+        assert result["retries"] == 0
+        assert result["issues"] == result["history"][-1]["issues"] == [
+            dict(host="speed.cloudflare.com",reason="http",http=code)]
     assert (work / RESULTS).read_bytes() == before
     with (work / BACKUP).open("a") as out:
         out.write("\n")

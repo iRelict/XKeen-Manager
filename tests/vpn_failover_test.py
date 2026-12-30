@@ -237,7 +237,7 @@ def test_fastest(stand):
                             available=True, latency=latency, checked_at=int(time.time()) - (6000 if name=="slow" else 60))
     # The latest full test outranks an older contradictory short latency.
     stamp = int(time.time()) - 10
-    scores = {"fast":{"last":dict(hash=checks["fast"]["fingerprint"],hits=9,at=stamp,latency=12)}}
+    scores = {"fast":{"last":dict(hash=checks["fast"]["fingerprint"],hits=6,rounds=[2,2,2],at=stamp,latency=12)}}
     checks["fast"]["latency"] = 1500
     (root/"opt/var/run/xkm-stability.json").write_text(json.dumps(scores))
     (root / HELPERS / "results.json").write_text(json.dumps(checks))

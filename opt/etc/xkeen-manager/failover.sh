@@ -328,7 +328,8 @@ if [ "$strategy" = fastest ]; then
         [to_entries[] | .key as $idx | .value |
          select(.name != $primary and (.active|not)) |
          (if .stability and (.stability.at > (.check.checked_at // 0)) then
-             {checked_at:.stability.at,available:(.stability.hits==9),latency:.stability.latency}
+             {checked_at:.stability.at,available:(.stability |
+                  .hits==9 or ((.rounds|length)==3 and all(.rounds[]; .>=2))),latency:.stability.latency}
           else .check end) as $c |
          (($c.checked_at|type)=="number" and $c.checked_at <= $now and $c.checked_at >= $now-5400) as $fresh |
          (if $fresh and $c.available==true and ($c.latency|type)=="number" and $c.latency>=0 then 0

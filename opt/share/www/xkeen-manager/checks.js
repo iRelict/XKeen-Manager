@@ -133,10 +133,17 @@ function paintProfileTags(row, tags) {
     if (tags.salamander) add('tag-obfs', 'Salamander');
 }
 
-// A short successful probe cannot clear a failed transfer test.
+// One target can fail independently of the tunnel. Evaluate every fresh connection.
+function vpnReachable(score) {
+    if (!score) return false;
+    const rounds = score.rounds ?? score.history?.at(-1)?.rounds;
+    return score.hits === 9 || (rounds?.length === 3 && rounds.every(n => n >= 2));
+}
+
+// A short successful probe cannot clear a failed stability test.
 function connectBlock(profile) {
     if (!profile || profile.active) return '';
-    if (profile.stability) return profile.stability.hits === 9 ? '' : 'stability';
+    if (profile.stability) return vpnReachable(profile.stability) ? '' : 'stability';
     // During migration retain a previous negative result until the first full test.
     return profile.check?.available === false ? 'availability' : '';
 }
@@ -178,7 +185,7 @@ function paintCheck(row, profile) {
     const button = row.querySelector('.profile-connect');
     syncConnectButton(row, profile);
     const failedTest = connectBlock(profile) === 'stability';
-    const passedTest = !profile.active && profile.stability?.hits === 9;
+    const passedTest = !profile.active && vpnReachable(profile.stability);
     if (vpnTransition?.name === profile.name) {
         row.classList.add('vpn-pending');
         row.classList.toggle('retrying', !!vpnTransition.retry);
@@ -234,7 +241,7 @@ function paintCheck(row, profile) {
         color = hits ? '#ffc86b' : '#f06464';
     } else if (passedTest) {
         state = 'online';
-        message = ru ? 'Стабилен' : 'Stable';
+        message = profile.stability.hits === 9 ? (ru ? 'Стабилен' : 'Stable') : xkmT('reachable');
         color = '#28df71';
         if (Date.now()/1000 - profile.stability.at > 5400) {
             color = '#e4b83a';
@@ -263,12 +270,9 @@ function paintCheck(row, profile) {
         phase.textContent = message;
         cell.replaceChildren(dot, phase);
     } else {
-        // The dashboard follows live connectivity. The list also shows transfer quality.
-        if (profile.active && state === 'online' && profile.stability) {
-            const hits = profile.stability.hits;
-            message = hits === 9 ? (ru ? 'Стабилен' : 'Stable') :
-                hits ? (ru ? 'Нестабилен' : 'Unstable') : xkmT('unreachable');
-            if (hits < 9) dot.style.backgroundColor = hits ? '#ffc86b' : '#f06464';
+        // Live state takes precedence over an older isolated test on the active row.
+        if (profile.active && state === 'online' && profile.stability?.hits === 9) {
+            message = ru ? 'Стабилен' : 'Stable';
         }
         cell.replaceChildren(dot, (profile.active ? xkmT('active_2') : '') + message);
     }
@@ -305,15 +309,15 @@ function paintCheck(row, profile) {
         const label = document.createElement('small');
         label.className = 'stabilityHint17';
         const clock = new Date(at * 1000);
-        const summary = ru ? 'Стабильность · ' + hits + ' из 9' : 'Stability · ' + hits + ' of 9';
+        const summary = ru ? 'Успешных запросов · ' + hits + ' из 9' : 'Requests passed · ' + hits + ' of 9';
         label.textContent = summary + ' · ' + clock.toLocaleString(xkmLocale(),
             {day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
         label.title = summary + (retries ? (ru ? ' · Повторов ' : ' · Retries ') + retries : '');
-        if (profile.active && hits < 9) label.style.color='#ffc86b';
+        if (hits < 9) label.style.color='#ffc86b';
         cell.appendChild(label);
-        if (!profile.active && Number.isFinite(latency) && hits === 9) {
+        if (passedTest && Number.isFinite(latency)) {
             delay.textContent = xkmNumber(latency) + xkmT('ms');
-            delay.title = ru ? 'Медиана трёх коротких запросов в тесте стабильности' : 'Median of the three short requests in the stability test';
+            delay.title = ru ? 'Медиана успешных коротких запросов' : 'Median of successful short requests';
         }
     }
     if (!profile.active) return;

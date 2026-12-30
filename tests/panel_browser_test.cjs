@@ -103,9 +103,9 @@ async function testSwitch(page, responses) {
     await page.goto(origin+'index.html?xkm-language=ru');
     await button.waitFor();
     const beforeCheck = original[1].check;
-    const update = async (available,hits)=>{
+    const update = async (available,hits,rounds)=>{
         original[1].check={available,checked_at:Math.floor(Date.now()/1000)};
-        original[1].stability=hits===null?null:{hits,at:Math.floor(Date.now()/1000)};
+        original[1].stability=hits===null?null:{hits,rounds,at:Math.floor(Date.now()/1000)};
         await page.evaluate(async()=>updateRows(await readProfiles()));
     };
     await update(false,null);
@@ -120,16 +120,23 @@ async function testSwitch(page, responses) {
     await page.keyboard.press('Escape');
     await update(true,null);
     assert(await button.isEnabled());
-    await update(false,4);
+    for (const rounds of [[2,2,2],[2,3,2],[3,3,2]]) {
+        await update(false,rounds.reduce((a,b)=>a+b),rounds);
+        assert(await button.isEnabled());
+        assert.match(await target.innerText(),/Доступен/);
+    }
+    await update(true,6,[3,3,0]);
+    assert(await button.isDisabled());
+    await update(false,4,[3,1,0]);
     await page.reload();
     await button.waitFor();
     assert(await button.isDisabled());
     await target.locator('button.plain17').last().click();
     const reason = page.locator('dialog[open] .checkReason17');
     await reason.waitFor();
-    assert.match(await reason.innerText(),/Нужны все 9 ответов/);
+    assert.match(await reason.innerText(),/два успешных запроса в каждой/);
     await page.keyboard.press('Escape');
-    await update(true,4);
+    await update(true,4,[3,1,0]);
     assert(await button.isDisabled());
     assert.match(await target.innerText(),/4 из 9/);
     await target.locator('button.plain17').last().click();
@@ -375,6 +382,10 @@ async function run(browser) {
                 const targets=['www.gstatic.com','speed.cloudflare.com','github.com'].map((host,i)=>({
                     host,ok:i<hits,bytes:i<hits&&i===1?524288:0,ms:410,http:i<hits?'200':'000',reason:i<hits?'':'timeout'
                 }));
+                if(stabilityHits===6||stabilityHits===7){
+                    for(const t of targets)Object.assign(t,{ok:true,reason:'',http:'200'});
+                    if(stabilityHits===6||n!==1)Object.assign(targets[1],{ok:false,http:'403',bytes:4096,reason:'http'});
+                }
                 return route.fulfill({json:{scope,targets,run:'sample',revision:stabilityChange&&n?'changed':'original'}});
             }
             return route.fulfill({json:{scope,targets:[
@@ -527,12 +538,16 @@ async function run(browser) {
         assert.equal(await page.locator('.profileChecks17 button').count(),1);
         const stability=page.locator('dialog[open] .stability17');
         const beforeStability=sent.length;
-        for(const [hits,label] of [[9,en?'Stable':'Стабилен'],[2,en?'Unstable':'Нестабилен'],[0,en?'Unavailable':'Недоступен'],[-1,en?'Test incomplete':'Проверка не завершена']]){
+        for(const [hits,label] of [[9,en?'Stable':'Стабилен'],[6,en?'Available':'Доступен'],[7,en?'Available':'Доступен'],[2,en?'Unstable':'Нестабилен'],[0,en?'Unavailable':'Недоступен'],[-1,en?'Test incomplete':'Проверка не завершена']]){
             stabilityStep=0;stabilityHits=hits;stabilityChange=hits<0;
             if(hits===9)await page.locator('dialog[open] .stabilityButton17').click();
             else await stability.getByRole('button',{name:en?'Run again':'Повторить проверку'}).click();
             await stability.getByRole('status').filter({hasText:label}).waitFor();
             assert.equal(stabilityStep,hits<0?2:3);
+            if(hits===6||hits===7){
+                assert.match(await stability.getByRole('status').innerText(),new RegExp(hits+' (из|of) 9'));
+                assert.match(await stability.innerText(),/Cloudflare · HTTP 403/);
+            }
             assert.equal(await stability.locator('section').count(),hits<0?1:3);
             assert(await page.locator('dialog[open]').evaluate(e=>e.scrollWidth<=e.clientWidth));
         }

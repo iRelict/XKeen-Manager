@@ -335,7 +335,7 @@ for host in $hosts; do
         if [ -z "$reason" ]; then
             ok=true
             if [ "$available" = false ]; then available=true; latency=$ms; fi
-        elif [ -n "$diagnostic" ] && [ -f "$dir/probe.log" ]; then
+        elif [ -n "$diagnostic" ] && [ "$reason" != http ] && [ -f "$dir/probe.log" ]; then
             hint=$(tail -c "+$((offset+1))" "$dir/probe.log" | awk '
                 /no recent network activity|handshake timeout/{h="handshake"}
                 /x509:|certificate verify failed/{h="certificate"}
@@ -344,6 +344,8 @@ for host in $hosts; do
             [ -z "$hint" ] || reason=$hint
         fi
         if [ "$diagnostic" = stability ] && [ "$ok" = false ] && [ "$retried" = false ]; then
+            # A site refusal is final for this round. Do not retry a rate limit.
+            case "$reason:$code" in http:403|http:429) break ;; esac
             retried=true
             seconds=5
             continue
@@ -409,15 +411,17 @@ if [ "$diagnostic" = stability ] && printf '%s' "$body" | jq -e 'has("round")' >
         ((if $round==1 then [] else $p.rounds end) + [$passed]) as $rounds |
         ((if $round==1 then 0 else $p.retries end) + ([$targets[]|select(.retried)]|length)) as $retries |
         ((if $round==1 then [] else $p.times end) + [$targets[0]|select(.ok)|.ms]) as $times |
+        ((if $round==1 then [] else ($p.issues // []) end) +
+         [$targets[]|select(.ok|not)|{host,reason,http}] | unique) as $issues |
         if $round==3 then
             .[$name] as $entry |
             (if $entry.last.hash==$hash then
                 ($entry.history // [($entry.last | {hits,at})])
              else [] end) as $history |
-            {hits:($rounds|add),at:(now|floor),rounds:$rounds,retries:$retries,
+            {hits:($rounds|add),at:(now|floor),rounds:$rounds,retries:$retries,issues:$issues,
              hourly:($hourly=="1"),latency:($times|sort|.[length/2|floor])} as $score |
             .[$name]={last:($score+{hash:$hash}),history:(($history+[$score])[-12:])}
-        else .[$name].pending={hash:$hash,run:$run,round:$round,rounds:$rounds,times:$times,retries:$retries,until:(now+120)} end
+        else .[$name].pending={hash:$hash,run:$run,round:$round,rounds:$rounds,times:$times,retries:$retries,issues:$issues,until:(now+120)} end
     ' > "$tmp" || reply "409 Conflict" "Серия проверок изменилась. Повторите проверку."
     mv -f "$tmp" "$cache" || reply "500 Internal Server Error" "Ошибка сохранения проверки"
     tmp=''

@@ -91,7 +91,7 @@ done | jq -s --slurpfile stability "$stability" --argjson progress "$progress" -
              elif .id=="fresh/idle" then ($p.active|not) else true end)
             then .step else null end),
         stability: ($stability[0][$p.name].last |
-            if .hash==$p.fingerprint then {hits,at,latency,retries,hourly,history:($stability[0][$p.name].history // [{hits,at}])} else null end),
+            if .hash==$p.fingerprint then {hits,at,latency,retries,hourly,rounds,issues,history:($stability[0][$p.name].history // [{hits,at}])} else null end),
         check: (
             if $r[$p.name].fingerprint == $p.fingerprint and
                 (($p.active | not) or $session == "" or

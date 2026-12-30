@@ -313,7 +313,7 @@ function showAutoHelp(){
  actions.append(close);
  dialog.append(backArrow17(()=>dialog.close()),heading,list,
   node('p','',text('Если профиль не отвечает при обходе, менеджер повторяет проверку через 3 секунды и при необходимости ещё раз через 5 секунд.','If a profile does not respond during a sweep, the manager retries after 3 seconds, then after another 5 seconds if needed.')),
-  node('p','',text('Все профили проходят тест стабильности из 9 запросов. При ошибке запрос повторяется один раз. Резервирование использует короткие проверки.','All profiles get nine requests. Failed requests are retried once. Failover uses separate short checks.')),
+  node('p','',text('Все профили проходят тест стабильности из 9 запросов. Для подключения достаточно двух успешных запросов в каждой серии. Резервирование использует короткие проверки.','All profiles get nine requests. Two successful requests per round are enough to connect. Failover uses separate short checks.')),
   node('p','muted17',text('Переключатель «Автопроверка» управляет только общим обходом. Резервирование работает независимо.','The automatic checks switch only controls scheduled checks of all profiles. Failover runs independently.')),actions);
  dialog.onclose=()=>dialog.remove();
  document.body.append(dialog);
@@ -408,13 +408,28 @@ function probeLabels17(){
   body:text('Некорректный ответ','Invalid response'),http:text('Неожиданный ответ','Unexpected response')
  };
 }
-function scoreText17(hits){
- const label=hits===9?text('Стабилен','Stable'):hits?text('Нестабилен','Unstable'):text('Недоступен','Unavailable');
+function scoreText17(score){
+ const {hits}=score;
+ const label=hits===9?text('Стабилен','Stable'):vpnReachable(score)?text('Доступен','Available'):
+  hits?text('Нестабилен','Unstable'):text('Недоступен','Unavailable');
  return label+text(' · успешных запросов '+hits+' из 9',' · '+hits+' of 9 requests passed');
+}
+function scoreNote17(score){
+ const labels=probeLabels17(),issues=score.issues||[];
+ const details=issues.map(t=>{
+  const site=t.host==='speed.cloudflare.com'?'Cloudflare':t.host;
+  const why=t.reason==='http'?'HTTP '+t.http:labels[t.reason]||text('Ошибка','Failed');
+  return site+' · '+why;
+ });
+ if(issues.some(t=>t.host==='speed.cloudflare.com'&&t.reason==='http'&&['403','429'].includes(t.http)))
+  details.push(text('Сайт отклонил запрос на загрузку 512 КиБ','The site declined a 512 KiB download request'));
+ return [...new Set(details)].join('. ');
 }
 function scoreRow17(score){
  const row=node('div','scoreRow17');
- row.append(node('strong',score.hits===9?'mint17':score.hits?'warn17':'failed17',scoreText17(score.hits)));
+ row.append(node('strong',vpnReachable(score)?'mint17':score.hits?'warn17':'failed17',scoreText17(score)));
+ const note=scoreNote17(score);
+ if(note)row.append(node('small','warn17',note));
  const at=new Date(score.at*1000).toLocaleString(xkmLocale());
  const info=[at];
  if(typeof score.hourly==='boolean')info.push(score.hourly?text('По расписанию','Scheduled'):text('Вне расписания','On demand'));
@@ -425,6 +440,7 @@ function scoreRow17(score){
 }
 async function runStability17(name,visible,progress,render=()=>{}){
  let count=0,retries=0,revision,runId='';
+ const rounds=[],issues=[];
  for(let round=1;round<=3;round++){
   if(!visible())return;
   const label=text('Серия ','Round ')+round+'/3…'+(round===1?'':' · '+text('Успешно ','Passed ')+count+'/'+((round-1)*3));
@@ -453,10 +469,13 @@ async function runStability17(name,visible,progress,render=()=>{}){
   revision=data.revision;
   runId=data.run;
   render(round,data.targets);
-  count+=data.targets.filter(t=>t.ok).length;
+  const passed=data.targets.filter(t=>t.ok).length;
+  count+=passed;
+  rounds.push(passed);
+  issues.push(...data.targets.filter(t=>!t.ok));
   retries+=data.targets.filter(t=>t.retried).length;
  }
- return {count,retries};
+ return {count,hits:count,retries,rounds,issues};
 }
 function stability17(profile,back){
  const title=text('Проверить стабильность','Check stability');
@@ -468,8 +487,8 @@ function stability17(profile,back){
  status.setAttribute('role','status');
  box.append(node('strong','',profile.title||profile.name),
   node('small','muted17',text(
-   'Три раза проверяем короткий ответ Google, загрузку 512 КиБ с Cloudflare и новое соединение с GitHub. Каждый успешный запрос даёт один балл из девяти.',
-   'Three rounds of a short Google response, a 512 KiB Cloudflare download and a new connection to GitHub. Each successful request counts once.')),
+   'Три раза проверяем короткий ответ Google, загрузку 512 КиБ с Cloudflare и новое соединение с GitHub. Для подключения достаточно двух успешных запросов в каждой серии.',
+   'Three rounds of a short Google response, a 512 KiB Cloudflare download and a new connection to GitHub. Two successful requests in each round are enough to connect.')),
   status,note,again,list);
  openDrawer(title,box,back);
  function render(round,targets){
@@ -479,7 +498,7 @@ function stability17(profile,back){
   for(const t of targets){
    const line=node('div'),load=t.host==='speed.cloudflare.com';
    const label=load?'Cloudflare · '+Math.floor(t.bytes/1024)+text(' КиБ',' KiB'):t.host;
-   const why=t.ok?'':(labels[t.reason]||text('Ошибка','Failed'));
+   const why=t.ok?'':t.reason==='http'&&['403','429'].includes(t.http)?text('Сайт отклонил запрос','Site declined the request'):(labels[t.reason]||text('Ошибка','Failed'));
    const code=t.http==='000'||t.ok?'':'HTTP '+t.http;
    line.append(node('span','',label),node('span',t.ok?'pass17':'warn17',
     [t.retried?text('Повтор','Retry'):'',why,code,t.ms+text(' мс',' ms')].filter(Boolean).join(' · ')));
@@ -495,11 +514,11 @@ function stability17(profile,back){
    const result=await runStability17(profile.name,visible,label=>{status.textContent=label},render);
    if(!visible()||!result)return;
    const {count,retries}=result;
-   status.className=count===9?'pass17':count?'warn17':'fail17';
-   status.textContent=scoreText17(count);
+   status.className=vpnReachable(result)?'pass17':count?'warn17':'fail17';
+   status.textContent=scoreText17(result);
    note.textContent=count===9
     ?text('Все девять запросов прошли проверку.','All nine requests passed.')
-    :text('Подробности по сайтам ниже. Ошибка одного сайта тоже влияет на итог.','See each site below. A single site failure can affect the result.');
+    :scoreNote17(result);
    if(retries)note.textContent+=text(' Повторных попыток · ',' Retries · ')+retries;
   }catch(e){
    if(!visible())return;
@@ -578,7 +597,7 @@ function editRow(row,p){
    why.hidden=!block;
    last.replaceChildren(node('strong','',text('Последний тест стабильности','Last stability test')));
    last.append(profile.stability?scoreRow17(profile.stability):node('small','muted17',text('Полного теста ещё не было.','No full test yet.')));
-   why.textContent=text('Подключение заблокировано до успешного теста. Нужны все 9 ответов.','Connect is disabled until all 9 requests pass.');
+   why.textContent=text('Для подключения нужны хотя бы два успешных запроса в каждой из трёх серий. Повторите проверку.','At least two requests must pass in each of the three rounds to connect. Run the test again.');
    schedule.textContent=checkPeriod17();
   }
   if(index===2)checkHistory17(p,table);
@@ -661,8 +680,8 @@ function editRow(row,p){
  }
  const info=node('div','shortNote17');
  info.append(node('strong','',text('Автопроверка стабильности','Automatic stability test')),schedule,
-  node('small','muted17',text('Каждый профиль проходит тот же тест. При ошибке повторяем только неудачный запрос один раз. Служебные проверки резервирования идут отдельно.',
-  'Each profile gets the same test. Each failed request is retried once. Failover probes run separately.')));
+  node('small','muted17',text('Каждый профиль проходит тот же тест. Повторяем неудачный запрос один раз, кроме отказов сайта с кодами 403 и 429. Служебные проверки резервирования идут отдельно.',
+  'Each profile gets the same test. Failed requests are retried once, except for HTTP 403 and 429. Failover probes run separately.')));
  checks.append(last,why,option(action('',()=>stability17(latest(),()=>show(1)),'stabilityButton17'),
   text('Проверить стабильность','Check stability'),
   text('3 серии по 3 запроса. Проверим открытие сайтов и загрузку данных без переключения VPN. Около 1,6 МиБ без повторов.',
