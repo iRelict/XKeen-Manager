@@ -89,15 +89,15 @@ async function checkRequest(name, dashboard = false, afterConnect = false) {
     }
 }
 
-async function checkWithRetry(name, afterConnect, afterCreate) {
+async function checkAfterConnect(name) {
     // Release both router locks between attempts. Never repeat a completed probe.
     const waits = [400, 800, 1200, 1600, 2000];
     for (let attempt = 0; ; attempt++) {
         try {
-            return await checkRequest(name, false, afterConnect);
+            return await checkRequest(name, false, true);
         } catch (e) {
             const retryable = e.code === 'live_not_ready' ||
-                ((afterConnect || afterCreate) && ['probe_busy', 'manager_busy'].includes(e.code));
+                ['probe_busy', 'manager_busy'].includes(e.code);
             if (!retryable || attempt >= waits.length || cancelRequested) throw e;
             await new Promise(resolve => setTimeout(resolve, waits[attempt]));
             if (cancelRequested) return;
@@ -136,15 +136,9 @@ function paintProfileTags(row, tags) {
 // A short successful probe cannot clear a failed transfer test.
 function connectBlock(profile) {
     if (!profile || profile.active) return '';
-    if (profile.stability?.hits < 9) return 'stability';
-    if (profile.check?.available !== false) return '';
-    // A newer complete transfer test supersedes an older negative short probe.
-    return passedSinceProbe(profile) ? '' : 'availability';
-}
-
-function passedSinceProbe(profile) {
-    return profile.stability?.hits === 9 &&
-        profile.stability.at > (profile.check?.checked_at || 0);
+    if (profile.stability) return profile.stability.hits === 9 ? '' : 'stability';
+    // During migration retain a previous negative result until the first full test.
+    return profile.check?.available === false ? 'availability' : '';
 }
 
 function syncConnectButton(row, profile) {
@@ -184,7 +178,7 @@ function paintCheck(row, profile) {
     const button = row.querySelector('.profile-connect');
     syncConnectButton(row, profile);
     const failedTest = connectBlock(profile) === 'stability';
-    const passedTest = !profile.active && passedSinceProbe(profile);
+    const passedTest = !profile.active && profile.stability?.hits === 9;
     if (vpnTransition?.name === profile.name) {
         row.classList.add('vpn-pending');
         row.classList.toggle('retrying', !!vpnTransition.retry);
@@ -240,16 +234,18 @@ function paintCheck(row, profile) {
         color = hits ? '#ffc86b' : '#f06464';
     } else if (passedTest) {
         state = 'online';
-        message = ru ? 'Тест пройден' : 'Test passed';
+        message = ru ? 'Стабилен' : 'Stable';
         color = '#28df71';
-    } else if (result?.checked_at) {
+        if (Date.now()/1000 - profile.stability.at > 5400) {
+            color = '#e4b83a';
+            message += xkmT('stale');
+        }
+    } else if (result?.checked_at && (profile.active || result.available === false)) {
         if (profile.active && (age < 0 || age >= activeExpiry)) {
             message = ru ? 'Данные устарели' : 'Outdated';
         } else {
             state = result.available ? 'online' : 'offline';
-            message = (result.available && !profile.active
-                ? (ru ? 'Есть ответ' : 'Responded')
-                : xkmT(result.available ? 'reachable' : 'unreachable')) + attemptSuffix(result);
+            message = xkmT(result.available ? 'reachable' : 'unreachable') + attemptSuffix(result);
             color = result.available ? '#28df71' : '#f06464';
             if (!profile.active && age > 90 * 60) {
                 color = '#e4b83a';
@@ -267,11 +263,18 @@ function paintCheck(row, profile) {
         phase.textContent = message;
         cell.replaceChildren(dot, phase);
     } else {
+        // The dashboard follows live connectivity. The list also shows transfer quality.
+        if (profile.active && state === 'online' && profile.stability) {
+            const hits = profile.stability.hits;
+            message = hits === 9 ? (ru ? 'Стабилен' : 'Stable') :
+                hits ? (ru ? 'Нестабилен' : 'Unstable') : xkmT('unreachable');
+            if (hits < 9) dot.style.backgroundColor = hits ? '#ffc86b' : '#f06464';
+        }
         cell.replaceChildren(dot, (profile.active ? xkmT('active_2') : '') + message);
     }
     cell.removeAttribute('title');
     const mode = profile.reconnect;
-    if (mode === 'normal' || mode === 'persistent') {
+    if (profile.active && (mode === 'normal' || mode === 'persistent')) {
         const label = document.createElement('small');
         label.style.cssText = 'display:block;margin:4px 0 0 18px;font-size:12px;color:#75dec9';
         const messages = ru ? {
@@ -284,7 +287,6 @@ function paintCheck(row, profile) {
             retry:'Retry in a minute', exhausted:'Attempt limit reached', unsupported:'Live Xray checks required'
         };
         label.textContent = '↻ ' + (mode === 'persistent' ? (ru?'До восстановления':'Until restored') : (ru?'До 5 попыток':'Up to 5 attempts'));
-        if (!profile.active) label.textContent += ru ? ' · При подключении' : ' · When connected';
         if (recovery && !retry && messages[recovery.status]) {
             if (recovery.status !== 'restored') label.style.color='#ffc86b';
             label.textContent += ' · ' + messages[recovery.status];
@@ -298,23 +300,23 @@ function paintCheck(row, profile) {
     delay.removeAttribute('title');
     delay.textContent = '—';
     if (probing) return;
-    if (failedTest || passedTest) {
+    if (profile.stability) {
+        const {hits, at, latency, retries} = profile.stability;
         const label = document.createElement('small');
         label.className = 'stabilityHint17';
-        const hits = profile.stability.hits;
-        label.textContent = ru ? 'Стабильность · успешных запросов ' + hits + ' из 9'
-                               : 'Stability · ' + hits + ' of 9 requests passed';
-        cell.title = new Date(profile.stability.at * 1000).toLocaleString(xkmLocale());
+        const clock = new Date(at * 1000);
+        const summary = ru ? 'Стабильность · ' + hits + ' из 9' : 'Stability · ' + hits + ' of 9';
+        label.textContent = summary + ' · ' + clock.toLocaleString(xkmLocale(),
+            {day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
+        label.title = summary + (retries ? (ru ? ' · Повторов ' : ' · Retries ') + retries : '');
+        if (profile.active && hits < 9) label.style.color='#ffc86b';
         cell.appendChild(label);
-        return;
+        if (!profile.active && Number.isFinite(latency) && hits === 9) {
+            delay.textContent = xkmNumber(latency) + xkmT('ms');
+            delay.title = ru ? 'Медиана трёх коротких запросов в тесте стабильности' : 'Median of the three short requests in the stability test';
+        }
     }
-    if (profile.active && profile.stability?.hits < 9) {
-        const warning = document.createElement('small');
-        warning.className = 'stabilityHint17 warn17';
-        warning.textContent = (ru ? 'Тест стабильности · ' : 'Stability test · ') +
-            profile.stability.hits + (ru ? ' из 9 ответов' : ' of 9 passed');
-        cell.appendChild(warning);
-    }
+    if (!profile.active) return;
     if (!result?.checked_at) return;
     if (state === 'online' && result.latency != null) {
         delay.textContent = xkmNumber(result.latency) + xkmT('ms');
@@ -332,7 +334,7 @@ function paintCheck(row, profile) {
     cell.appendChild(timestamp);
 }
 
-async function checkProfiles(names, afterConnect = false, afterCreate = false) {
+async function checkProfiles(names, afterConnect = false) {
     if (checking || switching || !names.length) return;
 
     checking = true;
@@ -384,10 +386,19 @@ async function checkProfiles(names, afterConnect = false, afterCreate = false) {
             }
 
             try {
-                // A manual batch shares the single test port with the dashboard.
-                if (dashboardRequest) await dashboardRequest.catch(() => {});
-                const result = await checkWithRetry(name, afterConnect, afterCreate);
-                if (afterConnect) available = result?.available;
+                if (afterConnect) {
+                    if (dashboardRequest) await dashboardRequest.catch(() => {});
+                    const result = await checkAfterConnect(name);
+                    available = result?.available;
+                } else {
+                    const prefix = manualProbe.message;
+                    await window.panelUI.runStability(name, () => !cancelRequested, label => {
+                        const message = prefix + ' · ' + label;
+                        manualProbe = {name, message};
+                        if (currentRow) paintCheck(currentRow, currentRow.profileData);
+                        showVpnNotice(name, title, message, 'pending');
+                    });
+                }
             } catch (e) {
                 issue = e.code;
                 errors.push(title + ': ' + e.message);

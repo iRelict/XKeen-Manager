@@ -434,8 +434,6 @@ dialog .plot17{height:115px}
 .scoreRow17{padding:10px 0;font-size:14px}
 .scoreRow17 .warn17{color:#ffd184}.scoreRow17 .failed17{color:#ff979f}
 .checkHistory17 .scoreRow17{border-bottom:1px solid var(--line)}
-.x17 .drawer17 details.shortHistory17{margin-top:16px}
-.x17 .drawer17 .shortHistory17 summary{display:list-item;cursor:pointer;color:var(--mint);padding:8px 0}
 .x17 .drawer17 button.stabilityButton17{background:#183832;border-color:#32665b}
 .x17 .stabilityButton17 strong{color:var(--mint)}
 .profileChecks17{display:grid;gap:10px;grid-template-columns:minmax(0,1fr)}
@@ -456,16 +454,7 @@ dialog .plot17{height:115px}
 .stability17 button[hidden]{display:none}
 .diagnostics17 strong{overflow-wrap:anywhere}
 .x17 .checkHistory17{display:grid;gap:16px;grid-template-columns:minmax(0,1fr);overflow-wrap:anywhere}
-.x17 .checkHistory17 table{font-variant-numeric:tabular-nums;font-size:13px;border-collapse:collapse}
-.x17 .checkHistory17 :is(td,th){text-align:left;padding:10px 4px;line-height:1.35;white-space:normal}
-.x17 .checkHistory17 tr>:nth-child(3){text-align:center}
-.x17 .checkHistory17 tr>:last-child{text-align:right}
 .x17 .checkHistory17 small{display:block;font-size:12px}
-.x17 .checkHistory17 table+small{margin-top:10px}
-.x17 .checkHistory17 .failed17{color:#ff9292}
-.x17 .checkHistory17 .retried17{color:#ffd184}
-@media(max-width:420px){.x17 .checkHistory17 :is(td,th){font-size:12px;padding:8px 2px}}
-
 .x17 .recoverLog17>div:first-child{display:flex;gap:8px}
 .x17 .recoverLog17 select{flex:1;min-width:0;width:0}
 .recoveryTotals17{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin:16px 0 10px}

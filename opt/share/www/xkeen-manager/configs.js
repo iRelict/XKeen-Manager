@@ -207,7 +207,7 @@ editorSave.onclick = async () => {
 
         dialog.close();
         await loadProfiles();
-        if (creating) await checkProfiles([id], false, true);
+        if (creating) await checkProfiles([id]);
 
     } catch (e) {
         editorMessage.textContent = e.message;

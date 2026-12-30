@@ -313,7 +313,7 @@ function showAutoHelp(){
  actions.append(close);
  dialog.append(backArrow17(()=>dialog.close()),heading,list,
   node('p','',text('Если профиль не отвечает при обходе, менеджер повторяет проверку через 3 секунды и при необходимости ещё раз через 5 секунд.','If a profile does not respond during a sweep, the manager retries after 3 seconds, then after another 5 seconds if needed.')),
-  node('p','',text('Короткие проверки ищут первый ответ. Для проверки передачи данных выберите «⋯» → «Проверка» → «Проверить стабильность».','Short checks look for one response. To test data transfer, choose ⋯ → Check → Check stability.')),
+  node('p','',text('Все профили проходят тест стабильности из 9 запросов. При ошибке запрос повторяется один раз. Резервирование использует короткие проверки.','All profiles get nine requests. Failed requests are retried once. Failover uses separate short checks.')),
   node('p','muted17',text('Переключатель «Автопроверка» управляет только общим обходом. Резервирование работает независимо.','The automatic checks switch only controls scheduled checks of all profiles. Failover runs independently.')),actions);
  dialog.onclose=()=>dialog.remove();
  document.body.append(dialog);
@@ -416,9 +416,47 @@ function scoreRow17(score){
  const row=node('div','scoreRow17');
  row.append(node('strong',score.hits===9?'mint17':score.hits?'warn17':'failed17',scoreText17(score.hits)));
  const at=new Date(score.at*1000).toLocaleString(xkmLocale());
- row.append(node('small','muted17',at));
+ const info=[at];
+ if(typeof score.hourly==='boolean')info.push(score.hourly?text('По расписанию','Scheduled'):text('Вне расписания','On demand'));
+ if(score.retries)info.push(text('Повторов · ','Retries · ')+score.retries);
+ row.append(node('small','muted17',info.join(' · ')));
  if(score.rounds)row.append(node('small','muted17',text('По сериям · ','By round · ')+score.rounds.map(n=>n+'/3').join('  ·  ')));
  return row;
+}
+async function runStability17(name,visible,progress,render=()=>{}){
+ let count=0,retries=0,revision,runId='';
+ for(let round=1;round<=3;round++){
+  if(!visible())return;
+  const label=text('Серия ','Round ')+round+'/3…'+(round===1?'':' · '+text('Успешно ','Passed ')+count+'/'+((round-1)*3));
+  const deadline=Date.now()+60000;
+  let data;
+  for(;;){
+   progress(label);
+   try{
+    data=await request17('check.cgi',{name,diagnostic:'stability',round,run:runId},AbortSignal.timeout(70000));
+    break;
+   }catch(e){
+    // Only retry a rejected start. Never repeat a completed or timed-out transfer.
+    if(e.status!==409||!['probe_busy','manager_busy'].includes(e.code)||Date.now()>=deadline)throw e;
+    progress(text('Роутер занят. Ждём завершения другой проверки…','Router busy. Waiting for the other check…'));
+    await new Promise(resolve=>setTimeout(resolve,1500));
+    if(!visible())return;
+   }
+  }
+  // The router commits the final round even if the drawer was just closed.
+  if(round===3&&!checking)await refreshCheckStatuses();
+  if(!visible())return;
+  if(data.scope!=='stability'||!data.revision||!data.run||data.targets?.length!==3||
+     !data.targets.every(t=>typeof t.ok==='boolean'&&Number.isFinite(t.ms)&&Number.isFinite(t.bytes)))
+   throw Error(text('Обновите серверную часть панели','Update the panel backend'));
+  if(revision&&data.revision!==revision)throw Error(text('Профиль изменился. Повторите проверку.','Profile changed. Run the test again.'));
+  revision=data.revision;
+  runId=data.run;
+  render(round,data.targets);
+  count+=data.targets.filter(t=>t.ok).length;
+  retries+=data.targets.filter(t=>t.retried).length;
+ }
+ return {count,retries};
 }
 function stability17(profile,back){
  const title=text('Проверить стабильность','Check stability');
@@ -444,52 +482,25 @@ function stability17(profile,back){
    const why=t.ok?'':(labels[t.reason]||text('Ошибка','Failed'));
    const code=t.http==='000'||t.ok?'':'HTTP '+t.http;
    line.append(node('span','',label),node('span',t.ok?'pass17':'warn17',
-    [why,code,t.ms+text(' мс',' ms')].filter(Boolean).join(' · ')));
+    [t.retried?text('Повтор','Retry'):'',why,code,t.ms+text(' мс',' ms')].filter(Boolean).join(' · ')));
    card.append(line);
   }
   list.append(card);
-  return hits;
  }
  async function run(){
   again.hidden=true;again.disabled=true;list.replaceChildren();drawer.scrollTop=0;
   status.className='';
   note.textContent=text('Если закрыть окно, следующие серии не запустятся.','Closing this window skips the remaining rounds.');
-  let count=0,revision,runId='';
   try{
-   for(let round=1;round<=3;round++){
-    if(!visible())return;
-    const label=text('Серия ','Round ')+round+'/3…'+(round===1?'':' · '+text('Успешно ','Passed ')+count+'/'+((round-1)*3));
-    const deadline=Date.now()+10000;
-    let data;
-    for(;;){
-     status.textContent=label;
-     try{
-      data=await request17('check.cgi',{name:profile.name,diagnostic:'stability',round,run:runId},AbortSignal.timeout(55000));
-      break;
-     }catch(e){
-      // Only retry a rejected start. Never repeat a completed or timed-out transfer.
-      if(e.status!==409||!['probe_busy','manager_busy'].includes(e.code)||Date.now()>=deadline)throw e;
-      status.textContent=text('Роутер занят. Ждём завершения другой проверки…','Router busy. Waiting for the other check…');
-      await new Promise(resolve=>setTimeout(resolve,1500));
-      if(!visible())return;
-     }
-    }
-    // The router commits the final round even if the drawer was just closed.
-    if(round===3)await refreshCheckStatuses();
-    if(!visible())return;
-    if(data.scope!=='stability'||!data.revision||data.targets?.length!==3||
-       !data.targets.every(t=>typeof t.ok==='boolean'&&Number.isFinite(t.ms)&&Number.isFinite(t.bytes)))
-     throw Error(text('Обновите серверную часть панели','Update the panel backend'));
-    if(revision&&data.revision!==revision)throw Error(text('Профиль изменился. Повторите проверку.','Profile changed. Run the test again.'));
-    revision=data.revision;
-    runId=data.run;
-    count+=render(round,data.targets);
-   }
+   const result=await runStability17(profile.name,visible,label=>{status.textContent=label},render);
+   if(!visible()||!result)return;
+   const {count,retries}=result;
    status.className=count===9?'pass17':count?'warn17':'fail17';
    status.textContent=scoreText17(count);
    note.textContent=count===9
-    ?text('Все три серии прошли без ошибок.','All three rounds passed.')
+    ?text('Все девять запросов прошли проверку.','All nine requests passed.')
     :text('Подробности по сайтам ниже. Ошибка одного сайта тоже влияет на итог.','See each site below. A single site failure can affect the result.');
+   if(retries)note.textContent+=text(' Повторных попыток · ',' Retries · ')+retries;
   }catch(e){
    if(!visible())return;
    status.textContent=text('Проверка не завершена','Test incomplete');
@@ -530,7 +541,6 @@ async function setupLive17(out){
  return true;
 }
 async function checkHistory17(profile,content){
- const title=text('Короткие проверки','Short checks');
  content.textContent=text('Загрузка…','Loading…');
  let current;
  try{
@@ -540,40 +550,10 @@ async function checkHistory17(profile,content){
   return;
  }
  if(!content.isConnected)return;
- const items=current?.check?.history||[];
  const scores=current?.stability?.history||(current?.stability?[current.stability]:[]);
  content.replaceChildren(node('strong','',text('Проверки стабильности','Stability tests')));
  if(!scores.length)content.append(node('small','muted17',text('Завершённых тестов пока нет.','No completed tests yet.')));
  for(const score of [...scores].reverse())content.append(scoreRow17(score));
- const brief=node('details','shortHistory17');
- brief.append(node('summary','',title+' · '+items.length),
-  node('small','muted17',text('Достаточно одного ответа. В таблице видны число попыток и задержка. Стабильность здесь не оценивается.',
-   'One response is enough. This shows attempts and latency only.')));
- content.append(brief);
- if(!items.length)return;
- const table=node('table');
- table.setAttribute('aria-label',title);
- const head=table.createTHead().insertRow();
- for(const label of [text('Время','Time'),text('Результат','Result'),text('Попытки','Attempts'),xkmT('latency')]){
-  const th=node('th','',label);th.scope='col';head.append(th);
- }
- const body=table.createTBody();
- const clock=new Intl.DateTimeFormat(xkmLocale(),{hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false});
- const date=new Intl.DateTimeFormat(xkmLocale(),{day:'2-digit',month:'2-digit',year:'2-digit'});
- for(const item of [...items].reverse()){
-  const when=new Date(item.at*1000),ok=Number.isFinite(item.ms),row=body.insertRow();
-  row.insertCell().append(clock.format(when),node('small','muted17',date.format(when)));
-  const result=row.insertCell();
-  result.className=ok?'mint17':'failed17';
-  result.textContent=ok?text('Есть ответ','Responded'):text('Нет ответа','No response');
-  const attempts=row.insertCell();
-  attempts.textContent=item.single?'1':item.attempts?item.attempts+'/3':'—';
-  if(item.attempts>1)attempts.className=ok?'retried17':'failed17';
-  row.insertCell().textContent=ok?xkmNumber(item.ms)+xkmT('ms'):'—';
- }
- brief.append(table);
- if(items.some(h=>!h.attempts))brief.append(node('small','muted17',
-  text('Прочерк в графе «Попытки» означает, что число попыток не сохранялось.','A dash in Attempts means the count was not recorded.')));
 }
 function editRow(row,p){
  const root=node('div','profileMenu17'),tabs=node('div','profileTabs17');
@@ -598,9 +578,7 @@ function editRow(row,p){
    why.hidden=!block;
    last.replaceChildren(node('strong','',text('Последний тест стабильности','Last stability test')));
    last.append(profile.stability?scoreRow17(profile.stability):node('small','muted17',text('Полного теста ещё не было.','No full test yet.')));
-   why.textContent=block==='stability'
-    ?text('Подключение заблокировано до успешного теста. Нужны все 9 ответов.','Connect is disabled until all 9 requests pass.')
-    :text('Короткая проверка не получила ответа. Пройдите полный тест или дождитесь успешной автопроверки.','No response to the short check. Pass the full test or wait for a successful automatic check.');
+   why.textContent=text('Подключение заблокировано до успешного теста. Нужны все 9 ответов.','Connect is disabled until all 9 requests pass.');
    schedule.textContent=checkPeriod17();
   }
   if(index===2)checkHistory17(p,table);
@@ -640,19 +618,19 @@ function editRow(row,p){
  recovery.onchange();
  recoveryLabel.append(node('small','muted17',text('Помогает вернуть связь через тот же VPN при обрыве. Действует только для подключённого профиля.',
   'Tries to restore a dropped connection through the same VPN. Only applies while connected.')),recovery,help);
- box.append(recoveryLabel);
+ if(p.active)box.append(recoveryLabel);
  const save=action(xkmT('save'),async()=>{
  if(!name.value.trim())return name.focus();
  save.disabled=name.disabled=comment.disabled=recovery.disabled=true;
  try{
- if(recovery.value!=='off'){
+ if(p.active&&latest().active&&recovery.value!=='off'){
   try{if(!await setupLive17(help))return}
   catch(e){help.textContent=e.message;return}
  }
  for(const [input,orig,field] of [[name,a,'title'],[comment,b,'comment']]){
  if(input.value!==orig.value)await metadataRequest({action:'set',name:p.name,field,value:input.value});
  }
- if(recovery.value!==(p.reconnect||'off'))await metadataRequest({action:'set',name:p.name,field:'reconnect',value:recovery.value});
+ if(p.active&&latest().active&&recovery.value!==(p.reconnect||'off'))await metadataRequest({action:'set',name:p.name,field:'reconnect',value:recovery.value});
  drawer.close();await loadProfiles();
  }catch(e){drawer.close();await xkmDialog.alert(xkmT('save_error')+e.message);await loadProfiles()}
  finally{save.disabled=name.disabled=comment.disabled=recovery.disabled=false}
@@ -682,12 +660,12 @@ function editRow(row,p){
   return btn;
  }
  const info=node('div','shortNote17');
- info.append(node('strong','',text('Короткая автопроверка списка','Short list check')),schedule,
-  node('small','muted17',text('Измеряет задержку до первого ответа. «Есть ответ» означает, что открылся хотя бы один тестовый адрес. Для снятия блокировки после сбоя стабильности нужны все 9 ответов.',
-  'Stops at the first valid response and shows latency. A reply cannot clear a failed stability test.')));
+ info.append(node('strong','',text('Автопроверка стабильности','Automatic stability test')),schedule,
+  node('small','muted17',text('Каждый профиль проходит тот же тест. При ошибке повторяем только неудачный запрос один раз. Служебные проверки резервирования идут отдельно.',
+  'Each profile gets the same test. Each failed request is retried once. Failover probes run separately.')));
  checks.append(last,why,option(action('',()=>stability17(latest(),()=>show(1)),'stabilityButton17'),
   text('Проверить стабильность','Check stability'),
-  text('3 серии по 3 запроса. Проверим открытие сайтов и загрузку данных без переключения VPN. Около 1,6 МиБ.',
+  text('3 серии по 3 запроса. Проверим открытие сайтов и загрузку данных без переключения VPN. Около 1,6 МиБ без повторов.',
   '3 rounds of 3 requests. Test sites and downloads without switching VPNs. About 1.6 MiB.')),info);
  history.append(table);
  if(['normal','persistent'].includes(p.reconnect))history.prepend(
@@ -1190,7 +1168,7 @@ function log17(selected='',back){
  function render(){
   const profile=profiles.find(p=>p.name===selected);
   if(!profile){
-   list.replaceChildren(node('p','',T('Автовосстановление выключено для всех профилей. Включить его можно в меню «•••» у нужного VPN.','Auto-recovery is off for all profiles. Enable it in the VPN’s “•••” menu.')));
+   list.replaceChildren(node('p','',T('Автовосстановление выключено для всех профилей. Включить его можно в меню «•••» подключённого VPN.','Auto-recovery is off for all profiles. Enable it in the connected VPN’s “•••” menu.')));
    return;
   }
   const summary=node('div','recoveryTotals17'),entries=data.events.filter(e=>e.name===selected);
@@ -1478,7 +1456,7 @@ function settings(){
 
 
 const checkUpdates=xkmUpdates(managerVersion,T,heading,request17);
-window.panelUI={profile,sync,traffic,routing,profiles,groups,tab,sources,sourceTab};
+window.panelUI={runStability:runStability17,profile,sync,traffic,routing,profiles,groups,tab,sources,sourceTab};
 for(const row of all('#profiles tr'))profile(row,row.profileData||{name:row.dataset.profile,active:row.classList.contains('active'),title:q('.name',row).value});
 sync();traffic();
 new MutationObserver(()=>{statusNode.hidden=!!q('#profiles tr')&&[xkmT('active_profile'),xkmT('no_active_profile')].some(s=>statusNode.textContent.startsWith(s))}).observe(statusNode,{childList:true});

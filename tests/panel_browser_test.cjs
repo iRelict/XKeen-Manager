@@ -141,7 +141,7 @@ async function testSwitch(page, responses) {
     await update(true,0);
     assert(await button.isDisabled());
     await update(false,9);
-    assert(await button.isDisabled());
+    assert(await button.isEnabled());
     original[1].check.checked_at-=30;
     await page.evaluate(async()=>updateRows(await readProfiles()));
     assert(await button.isEnabled());
@@ -244,47 +244,29 @@ async function testCheckAndReserve(page) {
     const phase = page.locator('#profiles .probing .vpn-phase');
     const notice = page.locator('.vpn-notice');
     const next = () => new Promise(resolve=>page.route(origin+'check.cgi',route=>resolve(route),{times:1}));
-    const first = next();
+    const payload={scope:'stability',revision:'rev',run:'sample',
+        targets:Array.from({length:3},()=>({ok:true,ms:25,bytes:0}))};
+    let pending = next();
     await button.click();
-    const a = await first;
-    assert.equal(a.request().postDataJSON().name,'A');
-    assert.equal(await phase.innerText(),'Проверяем · 1/2…');
-    assert.equal(await notice.locator('strong').innerText(),'Alpha');
-    const second = next();
-    await a.fulfill({json:{available:true}});
-    const b = await second;
-    assert.equal(b.request().postDataJSON().name,'B');
-    assert.equal(await phase.innerText(),'Проверяем · 2/2…');
-    assert.equal(await notice.locator('strong').innerText(),'Beta');
-    const again = next();
-    const started = Date.now();
-    await b.fulfill({json:{retryToken:'B1',retry:1}});
-    await phase.filter({hasText:'Повторная проверка 1/2'}).waitFor();
-    assert.equal(await page.locator('#profiles .retrying').getAttribute('data-health'),'checking');
-    assert(await page.locator('#profiles .retrying .dot').isVisible());
-    const c = await again;
-    assert(Date.now()-started>=2950);
-    assert.deepEqual(c.request().postDataJSON(),{name:'B',series:true,retryToken:'B1'});
-    const last = next();
-    const retried = Date.now();
-    await c.fulfill({json:{retryToken:'B2',retry:2}});
-    await phase.filter({hasText:'Повторная проверка 2/2'}).waitFor();
-    const d = await last;
-    assert(Date.now()-retried>=4950);
-    assert.deepEqual(d.request().postDataJSON(),{name:'B',series:true,retryToken:'B2'});
-    await d.fulfill({json:{available:false}});
+    for(const [index,name] of ['A','B'].entries()){
+        for(let round=1;round<=3;round++){
+            const request=await pending;
+            assert.deepEqual(request.request().postDataJSON(),{name,diagnostic:'stability',round,run:round===1?'':'sample'});
+            assert((await phase.innerText()).includes('Проверяем · '+(index+1)+'/2'));
+            assert((await phase.innerText()).includes('Серия '+round+'/3'));
+            assert.equal(await notice.locator('strong').innerText(),index?'Beta':'Alpha');
+            if(index===0||round!==3)pending=next();
+            await request.fulfill({json:payload});
+        }
+    }
     await phase.waitFor({state:'detached'});
     await notice.waitFor({state:'hidden'});
     const cancel = next();
     await button.click();
     const inFlight = await cancel;
-    const stopRequest = next();
-    await inFlight.fulfill({json:{retryToken:'cancel',retry:1}});
-    await phase.filter({hasText:'Повторная проверка 1/2'}).waitFor();
+    assert.equal(inFlight.request().postDataJSON().round,1);
     await button.click();
-    const stopped = await stopRequest;
-    assert.deepEqual(stopped.request().postDataJSON(),{name:'A',series:true,retryToken:'cancel',cancel:true});
-    await stopped.fulfill({json:{message:'cancelled'}});
+    await inFlight.fulfill({json:payload});
     await phase.waitFor({state:'detached'});
     await notice.waitFor({state:'hidden'});
     await page.locator('.tile17').first().click();
@@ -385,6 +367,7 @@ async function run(browser) {
                     busyOnce=false;
                     return route.fulfill({status:409,json:{code:'probe_busy'}});
                 }
+                if(req.postDataJSON().round===1)stabilityStep=0;
                 const n=stabilityStep++;
                 assert.equal(req.postDataJSON().round,n+1);
                 assert.equal(req.postDataJSON().run,n?'sample':'');
@@ -486,22 +469,20 @@ async function run(browser) {
         const rowB=page.locator('#profiles tr').nth(1);
         const statusTexts=await rowB.evaluate(row=>{
             const saved=row.profileData;
-            const repaint=(available,attempts)=>{
-                const check={available,attempts,checked_at:Math.floor(Date.now()/1000),scope:'fresh'};
-                paintCheck(row,{...saved,check});
+            const repaint=hits=>{
+                const check={available:true,checked_at:Math.floor(Date.now()/1000),scope:'fresh'};
+                paintCheck(row,{...saved,check,stability:{hits,at:check.checked_at,latency:88}});
                 return row.dataset.healthLabel;
             };
-            const labels=[repaint(true,1),repaint(true,2),repaint(true,3),repaint(false,3),repaint(true,undefined)];
+            const labels=[9,4,0].map(repaint);
             paintCheck(row,saved);
             return labels;
         });
-        assert.deepEqual(statusTexts,en?
-            ['Responded','Responded · on attempt 2','Responded · on attempt 3','Unreachable · 3 failed attempts','Responded']:
-            ['Есть ответ','Есть ответ · со 2-й попытки','Есть ответ · с 3-й попытки','Недоступен · 3 неудачные попытки','Есть ответ']);
+        assert.deepEqual(statusTexts,en?['Stable','Unstable','Unreachable']:['Стабилен','Нестабилен','Недоступен']);
         const alpha=responses['profiles.cgi'][0],oldCheck=alpha.check;
-        const samples=[{ms:30},{ms:77,attempts:1,single:true},{ms:300,attempts:1},
-            {ms:421,attempts:2},{ms:552,attempts:3},{ms:null,attempts:3}];
-        alpha.check={available:false,attempts:3,history:samples.map((h,i)=>({...h,at:1701000000+60*i}))};
+        alpha.stability={at:1701000000,hits:9,history:[
+            {at:1701000000,hits:4,rounds:[3,1,0],retries:5,hourly:true},
+            {at:1701000100,hits:9,rounds:[3,3,3],retries:0,hourly:false}]};
         const beforeHistory=sent.length;
         await page.locator('#profiles tr').first().locator('button.plain17').last().click();
         const tabs=page.locator('dialog[open] .profileTabs17 button');
@@ -512,12 +493,12 @@ async function run(browser) {
         await editName.fill('Draft');
         await tabs.nth(2).click();
         const history=page.locator('dialog[open] .checkHistory17');
-        await history.locator('.shortHistory17 summary').click();
-        await history.locator('tbody').waitFor();
-        assert.deepEqual(await history.locator('tbody td:nth-child(3)').allTextContents(),['3/3','3/3','2/3','1/3','1','—']);
-        assert.deepEqual(await history.locator('tbody tr').first().locator('td').allTextContents().then(c=>c.slice(1)),
-            [en?'No response':'Нет ответа','3/3','—']);
-        assert.equal(await history.locator('tbody tr').nth(1).locator('td').last().innerText(),en?'552 ms':'552 мс');
+        await history.locator('.scoreRow17').nth(1).waitFor();
+        assert.equal(await history.locator('table').count(),0);
+        assert.match(await history.locator('.scoreRow17').first().innerText(),/9 (из|of) 9/);
+        assert.match(await history.locator('.scoreRow17').last().innerText(),/3\/3.*1\/3.*0\/3/);
+        assert.match(await history.locator('.scoreRow17').last().innerText(),/По расписанию|Scheduled/);
+        delete alpha.stability;
         assert(await page.locator('dialog[open]').evaluate(e=>e.scrollWidth<=e.clientWidth));
         assert.equal(sent.length,beforeHistory);
         alpha.check=oldCheck;
@@ -528,6 +509,7 @@ async function run(browser) {
         await page.locator('#profiles tr').nth(1).locator('button.plain17').last().click();
         const footer=page.locator('dialog[open] .profileFooter17');
         assert.equal(await footer.locator('button').count(),2);
+        assert.equal(await page.locator('.profileForm17 select[name=reconnect]').count(),0);
         await footer.locator('.delete').click();
         await page.locator('dialog.xkm-message-dialog[open]').waitFor();
         await page.keyboard.press('Escape');
@@ -535,7 +517,11 @@ async function run(browser) {
         await page.locator('dialog[open] #editor-cancel').waitFor();
         await page.locator('dialog[open].xkm-modal .back17').click();
         await footer.waitFor();
-        await page.keyboard.press('Escape');
+        const unchanged=sent.length;
+        await page.locator('.profileForm17 button.primary').click();
+        await footer.waitFor({state:'hidden'});
+        assert(!sent.slice(unchanged).some(([f,p])=>f==='live.cgi'||p?.field==='reconnect'));
+        assert.equal(responses['profiles.cgi'][1].reconnect,'normal');
         await page.locator('#profiles tr').first().locator('button.plain17').last().click();
         await tabs.nth(1).click();
         assert.equal(await page.locator('.profileChecks17 button').count(),1);
@@ -903,6 +889,7 @@ async function run(browser) {
     console.log('PASS release notes, defer, skip, explicit consent and rollback');
 
     await page.goto(origin+'index.html?xkm-language=ru');
+    stabilityHits=9;stabilityChange=false;
     const ids=[],createStart=sent.length;
     for(const title of ['🇩🇪 Германия 2','Польша 2']){
         await page.evaluate(()=>openAddProfile());
@@ -925,7 +912,7 @@ async function run(browser) {
     });
     const hy=sent.filter(([file,p])=>file==='configs.cgi'&&p.action==='create').at(-1)[1];
     assert.deepEqual(sent.slice(createStart).filter(([f])=>f==='check.cgi'||f==='control.cgi'),
-        [...ids,hy.name].map(name=>['check.cgi',{name,series:true}]));
+        [...ids,hy.name].flatMap(name=>[1,2,3].map(round=>['check.cgi',{name,diagnostic:'stability',round,run:round===1?'':'sample'}])));
     assert.equal(hy.config.outbounds[1].protocol,'hysteria');
     assert.equal(hy.config.outbounds[1].streamSettings.finalmask.udp[0].settings.password,'testmask');
     await page.evaluate(()=>{

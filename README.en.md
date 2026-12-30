@@ -21,7 +21,7 @@ sh install.sh auto
 
 ## Routing and profiles
 
-Hysteria 2 requires UDP and a compatible Xray build. TLS and Salamander are supported. Drag profiles to reorder them. The ⓘ button shows the schedule. The full list gets a short check hourly by default. “Responded” means one request passed. Choose **Check** → **Check stability** in any profile menu to test data transfer without switching the active VPN. The nine HTTPS requests use about 1.6 MiB. After a failed stability test, all nine must pass to re-enable **Connect**. See **History** for results.
+Hysteria 2 requires UDP and a compatible Xray build. TLS and Salamander are supported. Drag profiles to reorder them. The ⓘ button shows the schedule. When enabled, automatic checks test the stability of every profile hourly by default. Adding a profile in the panel, **Check all** and **Check** → **Check stability** use the same test. Nine HTTPS requests use about 1.6 MiB per profile before retries. Each failed request is retried once. After a failed test, all nine must pass to re-enable **Connect**. See **History** for results. Failover uses separate short checks.
 
 After three unsuccessful checks, Manager tests the backup before restarting the primary. Switching profiles restarts Xray once. With automatic return enabled, six consecutive successful checks two minutes apart bring the primary back.
 

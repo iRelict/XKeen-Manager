@@ -28,8 +28,9 @@ RESULTS = HELPERS / "results.json"
 
 SCRIPTS = {
     "bin/netstat": """if [ "$1" = -lntp ] && [ -f probe.pid ]; then
-    echo "tcp 0 0 127.0.0.1:18081 0.0.0.0:* LISTEN $(cat probe.pid)/xkm-probe"
+    for port in 18081 18089; do echo "tcp 0 0 127.0.0.1:$port 0.0.0.0:* LISTEN $(cat probe.pid)/xkm-probe"; done
 fi""",
+    "bin/usleep": "sleep 0.05",
     "bin/curl": """printf ready > curl-ready
 i=0
 while [ ! -f finish-probe ] && [ "$i" -lt 160 ]; do
@@ -212,32 +213,30 @@ def test_parallel_switch(stand):
     with stand.background() as probe:
         assert stand.lockable(), "Network wait must leave the shared lock available"
         assert not stand.lockable(PROBE_LOCK), "The probe lock must cover the network wait"
-        duplicate = response(stand.cgi("check.cgi"), 409)
+        duplicate = response(stand.cgi("check.cgi",diagnostic="stability"), 409)
         assert "Проверка VPN уже выполняется" in duplicate
         response(stand.cgi("control.cgi", action="connect"), 200)
         assert (stand.work / "manual.log").read_text().splitlines() == ["-restart"]
         assert probe.poll() is None
         assert "fixture: OK" in stand.finish_check(probe)
     assert stand.lockable() and stand.lockable(PROBE_LOCK)
-    assert (stand.work / "curl.log").read_text().splitlines() == ["curl", "curl"]
+    assert len((stand.work / "curl.log").read_text().splitlines()) == 18
     assert "fixture" not in json.loads((stand.work / RESULTS).read_text()), "stale session"
     print("PASS manual switch completes during a failed probe; a second probe still gets 409")
 
 
 def test_scheduled_priority(stand):
-    from concurrent.futures import ThreadPoolExecutor
-
-    with stand.background() as probe, ThreadPoolExecutor(max_workers=1) as tasks:
+    with stand.background() as probe:
+        assert stand.lockable(Path("opt/var/run/xkeen-manager-probe-fresh.flock"))
+        assert stand.lockable(Path("opt/var/run/xkeen-manager-probe-live.flock"))
+        assert not stand.lockable(Path("opt/var/run/xkeen-manager-probe-stability.flock"))
+        shell_script(stand.work / "bin/curl", 'echo "204 0.250"')
         stand.env["XKM_PROBE_PRIORITY"] = "failover"
-        scheduled = tasks.submit(stand.cgi, "check.cgi")
-        time.sleep(0.5)
-        assert not scheduled.done(), "Scheduled check should wait for the probe lock"
-        assert not stand.lockable(PROBE_LOCK) and stand.lockable()
-        (stand.work / "finish-probe").touch()
-        response(scheduled.result(timeout=7), 200)
+        response(stand.cgi("check.cgi"), 200)
+        assert probe.poll() is None
         assert "fixture: OK" in stand.finish_check(probe)
-    assert (stand.work / "curl.log").read_text().splitlines() == ["curl", "curl"]
-    print("PASS scheduled check waits for the hourly probe without blocking manual control")
+    assert json.loads((stand.work/RESULTS).read_text())["fixture"]["latency"] == 250
+    print("PASS failover probes do not wait for an hourly transfer test")
 
 
 def test_scheduled_writer(stand):
@@ -309,9 +308,9 @@ case "$name" in
     busy2) echo 'Status: 409 Conflict'; exit 0 ;;
     broken) echo 'Status: 500 Internal Server Error'; exit 0 ;;
 esac
-printf 'Status: 200 OK\r\n\r\n{"available":%s}\n' "$([ "$name" = down ] && echo false || echo true)"
+printf 'Status: 200 OK\r\n\r\n{"scope":"stability","run":"abc","targets":[{},{},{}]}\n'
 """)
-    first = ["busy", "ok", "down", "broken", "busy2"]
+    first = ["busy"] + ["ok"]*3 + ["down"]*3 + ["broken", "busy2"]
     for disabled in (False, True):
         for log in ("delays.log", "requests.log"):
             (stand.work / log).unlink(missing_ok=True)
@@ -320,7 +319,7 @@ printf 'Status: 200 OK\r\n\r\n{"available":%s}\n' "$([ "$name" = down ] && echo 
         result = stand.sh("sh opt/etc/xkeen-manager/autocheck.sh")
         assert result.returncode == 0, result.stderr
         assert (stand.work / "delays.log").read_text().splitlines() == ["retry"]
-        expected = first if disabled else first + ["busy", "busy2"]
+        expected = first if disabled else first + ["busy"]*3 + ["busy2"]
         assert (stand.work / "requests.log").read_text().splitlines() == expected
         if not disabled:
             assert "busy: OK" in result.stdout.decode().splitlines()
@@ -329,46 +328,33 @@ printf 'Status: 200 OK\r\n\r\n{"available":%s}\n' "$([ "$name" = down ] && echo 
 
 
 def test_profile_series(stand):
-    enable_autocheck(stand)
     work = stand.work
-    (work / "finish-probe").touch()
-    (work / CONFIGS / "04_outbounds.json").write_text('{}')
-    (work / HELPERS / "meta.json").write_text('{"profiles":{"fixture":{"reconnect":"off"}},"order":[]}')
-    stand.env['XKM_TEST_HTTP_STATUS'] = '503'
-    sleep = work / 'bin/sleep'
-    shell_script(sleep, """
-case "$1" in
-    3|5) echo "$1" >> pauses
-        if [ -f disable-during-wait ]; then rm -f opt/etc/xkeen-manager/autocheck.enabled; fi
-        if [ -f recover ]; then touch respond; fi ;;
-    1|2) exit 0 ;;
-    *) PATH=${PATH#*:} exec sleep "$@" ;;
-esac
-""")
-    def history():
-        return json.loads((work / RESULTS).read_text())['fixture']['history']
-    result = stand.sh('sh opt/etc/xkeen-manager/autocheck.sh')
-    assert result.returncode == 0, (result.stderr, result.stdout)
-    assert (work / 'pauses').read_text().splitlines() == ['3','5'], (result.stderr, result.stdout)
-    assert len(history()) == 1 and history()[0]['ms'] is None
-    assert history()[0]['attempts']==3 and not history()[0].get('single')
-    assert json.loads((work / RESULTS).read_text())['fixture']['attempts']==3
-    assert (work / 'curl.log').read_text().splitlines() == ['curl']*6
-    assert not (work / 'manual.log').exists()
-    (work / 'pauses').unlink()
-    (work / 'recover').touch()
-    shell_script(work/'bin/curl', 'if [ -f respond ]; then echo "204 0.125"; else echo "503 0.500"; fi')
-    assert stand.sh('sh opt/etc/xkeen-manager/autocheck.sh').returncode == 0
-    assert (work / 'pauses').read_text().splitlines() == ['3']
-    assert [r['ms'] for r in history()] == [None,125]
-    assert [r['attempts'] for r in history()] == [3,2]
-    assert json.loads((work / RESULTS).read_text())['fixture']['attempts']==2
-    (work / 'recover').unlink()
-    (work / 'respond').unlink()
-    (work / 'disable-during-wait').touch()
-    assert stand.sh('sh opt/etc/xkeen-manager/autocheck.sh').returncode == 0
-    assert len(history()) == 2 and not (work / HELPERS / "autocheck.enabled").exists()
-    print('PASS 3/5 s inline retries for recovery off, early success, disabled job and one result')
+    before=(work/RESULTS).read_bytes()
+    shell_script(work/'bin/curl',r"""
+while [ "$1" != -o ]; do shift; done
+echo "$*" >> calls
+case "$*" in
+ *gstatic*) echo '204 0.125';;
+ *cloudflare*)
+    if [ ! -f seen ]; then touch seen; echo "000 0.1"; exit 28; fi
+    dd if=/dev/zero of="$2" bs=1024 count=512 2>/dev/null
+    echo '200 0.300';;
+ *github*)
+    if [ -f disable ]; then rm -f opt/etc/xkeen-manager/autocheck.enabled; fi
+    echo 'User-agent: *' > "$2"; echo '200 0.200';;
+esac""")
+    def scores():
+        return json.loads((work/'opt/var/run/xkm-stability.json').read_text())['fixture']['history']
+    result=stand.sh('sh opt/etc/xkeen-manager/autocheck.sh')
+    assert b'fixture: OK' in result.stdout, (result.stderr,result.stdout)
+    assert len(scores())==1 and scores()[0]['hits']==9
+    assert scores()[0]['retries']==1 and scores()[0]['hourly'] and scores()[0]['latency']==125
+    assert len((work/'calls').read_text().splitlines())==10
+    (work/'disable').touch()
+    assert stand.sh('sh opt/etc/xkeen-manager/autocheck.sh').returncode==0
+    assert len(scores())==1 and len((work/'calls').read_text().splitlines())==13
+    assert (work / RESULTS).read_bytes()==before
+    print('PASS 9 targets, only one missed target retried, cancellation does not overwrite score')
 
 
 def test_manual_series(stand):
@@ -438,7 +424,7 @@ def test_interval(stand):
         return json.loads(result.stdout.split("\n\n")[1])
     assert request()==dict(enabled=True,interval=60,managed=True)
     shell_script(work/"bin/date",'case "$1" in +%M) cat minute;; +%s) cat now;; *) exit 1;; esac')
-    shell_script(work/WEB/"check.cgi", "echo 'Status: 200 OK'")
+    shell_script(work/WEB/"check.cgi", 'printf \'Status: 200 OK\\r\\n\\r\\n{"scope":"stability","run":"abc","targets":[{},{},{}]}\\n\'')
     def tick(minute, expected, elapsed=0):
         (work/'minute').write_text(f"{minute:02d}\n")
         (work/'now').write_text(f"{1800000000+elapsed*60}\n")
@@ -485,14 +471,14 @@ echo "$(( $(cat clock) + $1 ))" > clock
 name=$(jq -er '.name') || exit 1
 echo "$name $(cat clock)" >> slots.log
 echo "$(( $(cat clock) + 26 ))" > clock
-echo 'Status: 200 OK'
+printf 'Status: 200 OK\r\n\r\n{"scope":"stability","run":"abc","targets":[{},{},{}]}\n'
 """)
     (stand.work / "clock").write_text("1800000000")
     result = stand.sh("sh opt/etc/xkeen-manager/autocheck.sh")
     assert result.returncode == 0, result.stderr
-    assert (stand.work / "slots.log").read_text().splitlines() == ["backup 1800000000", "extra 1800000026"]
+    assert (stand.work / "slots.log").read_text().splitlines() == [f"{name} {1800000000+26*i}" for i,name in enumerate(["office"]*3+["backup"]*3+["extra"]*3)]
     assert not (stand.work / "waits.log").exists()
-    print("PASS hourly probes run back to back and skip a freshly monitored primary")
+    print("PASS hourly probes run back to back including a freshly monitored primary")
 
 
 def test_result_during_write(stand):
@@ -504,7 +490,7 @@ def test_result_during_write(stand):
         assert probe.poll() is None and (stand.work / RESULTS).read_bytes() == before
         (stand.work / "release-lock").touch()
         assert "fixture: OK" in stand.finish_check(probe)
-        assert json.loads((stand.work / RESULTS).read_bytes())["fixture"]["available"]
+        assert (stand.work/RESULTS).read_bytes()==before and (stand.work/"opt/var/run/xkm-stability.json").is_file()
     assert stand.lockable() and stand.lockable(PROBE_LOCK)
     print("PASS background result publication yields to an active writer")
 
@@ -523,8 +509,8 @@ def test_stale_result(stand):
         saved = json.loads((stand.work / RESULTS).read_bytes())
         assert saved["other"] == json.loads(before)["other"]
         digest = stand.sh(f"md5sum {BACKUP.as_posix()}").stdout.split()[0].decode()
-        assert saved["fixture"]["fingerprint"] == digest
-        assert (stand.work / "curl.log").read_text().splitlines() == ["curl", "curl"]
+        assert json.loads((stand.work/"opt/var/run/xkm-stability.json").read_text())["fixture"]["last"]["hash"] == digest
+        assert len((stand.work / "curl.log").read_text().splitlines()) == 20
     print("PASS a changed profile gets a fresh probe before publishing")
 
 
@@ -567,7 +553,7 @@ if [ "$1" = -lntp ] && [ -f probe.pid ]; then
     # A different process on the same port must not pass the readiness check.
     owner=76543
     if [ "$(wc -l < polls.log)" -ge 2 ]; then owner=$(cat probe.pid); fi
-    echo "tcp 0 0 127.0.0.1:18081 0.0.0.0:* LISTEN $owner/xkm-probe"
+    echo "tcp 0 0 127.0.0.1:18089 0.0.0.0:* LISTEN $owner/xkm-probe"
 fi
 echo 'tcp 0 0 127.0.0.1:18087 0.0.0.0:* LISTEN 123/xray'
 echo 'tcp 0 0 127.0.0.1:18088 0.0.0.0:* LISTEN 123/xray'
@@ -577,7 +563,7 @@ case "$*" in *127.0.0.1:18087*) echo '204 0.234'; exit 0 ;; esac
 """ + SCRIPTS['bin/curl'])
     with stand.background() as probe:
         assert not stand.lockable(PROBE_LOCK) and stand.lockable()
-        response(stand.cgi('check.cgi',name='slow'),409)
+        response(stand.cgi('check.cgi',name='slow',diagnostic='stability'),409)
         assert (work / "polls.log").read_text().splitlines()==["200000","200000"]
         for pids in ('456 123','123 456'):
             (work/'xray.pid').write_text(pids+'\n')
@@ -591,7 +577,7 @@ case "$*" in *127.0.0.1:18087*) echo '204 0.234'; exit 0 ;; esac
         assert 'slow: OK' in stand.finish_check(probe)
     results=json.loads((work/RESULTS).read_text())
     assert results['fixture']['scope']=='live' and results['fixture']['latency']==234
-    assert results['slow']['scope']=='fresh' and results['slow']['available']
+    assert 'slow' not in results and (work/'opt/var/run/xkm-stability.json').is_file()
     assert not (work/'manual.log').exists()
     print('PASS minute job while hourly probe is blocked, both PID orders, unknown PID veto, independent results')
 
@@ -649,7 +635,7 @@ esac""")
     run(2,token)
     assert score() is None
     run(3,token)
-    assert score()["hits"] == 3
+    assert score()["hits"] == 3 and score()["retries"] == 6
     (work/'truncated').unlink()
     token = run(1)
     run(2,token)

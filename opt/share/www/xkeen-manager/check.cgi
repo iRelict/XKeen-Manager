@@ -89,7 +89,7 @@ exec 6>>"$PROBE_LOCK" || reply "500 Internal Server Error" "Ошибка бло�
 flock -s -n 6 || reply "409 Conflict" "Проверка VPN уже выполняется" probe_busy
 lane=fresh
 if live_configured && uses_live; then lane=live; fi
-# Large manual requests must not delay either live checks or reserve probes.
+# Transfer tests must not delay either live checks or reserve probes.
 probe_port=18081
 probe_lock=$lane
 if [ "$diagnostic" = stability ]; then
@@ -297,53 +297,65 @@ for host in $hosts; do
     else
         set -- --noproxy '' --socks5-hostname "127.0.0.1:$probe_port"
     fi
-    offset=0
-    if [ -f "$dir/probe.log" ]; then offset=$(wc -c < "$dir/probe.log"); fi
-    if [ "$diagnostic" = stability ]; then
-        : > "$dir/answer" || reply "500 Internal Server Error" "Ошибка создания файла"
-    fi
-    rc=0
-    result=$(
-        exec 6>&- 8>&-
-        curl -q "$@" --proto '=https' --connect-timeout 8 --max-time 12 \
-            --max-filesize "$limit" -s -o "$dir/answer" -w '%{http_code} %{time_total}' "$url"
-    ) || rc=$?
-    code=${result%% *}
-    ms=$(printf '%s\n' "$result" | awk 'END{printf "%.0f", $2*1000}')
-    reason=""
-    bytes=0
-    if [ "$diagnostic" = stability ]; then
-        bytes=$(wc -c < "$dir/answer") || reply "500 Internal Server Error" "Ошибка чтения ответа"
-    fi
-    case "$rc" in
-        0) if [ "$code" != "$expected" ]; then reason=http
-           elif [ "$host" = speed.cloudflare.com ] && [ "$bytes" -ne 524288 ]; then reason=body
-           elif [ "$host" = github.com ] && ! grep -qi '^User-agent:' "$dir/answer"; then reason=body
-           elif [ "$host" = api.ipify.org ] && ! jq -Re 'split(".")|length==4 and all(.[];length>=1 and length<=3 and all(explode[]; .>=48 and .<=57) and tonumber<=255)' "$dir/answer" >/dev/null 2>&1; then reason=body
-           fi ;;
-        28) reason=timeout ;;
-        35|60) reason=tls ;;
-        7|97) reason=connect ;;
-        *) reason=transfer ;;
-    esac
-    ok=false
-    if [ -z "$reason" ]; then
-        ok=true
-        if [ "$available" = false ]; then available=true; latency=$ms; fi
-        [ -n "$diagnostic" ] || break
-    elif [ -n "$diagnostic" ] && [ -f "$dir/probe.log" ]; then
-        hint=$(tail -c "+$((offset+1))" "$dir/probe.log" | awk '
-            /no recent network activity|handshake timeout/{h="handshake"}
-            /x509:|certificate verify failed/{h="certificate"}
-            /authentication failed|authentication rejected/{h="auth"}
-            END{print h}')
-        [ -z "$hint" ] || reason=$hint
-    fi
+    # Retry only a failed target, once, on the same connection path.
+    # Bound a round to 3 * (12 + 5) seconds of network waits.
+    retried=false
+    seconds=12
+    while :; do
+        offset=0
+        if [ -f "$dir/probe.log" ]; then offset=$(wc -c < "$dir/probe.log"); fi
+        if [ "$diagnostic" = stability ]; then
+            : > "$dir/answer" || reply "500 Internal Server Error" "Ошибка создания файла"
+        fi
+        rc=0
+        result=$(
+            exec 6>&- 8>&-
+            curl -q "$@" --proto '=https' --connect-timeout 8 --max-time "$seconds" \
+                --max-filesize "$limit" -s -o "$dir/answer" -w '%{http_code} %{time_total}' "$url"
+        ) || rc=$?
+        code=${result%% *}
+        ms=$(printf '%s\n' "$result" | awk 'END{printf "%.0f", $2*1000}')
+        reason=""
+        bytes=0
+        if [ "$diagnostic" = stability ]; then
+            bytes=$(wc -c < "$dir/answer") || reply "500 Internal Server Error" "Ошибка чтения ответа"
+        fi
+        case "$rc" in
+            0) if [ "$code" != "$expected" ]; then reason=http
+               elif [ "$host" = speed.cloudflare.com ] && [ "$bytes" -ne 524288 ]; then reason=body
+               elif [ "$host" = github.com ] && ! grep -qi '^User-agent:' "$dir/answer"; then reason=body
+               elif [ "$host" = api.ipify.org ] && ! jq -Re 'split(".")|length==4 and all(.[];length>=1 and length<=3 and all(explode[]; .>=48 and .<=57) and tonumber<=255)' "$dir/answer" >/dev/null 2>&1; then reason=body
+               fi ;;
+            28) reason=timeout ;;
+            35|60) reason=tls ;;
+            7|97) reason=connect ;;
+            *) reason=transfer ;;
+        esac
+        ok=false
+        if [ -z "$reason" ]; then
+            ok=true
+            if [ "$available" = false ]; then available=true; latency=$ms; fi
+        elif [ -n "$diagnostic" ] && [ -f "$dir/probe.log" ]; then
+            hint=$(tail -c "+$((offset+1))" "$dir/probe.log" | awk '
+                /no recent network activity|handshake timeout/{h="handshake"}
+                /x509:|certificate verify failed/{h="certificate"}
+                /authentication failed|authentication rejected/{h="auth"}
+                END{print h}')
+            [ -z "$hint" ] || reason=$hint
+        fi
+        if [ "$diagnostic" = stability ] && [ "$ok" = false ] && [ "$retried" = false ]; then
+            retried=true
+            seconds=5
+            continue
+        fi
+        break
+    done
+    if [ "$ok" = true ] && [ -z "$diagnostic" ]; then break; fi
     if [ -n "$diagnostic" ]; then
-        jq -cn --arg host "$host" --arg http "$code" --arg reason "$reason" \
+        jq -cn --argjson retried "$retried" --arg host "$host" --arg http "$code" --arg reason "$reason" \
             --argjson ok "$ok" --argjson ms "$ms" --argjson bytes "$bytes" --arg mode "$diagnostic" '
             {host:$host,ok:$ok,http:$http,ms:$ms,reason:$reason} +
-            (if $mode=="stability" then {bytes:$bytes} else {} end)' >> "$dir/targets" ||
+            (if $mode=="stability" then {bytes:$bytes,retried:$retried} else {} end)' >> "$dir/targets" ||
             reply "500 Internal Server Error" "Ошибка диагностики"
     fi
 done
@@ -373,7 +385,7 @@ fi
 [ "$initial" = "$scope/$session" ] ||
     reply "409 Conflict" "Сеанс Xray изменился, результат пропущен"
 
-# Only completed manual stability runs affect the Connect button. Keep this
+# Only completed stability runs affect the Connect button. Keep this
 # separate from the availability history and the failover controller.
 run=''
 if [ "$diagnostic" = stability ] && printf '%s' "$body" | jq -e 'has("round")' >/dev/null; then
@@ -386,7 +398,7 @@ if [ "$diagnostic" = stability ] && printf '%s' "$body" | jq -e 'has("round")' >
     tmp=$(mktemp /opt/var/run/.xkm-stability.XXXXXX) ||
         reply "500 Internal Server Error" "Ошибка создания файла"
     jq -ecn --slurpfile prev "$previous" --slurpfile targets "$dir/targets" \
-        --argjson request "$body" --arg name "$name" --arg hash "$fingerprint" --arg run "$run" '
+        --arg hourly "${XKM_HOURLY:-0}" --argjson request "$body" --arg name "$name" --arg hash "$fingerprint" --arg run "$run" '
         ($prev[0] // {}) |
         $request.round as $round |
         .[$name].pending as $p |
@@ -395,14 +407,17 @@ if [ "$diagnostic" = stability ] && printf '%s' "$body" | jq -e 'has("round")' >
              $p.hash==$hash and $p.until>=now and $p.until<=now+120))) |
         ([$targets[]|select(.ok)]|length) as $passed |
         ((if $round==1 then [] else $p.rounds end) + [$passed]) as $rounds |
+        ((if $round==1 then 0 else $p.retries end) + ([$targets[]|select(.retried)]|length)) as $retries |
+        ((if $round==1 then [] else $p.times end) + [$targets[0]|select(.ok)|.ms]) as $times |
         if $round==3 then
             .[$name] as $entry |
             (if $entry.last.hash==$hash then
                 ($entry.history // [($entry.last | {hits,at})])
              else [] end) as $history |
-            {hits:($rounds|add),at:(now|floor),rounds:$rounds} as $score |
+            {hits:($rounds|add),at:(now|floor),rounds:$rounds,retries:$retries,
+             hourly:($hourly=="1"),latency:($times|sort|.[length/2|floor])} as $score |
             .[$name]={last:($score+{hash:$hash}),history:(($history+[$score])[-12:])}
-        else .[$name].pending={hash:$hash,run:$run,round:$round,rounds:$rounds,until:(now+120)} end
+        else .[$name].pending={hash:$hash,run:$run,round:$round,rounds:$rounds,times:$times,retries:$retries,until:(now+120)} end
     ' > "$tmp" || reply "409 Conflict" "Серия проверок изменилась. Повторите проверку."
     mv -f "$tmp" "$cache" || reply "500 Internal Server Error" "Ошибка сохранения проверки"
     tmp=''
