@@ -92,6 +92,31 @@ probe() {
                (.fingerprint | length == 32 and all(explode[]; (. >= 48 and . <= 57) or (. >= 97 and . <= 102))))'
 }
 
+# Optional local outbox, owned and drained by the administrator. The installer
+# never creates it. Only a confirmed switch under the failover lock can write.
+queue_switch() (
+    dir=/opt/var/xkeen-manager-switches
+    [ -d "$dir" ] || exit 0
+    [ ! -L "$dir" ] && cd "$dir" || exit 1
+    # BusyBox and GNU stat -t report hex mode and numeric owner in fields 4/5.
+    set -- $(stat -t .) || exit 1
+    [ "$4:$5" = 41c0:0 ] || exit 1
+    seq=$switched_at
+    if [ -e sequence ]; then
+        [ -f sequence ] && [ ! -L sequence ] && read -r prev < sequence || exit 1
+        case "$prev" in ''|*[!0-9]*) exit 1 ;; esac
+        if [ "$seq" -le "$prev" ]; then seq=$((prev+1)); fi
+    fi
+    [ ! -e "$seq.event" ] || exit 1
+    tmp=$(mktemp .event.XXXXXX) || exit 1
+    trap 'rm -f "$tmp"' EXIT
+    printf '%s\n' "$seq" > "$tmp" && mv "$tmp" sequence || exit 1
+    tmp=$(mktemp .event.XXXXXX) || exit 1
+    jq -cn --argjson seq "$seq" --argjson at "$switched_at" --arg direction "$direction" \
+        --arg primary "$primary" --arg reserve "$reserve" \
+        '[$seq,$at,$direction,$primary,$reserve]' > "$tmp" && mv "$tmp" "$seq.event"
+)
+
 switch_vpn() {
     direction=$1
     source_name=$2
@@ -109,10 +134,12 @@ switch_vpn() {
     successes=0
     case "$response" in
         'Status: 200 OK'*)
+            switched_at=$(date +%s)
+            queue_switch || logger -t xkm-failover 'Cannot queue local switch event' || :
             if [ -x "$DIR/reconnect.sh" ]; then
                 "$DIR/reconnect.sh" --switched "$source_name" || :
             fi
-            last_switch=$(jq -cn --arg primary "$primary" --arg reserve "$reserve" --argjson at "$(date +%s)" \
+            last_switch=$(jq -cn --arg primary "$primary" --arg reserve "$reserve" --argjson at "$switched_at" \
                 --arg direction "$direction" '{primary:$primary,reserve:$reserve,at:$at,direction:$direction}') || exit 1
             if [ "$direction" = return ]; then
                 next_probe=0

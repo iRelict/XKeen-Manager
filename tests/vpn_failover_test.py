@@ -125,6 +125,10 @@ PATH=${PATH#*:} exec timeout "$@"
         assert switched["nextProbe"] == 1800000000 + (n+4)*60
         (root / "primary.http").write_text("204")
 
+    outbox = root / "opt/var/xkeen-manager-switches"
+    outbox.mkdir(mode=0o700)
+    # The fixture filesystem need not support Unix permissions or root.
+    shell_script(root / "bin/stat", 'echo ". 0 0 41c0 0 0"')
     fail_over(0)
     before = (root / "probes.log").read_bytes()
     minute(3, "switched")
@@ -166,6 +170,10 @@ PATH=${PATH#*:} exec timeout "$@"
     events = [json.loads(line) for line in (root / "queued-events.jsonl").read_text().splitlines()]
     assert [event["direction"] for event in events] == ["backup", "return"]
     assert events[-1] == outcome["lastSwitch"]
+    records = [json.loads(p.read_bytes()) for p in sorted(outbox.glob("*.event"))]
+    assert [row[1:] for row in records] == [
+        [e["at"], e["direction"], e["primary"], e["reserve"]] for e in events]
+    assert records[0][0] < records[1][0]
     print("PASS two-minute recovery, failed and missed slots reset, sixth success returns and notifies", flush=True)
 
     fail_over(23)
@@ -285,6 +293,7 @@ def main():
         tick(stand, "primary_failed", 2)
         outcome = tick(stand, "switched", 0)
         assert outcome["lastSwitch"]["reserve"] == "backup"
+        assert not (root / "opt/var/xkeen-manager-switches").exists()
         assert (root / ACTIVE).read_bytes() == (root / RESERVE).read_bytes()
         assert (root / "manual.log").read_text().splitlines() == ["-restart"]
         assert json.loads((root / "queued-events.jsonl").read_text()) == outcome["lastSwitch"]

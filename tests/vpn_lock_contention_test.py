@@ -107,7 +107,7 @@ class Stand:
         jq_name = "jq-native.exe" if os.name == "nt" else "jq-native"
         shutil.copy2(jq, work / "bin" / jq_name)
         binary_flag = " -b" if os.name == "nt" else ""
-        shell_script(work / "bin/jq", f'exec "$PWD/bin/{jq_name}"{binary_flag} "$@"')
+        shell_script(work / "bin/jq", f'exec "${{0%/*}}/{jq_name}"{binary_flag} "$@"')
         profile = {"outbounds": [{"tag": "vless-reality", "protocol": "vless"}]}
         (work / BACKUP).write_text(json.dumps(profile), encoding="utf-8")
         shutil.copyfile(work / BACKUP, work / CONFIGS / "04_outbounds.json")

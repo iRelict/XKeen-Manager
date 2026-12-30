@@ -89,6 +89,15 @@ esac
         assert call('status') == dict(job=job, stage=expected, tag=tag), (opt/'var/log/xkm-update.log').read_text()
         print(expected, flush=True)
 
+    # Local opt-in state and a private consumer live outside the manifest.
+    outbox = opt / "var/xkeen-manager-switches"
+    outbox.mkdir(mode=0o700)
+    consumer = opt / "etc/local-consumer"
+    consumer.mkdir()
+    (outbox / "sequence").write_text("1800000000\n")
+    (outbox / "1800000000.event").write_text('[1800000000,1800000000,"backup","a","b"]\n')
+    (consumer / "reader.sh").write_text("#!/bin/sh\nexit 0\n")
+    local_files = snapshot([*outbox.iterdir(), *consumer.iterdir()])
     body = package()
     assert call('daily') == call('daily') == call('manual')
     assert len(Path('calls').read_text().splitlines()) == 2
@@ -99,6 +108,7 @@ esac
     run(body, 'integrity')
     run(package(True), 'rolledback')
     assert before == snapshot(before)
+    assert local_files == snapshot(local_files)
     run(package(), 'done')
     assert tag in (work / WEB / 'index.html').read_text()
     for local in (tag, 'v1.7.3-dev1', 'v1.7.2-beta', 'v1.07.2-rc.1'):
@@ -111,6 +121,8 @@ esac
         run(package(), 'done')
         assert f'class="manager-version">{tag}</span>' in (work / WEB / 'index.html').read_text()
     assert snapshot(stand.xkeen) == stand.xkeen
+    assert local_files == snapshot(local_files)
+    assert "/opt/var/xkeen-manager-switches" in (opt / "etc/xkeen-manager/failover.sh").read_text()
     assert len(list((opt / 'var/backups').glob('xkm-panel.*/manifest'))) == 4
 
 
