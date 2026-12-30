@@ -393,9 +393,16 @@ if [ "$diagnostic" = stability ] && printf '%s' "$body" | jq -e 'has("round")' >
         select(($targets|length)==3 and ($round==1 or
             (($round==2 or $round==3) and $p.round==($round-1) and $p.run==$run and
              $p.hash==$hash and $p.until>=now and $p.until<=now+120))) |
-        ((if $round==1 then 0 else $p.hits end) + ([$targets[]|select(.ok)]|length)) as $hits |
-        if $round==3 then .[$name]={last:{hash:$hash,hits:$hits,at:(now|floor)}}
-        else .[$name].pending={hash:$hash,run:$run,round:$round,hits:$hits,until:(now+120)} end
+        ([$targets[]|select(.ok)]|length) as $passed |
+        ((if $round==1 then [] else $p.rounds end) + [$passed]) as $rounds |
+        if $round==3 then
+            .[$name] as $entry |
+            (if $entry.last.hash==$hash then
+                ($entry.history // [($entry.last | {hits,at})])
+             else [] end) as $history |
+            {hits:($rounds|add),at:(now|floor),rounds:$rounds} as $score |
+            .[$name]={last:($score+{hash:$hash}),history:(($history+[$score])[-12:])}
+        else .[$name].pending={hash:$hash,run:$run,round:$round,rounds:$rounds,until:(now+120)} end
     ' > "$tmp" || reply "409 Conflict" "Серия проверок изменилась. Повторите проверку."
     mv -f "$tmp" "$cache" || reply "500 Internal Server Error" "Ошибка сохранения проверки"
     tmp=''

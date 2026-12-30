@@ -116,7 +116,7 @@ async function testSwitch(page, responses) {
     await button.waitFor();
     assert(await button.isDisabled());
     await target.locator('button.plain17').last().click();
-    await page.locator('dialog[open] .quickCheck17:enabled').waitFor();
+    await page.locator('dialog[open] .stabilityButton17:enabled').waitFor();
     await page.keyboard.press('Escape');
     await update(true,null);
     assert(await button.isEnabled());
@@ -127,13 +127,24 @@ async function testSwitch(page, responses) {
     await target.locator('button.plain17').last().click();
     const reason = page.locator('dialog[open] .checkReason17');
     await reason.waitFor();
-    assert.match(await reason.innerText(),/доступности и стабильности/);
+    assert.match(await reason.innerText(),/Нужны все 9 ответов/);
     await page.keyboard.press('Escape');
     await update(true,4);
     assert(await button.isDisabled());
-    assert.match(await target.innerText(),/4\/9/);
+    assert.match(await target.innerText(),/4 из 9/);
+    await target.locator('button.plain17').last().click();
+    await page.locator('dialog[open] .profileTabs17 button').nth(2).click();
+    await page.locator('.checkHistory17 .scoreRow17').filter({hasText:/4 из 9/}).waitFor();
+    await page.locator('dialog[open] .drawerHead17 .back17').click();
+    await page.locator('.lastTest17').filter({hasText:/4 из 9/}).waitFor();
+    await page.keyboard.press('Escape');
     await update(true,0);
     assert(await button.isDisabled());
+    await update(false,9);
+    assert(await button.isDisabled());
+    original[1].check.checked_at-=30;
+    await page.evaluate(async()=>updateRows(await readProfiles()));
+    assert(await button.isEnabled());
     await update(true,9);
     assert(await button.isEnabled());
     original[1].check=beforeCheck;
@@ -370,6 +381,10 @@ async function run(browser) {
         if(file==='check.cgi'&&req.postDataJSON().diagnostic){
             const scope=req.postDataJSON().diagnostic;
             if(scope==='stability'){
+                if(busyOnce&&req.postDataJSON().round===2){
+                    busyOnce=false;
+                    return route.fulfill({status:409,json:{code:'probe_busy'}});
+                }
                 const n=stabilityStep++;
                 assert.equal(req.postDataJSON().round,n+1);
                 assert.equal(req.postDataJSON().run,n?'sample':'');
@@ -401,7 +416,7 @@ async function run(browser) {
     assert.equal(profile.name,'VPN-1');
     assert.equal(profile.config.outbounds[1].settings.address,'vpn.invalid');
 
-    let stabilityHits,stabilityStep,stabilityChange;
+    let stabilityHits,stabilityStep,stabilityChange,busyOnce=true;
     const cards=page.locator('.tile17 small');
     const channel=page.locator('dialog[open] .notification-channels form').first();
     for (const [file,lang,width,enabled,auto,telegram,smtp] of [
@@ -481,8 +496,8 @@ async function run(browser) {
             return labels;
         });
         assert.deepEqual(statusTexts,en?
-            ['Reachable','Reachable · on attempt 2','Reachable · on attempt 3','Unreachable · 3 failed attempts','Reachable']:
-            ['Доступен','Доступен · со 2-й попытки','Доступен · с 3-й попытки','Недоступен · 3 неудачные попытки','Доступен']);
+            ['Responded','Responded · on attempt 2','Responded · on attempt 3','Unreachable · 3 failed attempts','Responded']:
+            ['Есть ответ','Есть ответ · со 2-й попытки','Есть ответ · с 3-й попытки','Недоступен · 3 неудачные попытки','Есть ответ']);
         const alpha=responses['profiles.cgi'][0],oldCheck=alpha.check;
         const samples=[{ms:30},{ms:77,attempts:1,single:true},{ms:300,attempts:1},
             {ms:421,attempts:2},{ms:552,attempts:3},{ms:null,attempts:3}];
@@ -497,32 +512,33 @@ async function run(browser) {
         await editName.fill('Draft');
         await tabs.nth(2).click();
         const history=page.locator('dialog[open] .checkHistory17');
+        await history.locator('.shortHistory17 summary').click();
         await history.locator('tbody').waitFor();
         assert.deepEqual(await history.locator('tbody td:nth-child(3)').allTextContents(),['3/3','3/3','2/3','1/3','1','—']);
         assert.deepEqual(await history.locator('tbody tr').first().locator('td').allTextContents().then(c=>c.slice(1)),
-            [en?'Unreachable':'Недоступен','3/3','—']);
+            [en?'No response':'Нет ответа','3/3','—']);
         assert.equal(await history.locator('tbody tr').nth(1).locator('td').last().innerText(),en?'552 ms':'552 мс');
         assert(await page.locator('dialog[open]').evaluate(e=>e.scrollWidth<=e.clientWidth));
         assert.equal(sent.length,beforeHistory);
         alpha.check=oldCheck;
-        await tabs.first().click();
+        await page.locator('dialog[open] .drawerHead17 .back17').click();
+        assert.equal(await tabs.first().getAttribute('aria-pressed'),'true');
         assert.equal(await editName.inputValue(),'Draft');
         await page.keyboard.press('Escape');
-        for(const [index,expected] of [[0,['live','fresh','fresh','fresh']],[1,['fresh','fresh','fresh']]]){
-            const start=sent.length;
-            await page.locator('#profiles tr').nth(index).locator('button.plain17').last().click();
-            await tabs.nth(1).click();
-            const menu=page.locator('dialog[open] .stabilityButton17 strong');
-            assert.equal(await menu.textContent(),en?'Check stability':'Проверить стабильность');
-            await page.locator('dialog[open] .diagnose17').click();
-            const diag=page.locator('dialog[open] .diagnostics17');
-            await diag.getByText(/3\/3$/).waitFor();
-            assert.equal(await diag.locator('.warn17').count(),expected.length);
-            assert.deepEqual(sent.slice(start).filter(([f,p])=>f==='check.cgi'&&p.diagnostic).map(([,p])=>p.diagnostic),expected);
-            await page.keyboard.press('Escape');
-        }
+        await page.locator('#profiles tr').nth(1).locator('button.plain17').last().click();
+        const footer=page.locator('dialog[open] .profileFooter17');
+        assert.equal(await footer.locator('button').count(),2);
+        await footer.locator('.delete').click();
+        await page.locator('dialog.xkm-message-dialog[open]').waitFor();
+        await page.keyboard.press('Escape');
+        await footer.locator('.config17').click();
+        await page.locator('dialog[open] #editor-cancel').waitFor();
+        await page.locator('dialog[open].xkm-modal .back17').click();
+        await footer.waitFor();
+        await page.keyboard.press('Escape');
         await page.locator('#profiles tr').first().locator('button.plain17').last().click();
         await tabs.nth(1).click();
+        assert.equal(await page.locator('.profileChecks17 button').count(),1);
         const stability=page.locator('dialog[open] .stability17');
         const beforeStability=sent.length;
         for(const [hits,label] of [[9,en?'Stable':'Стабилен'],[2,en?'Unstable':'Нестабилен'],[0,en?'Unavailable':'Недоступен'],[-1,en?'Test incomplete':'Проверка не завершена']]){
@@ -535,13 +551,14 @@ async function run(browser) {
             assert(await page.locator('dialog[open]').evaluate(e=>e.scrollWidth<=e.clientWidth));
         }
         assert(!sent.slice(beforeStability).some(([f])=>f==='control.cgi'));
-        await stability.getByRole('button',{name:en?'Back':'Назад'}).click();
+        await page.locator('dialog[open] .drawerHead17 .back17').click();
+        assert.equal(await tabs.nth(1).getAttribute('aria-pressed'),'true');
         await tabs.first().click();
         const form=page.locator('dialog[open] .profileForm17');
         const mode=form.locator('select[name=reconnect]');
         assert.equal(await mode.inputValue(),'off');
         await mode.selectOption('normal');
-        assert.match(await form.locator('small').first().textContent(),/пяти|five/);
+        assert.match(await form.locator('label small').last().textContent(),/пяти|five/);
         await mode.selectOption('persistent');
         const prior=sent.length;
         if(width===375){
@@ -565,6 +582,8 @@ async function run(browser) {
         await page.locator('dialog[open] .historyButton17').click();
         await page.locator('dialog[open] .recoverLog17 article').first().waitFor();
         assert.equal(await page.locator('dialog[open] .recoverLog17 select').inputValue(),'A');
+        await page.locator('dialog[open] .drawerHead17 .back17').click();
+        assert.equal(await tabs.nth(2).getAttribute('aria-pressed'),'true');
         await page.keyboard.press('Escape');
         const labels=await cards.allTextContents();
         assert.equal(labels[0].includes('Alpha') && labels[0].includes('Beta'),enabled);
@@ -701,7 +720,7 @@ async function run(browser) {
         beta.check={available:true,checked_at:1701000550,scope:'fresh',history:[{ms:null,at:1701000500},{ms:421,at:1701000550}]};
         await log.locator('select').selectOption('B');
         await refreshLog.click();
-        await log.locator('.probeSummary17').filter({hasText:/Последняя проверка без ответа|Last check without a response/}).waitFor();
+        await log.locator('.probeSummary17').filter({hasText:/Одна запись|One entry/}).waitFor();
         assert.match(await log.locator('.probeSummary17').innerText(),/не подключён|disconnected/);
         assert.deepEqual(await log.locator('.recoveryTotals17 strong').allTextContents(),['1','0','0']);
         beta.check=savedCheck;
@@ -720,7 +739,7 @@ async function run(browser) {
         assert.equal(await log.locator('option').count(),0);
         assert.equal(await log.locator('article').count(),0);
         const beforeSettings=calls.length;
-        await page.getByRole('button',{name:en?'Settings':'К настройкам',exact:true}).click();
+        await page.locator('dialog[open] .drawerHead17 .back17').click();
         const installed=fs.readFileSync(path.join(www,file),'utf8').match(/class="manager-version">([^<]+)/)[1];
         assert((await page.locator('dialog[open]').innerText()).includes(installed));
         assert(!calls.slice(first).includes('certificate.cgi'));

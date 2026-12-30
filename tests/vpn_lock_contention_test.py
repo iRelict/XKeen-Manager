@@ -656,6 +656,8 @@ esac""")
     assert score()["hits"] == 3
     run(3,token)
     assert score()["hits"] == 9
+    assert [s["hits"] for s in score()["history"]] == [3, 9]
+    assert score()["history"][-1]["rounds"] == [3, 3, 3]
     assert (work / RESULTS).read_bytes() == before
     with (work / BACKUP).open("a") as out:
         out.write("\n")

@@ -137,7 +137,14 @@ function paintProfileTags(row, tags) {
 function connectBlock(profile) {
     if (!profile || profile.active) return '';
     if (profile.stability?.hits < 9) return 'stability';
-    return profile.check?.available === false ? 'availability' : '';
+    if (profile.check?.available !== false) return '';
+    // A newer complete transfer test supersedes an older negative short probe.
+    return passedSinceProbe(profile) ? '' : 'availability';
+}
+
+function passedSinceProbe(profile) {
+    return profile.stability?.hits === 9 &&
+        profile.stability.at > (profile.check?.checked_at || 0);
 }
 
 function syncConnectButton(row, profile) {
@@ -150,9 +157,7 @@ function syncConnectButton(row, profile) {
         return;
     }
     const ru = document.documentElement.lang === 'ru';
-    button.title = block === 'stability'
-        ? (ru ? 'Повторите проверку стабильности в меню профиля' : 'Run Check stability again in the profile menu')
-        : (ru ? 'Проверьте доступность в меню профиля' : 'Check availability in the profile menu');
+    button.title = ru ? 'Откройте меню профиля и проверьте стабильность' : 'Open the profile menu to check stability';
 }
 
 function enableCheckActions(row, profile) {
@@ -179,6 +184,7 @@ function paintCheck(row, profile) {
     const button = row.querySelector('.profile-connect');
     syncConnectButton(row, profile);
     const failedTest = connectBlock(profile) === 'stability';
+    const passedTest = !profile.active && passedSinceProbe(profile);
     if (vpnTransition?.name === profile.name) {
         row.classList.add('vpn-pending');
         row.classList.toggle('retrying', !!vpnTransition.retry);
@@ -230,14 +236,20 @@ function paintCheck(row, profile) {
     } else if (failedTest) {
         const hits = profile.stability.hits;
         state = hits ? 'unstable' : 'offline';
-        message = (hits ? (ru ? 'Нестабилен' : 'Unstable') : xkmT('unreachable')) + ' · ' + hits + '/9';
+        message = hits ? (ru ? 'Нестабилен' : 'Unstable') : xkmT('unreachable');
         color = hits ? '#ffc86b' : '#f06464';
+    } else if (passedTest) {
+        state = 'online';
+        message = ru ? 'Тест пройден' : 'Test passed';
+        color = '#28df71';
     } else if (result?.checked_at) {
         if (profile.active && (age < 0 || age >= activeExpiry)) {
             message = ru ? 'Данные устарели' : 'Outdated';
         } else {
             state = result.available ? 'online' : 'offline';
-            message = xkmT(result.available ? 'reachable' : 'unreachable') + attemptSuffix(result);
+            message = (result.available && !profile.active
+                ? (ru ? 'Есть ответ' : 'Responded')
+                : xkmT(result.available ? 'reachable' : 'unreachable')) + attemptSuffix(result);
             color = result.available ? '#28df71' : '#f06464';
             if (!profile.active && age > 90 * 60) {
                 color = '#e4b83a';
@@ -271,7 +283,7 @@ function paintCheck(row, profile) {
             protected:'Restart deferred', deferred:'Conditions changed', restored:'Connection restored',
             retry:'Retry in a minute', exhausted:'Attempt limit reached', unsupported:'Live Xray checks required'
         };
-        label.textContent = '↻ ' + (mode === 'persistent' ? (ru?'Настойчивый':'Persistent') : (ru?'Обычный':'Normal'));
+        label.textContent = '↻ ' + (mode === 'persistent' ? (ru?'До восстановления':'Until restored') : (ru?'До 5 попыток':'Up to 5 attempts'));
         if (!profile.active) label.textContent += ru ? ' · При подключении' : ' · When connected';
         if (recovery && !retry && messages[recovery.status]) {
             if (recovery.status !== 'restored') label.style.color='#ffc86b';
@@ -286,14 +298,22 @@ function paintCheck(row, profile) {
     delay.removeAttribute('title');
     delay.textContent = '—';
     if (probing) return;
-    if (failedTest) {
+    if (failedTest || passedTest) {
         const label = document.createElement('small');
         label.className = 'stabilityHint17';
-        label.textContent = new Date(profile.stability.at * 1000).toLocaleString(xkmLocale(),
-            {day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit'}) +
-            (ru ? ' · Стабильность' : ' · Stability');
+        const hits = profile.stability.hits;
+        label.textContent = ru ? 'Стабильность · успешных запросов ' + hits + ' из 9'
+                               : 'Stability · ' + hits + ' of 9 requests passed';
+        cell.title = new Date(profile.stability.at * 1000).toLocaleString(xkmLocale());
         cell.appendChild(label);
         return;
+    }
+    if (profile.active && profile.stability?.hits < 9) {
+        const warning = document.createElement('small');
+        warning.className = 'stabilityHint17 warn17';
+        warning.textContent = (ru ? 'Тест стабильности · ' : 'Stability test · ') +
+            profile.stability.hits + (ru ? ' из 9 ответов' : ' of 9 passed');
+        cell.appendChild(warning);
     }
     if (!result?.checked_at) return;
     if (state === 'online' && result.latency != null) {
@@ -308,7 +328,7 @@ function paintCheck(row, profile) {
     timestamp.textContent = checkedAt.toLocaleString(xkmLocale(), {
         day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit'
     });
-    if (result.scope) timestamp.textContent += ' · ' + (live ? 'Xray' : (ru ? 'Отдельная проверка' : 'Separate check'));
+    if (result.scope) timestamp.textContent += ' · ' + (live ? 'Xray' : (ru ? 'Короткая проверка' : 'Short check'));
     cell.appendChild(timestamp);
 }
 

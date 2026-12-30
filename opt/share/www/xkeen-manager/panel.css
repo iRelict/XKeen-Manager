@@ -416,12 +416,30 @@ dialog .plot17{height:115px}
 .x17 .drawer17 .profileForm17{gap:16px}
 .x17 .drawer17 .profileForm17 label{display:grid;gap:5px;margin:0}
 .x17 .drawer17 .profileForm17 input{margin:0}
-.profileForm17 .muted17{margin-top:-9px;line-height:1.45}
-.profileFooter17{display:flex;justify-content:space-between;align-items:center;border-top:1px solid var(--line);padding-top:10px}
-.x17 .profileFooter17 button{padding:7px 5px;background:transparent;border:0;color:var(--muted)}
-.x17 .profileFooter17 button.delete{color:#ff979f}
-.profileChecks17{display:grid;gap:10px}
-.checkReason17{color:#ffcc84;margin-bottom:4px}
+.profileForm17 .muted17{margin:0;line-height:1.45}
+.profileFooter17{display:grid;grid-template-columns:1fr;gap:12px}
+.x17 .profileFooter17 button{width:100%;min-height:40px}
+.x17 .profileFooter17 button.delete{background:#302127;border:1px solid #663a45;color:#ffabb2}
+.x17 .profileFooter17 button.delete:hover{background:#482a32}
+.x17 .drawer17 .drawerHead17{position:sticky;top:-24px;z-index:5;flex-wrap:nowrap;gap:10px;background:#171c24;padding:10px 0}
+.x17 .drawer17 .drawerHead17 h2{flex:1;min-width:0;overflow-wrap:anywhere;font-size:21px;margin:0}
+.x17 button.back17{display:inline-grid;place-items:center;flex:none;width:34px;height:34px;padding:0;border-radius:10px;color:#c5d2df}
+.x17 .back17 svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.x17 dialog.xkm-modal>.back17{float:left;margin-right:12px}
+@media(max-width:420px){.x17 .drawer17:has(.profileMenu17) .drawerHead17{top:-17px}}
+.x17 .profileForm17 label small,.x17 .shortNote17 small,.x17 .lastTest17 small{font-size:13px;font-weight:400;line-height:1.45}
+.x17 .profileForm17 select{margin:3px 0}
+.lastTest17,.shortNote17,.scoreRow17{display:grid;gap:6px}
+.shortNote17{margin-top:10px;padding-top:16px;border-top:1px solid var(--line)}
+.scoreRow17{padding:10px 0;font-size:14px}
+.scoreRow17 .warn17{color:#ffd184}.scoreRow17 .failed17{color:#ff979f}
+.checkHistory17 .scoreRow17{border-bottom:1px solid var(--line)}
+.x17 .drawer17 details.shortHistory17{margin-top:16px}
+.x17 .drawer17 .shortHistory17 summary{display:list-item;cursor:pointer;color:var(--mint);padding:8px 0}
+.x17 .drawer17 button.stabilityButton17{background:#183832;border-color:#32665b}
+.x17 .stabilityButton17 strong{color:var(--mint)}
+.profileChecks17{display:grid;gap:10px;grid-template-columns:minmax(0,1fr)}
+.x17 .checkReason17{color:#ffcc84;margin-bottom:4px}
 .x17 .drawer17 button.profileOption17{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;padding:14px;text-align:left}
 .profileOption17 :is(strong,small){display:block}
 .profileOption17 strong{font-weight:600}

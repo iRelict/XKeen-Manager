@@ -113,10 +113,16 @@ const bar=node('div','bar17');bar.append(title,toolbar);
 const shell=node('div','box17 list17');shell.append(bar,table);
 const drawer=node('dialog','drawer17');document.body.append(drawer);
 let opened;
-function openDrawer(label,content){
+function backArrow17(back){
+ const label=text('Назад','Back'),btn=action('',back,'back17');
+ btn.append(icon('M20 12H4m7-7-7 7 7 7'));
+ btn.title=label;btn.setAttribute('aria-label',label);
+ return btn;
+}
+function openDrawer(label,content,back=()=>drawer.close()){
  if(drawer.open)drawer.close();
  const close=action('×',()=>drawer.close(),'plain17');close.setAttribute('aria-label',xkmT('close'));
- const head=node('div','between17');head.append(node('h2','',label),close);
+ const head=node('div','between17 drawerHead17');head.append(backArrow17(back),node('h2','',label),close);
  drawer.replaceChildren(head,content);drawer.setAttribute('aria-label',label);
  opened=content;if(content.tagName==='DETAILS')content.open=true;
  drawer.showModal();drawer.scrollTop=0;
@@ -281,17 +287,21 @@ document.addEventListener('xkm-probe-finished',()=>{if(guardState?.mode==='stric
 setInterval(readGuard,60000);
 setTimeout(readGuard,0);
 const autoTitle=text('Как работает автопроверка','How automatic checks work');
-function showAutoHelp(){
- const dialog=node('dialog','xkm-modal autoHelp17');
- const heading=node('h2','',autoTitle);
- heading.id='autoHelpTitle';
- dialog.setAttribute('aria-labelledby',heading.id);
+function checkPeriod17(){
  const schedule=auto.dataset.schedule;
  let period=text('Расписание пока недоступно','Schedule unavailable');
  if(auto.getAttribute('aria-pressed')==='false')period=text('Обход выключен','Off');
  else if(schedule==='cron')period=text('По расписанию cron','Custom cron schedule');
  else if(schedule==='60')period=text('Раз в час','Once an hour');
  else if(schedule)period=text('Каждые '+schedule+' мин','Every '+schedule+' min');
+ return period;
+}
+function showAutoHelp(){
+ const dialog=node('dialog','xkm-modal autoHelp17');
+ const heading=node('h2','',autoTitle);
+ heading.id='autoHelpTitle';
+ dialog.setAttribute('aria-labelledby',heading.id);
+ const period=checkPeriod17();
  const list=node('dl');
  function row(label,value){list.append(node('dt','',label),node('dd','',value))}
  row(text('Все профили','All profiles'),period);
@@ -301,9 +311,9 @@ function showAutoHelp(){
  const close=action(xkmT('close'),()=>dialog.close(),'primary');
  const actions=node('div','xkm-dialog-actions');
  actions.append(close);
- dialog.append(heading,list,
+ dialog.append(backArrow17(()=>dialog.close()),heading,list,
   node('p','',text('Если профиль не отвечает при обходе, менеджер повторяет проверку через 3 секунды и при необходимости ещё раз через 5 секунд.','If a profile does not respond during a sweep, the manager retries after 3 seconds, then after another 5 seconds if needed.')),
-  node('p','',text('Чтобы проверить один профиль сейчас, откройте его меню «⋯» и выберите «Проверить».','To check one profile now, open its ⋯ menu and select “Check”.')),
+  node('p','',text('Короткие проверки ищут первый ответ. Для проверки передачи данных выберите «⋯» → «Проверка» → «Проверить стабильность».','Short checks look for one response. To test data transfer, choose ⋯ → Check → Check stability.')),
   node('p','muted17',text('Переключатель «Автопроверка» управляет только общим обходом. Резервирование работает независимо.','The automatic checks switch only controls scheduled checks of all profiles. Failover runs independently.')),actions);
  dialog.onclose=()=>dialog.remove();
  document.body.append(dialog);
@@ -365,6 +375,8 @@ function setImport17(link,reset=false){
  editorText.value=drafts17[+link];editorMessage.textContent='';editorState();refreshJsonHighlight();
  if(!reset)editorText.focus();
 }
+const editorBack17=backArrow17(()=>q('#editor-cancel').click());
+editorTitle.before(editorBack17);
 window.prepareImport17=adding=>{
  drafts17.fill('');method17.hidden=inputLabel.hidden=!adding;
  dialog.classList.toggle('add17',adding);
@@ -396,20 +408,32 @@ function probeLabels17(){
   body:text('Некорректный ответ','Invalid response'),http:text('Неожиданный ответ','Unexpected response')
  };
 }
+function scoreText17(hits){
+ const label=hits===9?text('Стабилен','Stable'):hits?text('Нестабилен','Unstable'):text('Недоступен','Unavailable');
+ return label+text(' · успешных запросов '+hits+' из 9',' · '+hits+' of 9 requests passed');
+}
+function scoreRow17(score){
+ const row=node('div','scoreRow17');
+ row.append(node('strong',score.hits===9?'mint17':score.hits?'warn17':'failed17',scoreText17(score.hits)));
+ const at=new Date(score.at*1000).toLocaleString(xkmLocale());
+ row.append(node('small','muted17',at));
+ if(score.rounds)row.append(node('small','muted17',text('По сериям · ','By round · ')+score.rounds.map(n=>n+'/3').join('  ·  ')));
+ return row;
+}
 function stability17(profile,back){
  const title=text('Проверить стабильность','Check stability');
  const box=node('div','actions17 diagnostics17 stability17'),list=node('div');
  const status=node('strong'),note=node('small','muted17'),labels=probeLabels17();
  const again=action(text('Повторить проверку','Run again'),run);
- const exit=action(text('Назад','Back'),back);
+
  const visible=()=>drawer.open&&box.isConnected;
  status.setAttribute('role','status');
  box.append(node('strong','',profile.title||profile.name),
   node('small','muted17',text(
-   'Три серии через отдельный Xray. В каждой проверяем короткий ответ, загрузку 512 КиБ и ещё одно подключение. Расход около 1,6 МиБ. Активный VPN и резервирование не меняются.',
-   'Three rounds with separate Xray processes. Each tests a short response, a 512 KiB download and another connection. Uses about 1.6 MiB. Active VPN and failover stay unchanged.')),
-  status,note,again,exit,list);
- openDrawer(title,box);
+   'Три раза проверяем короткий ответ Google, загрузку 512 КиБ с Cloudflare и новое соединение с GitHub. Каждый успешный запрос даёт один балл из девяти.',
+   'Three rounds of a short Google response, a 512 KiB Cloudflare download and a new connection to GitHub. Each successful request counts once.')),
+  status,note,again,list);
+ openDrawer(title,box,back);
  function render(round,targets){
   const card=node('section');
   const hits=targets.filter(t=>t.ok).length;
@@ -434,8 +458,22 @@ function stability17(profile,back){
   try{
    for(let round=1;round<=3;round++){
     if(!visible())return;
-    status.textContent=text('Серия ','Round ')+round+'/3…'+(round===1?'':' · '+text('Успешно ','Passed ')+count+'/'+((round-1)*3));
-    const data=await request17('check.cgi',{name:profile.name,diagnostic:'stability',round,run:runId},AbortSignal.timeout(55000));
+    const label=text('Серия ','Round ')+round+'/3…'+(round===1?'':' · '+text('Успешно ','Passed ')+count+'/'+((round-1)*3));
+    const deadline=Date.now()+10000;
+    let data;
+    for(;;){
+     status.textContent=label;
+     try{
+      data=await request17('check.cgi',{name:profile.name,diagnostic:'stability',round,run:runId},AbortSignal.timeout(55000));
+      break;
+     }catch(e){
+      // Only retry a rejected start. Never repeat a completed or timed-out transfer.
+      if(e.status!==409||!['probe_busy','manager_busy'].includes(e.code)||Date.now()>=deadline)throw e;
+      status.textContent=text('Роутер занят. Ждём завершения другой проверки…','Router busy. Waiting for the other check…');
+      await new Promise(resolve=>setTimeout(resolve,1500));
+      if(!visible())return;
+     }
+    }
     // The router commits the final round even if the drawer was just closed.
     if(round===3)await refreshCheckStatuses();
     if(!visible())return;
@@ -448,72 +486,15 @@ function stability17(profile,back){
     count+=render(round,data.targets);
    }
    status.className=count===9?'pass17':count?'warn17':'fail17';
-   status.textContent=(count===9?text('Стабилен','Stable'):count?text('Нестабилен','Unstable'):text('Недоступен','Unavailable'))+
-    ' · '+count+'/9 '+text('успешных запросов','requests passed');
-   note.textContent=text('Оценка относится к этой проверке. Ошибка одного сайта может повлиять на результат.',
-    'This result applies to this test. A problem with one site can affect the outcome.');
+   status.textContent=scoreText17(count);
+   note.textContent=count===9
+    ?text('Все три серии прошли без ошибок.','All three rounds passed.')
+    :text('Подробности по сайтам ниже. Ошибка одного сайта тоже влияет на итог.','See each site below. A single site failure can affect the result.');
   }catch(e){
    if(!visible())return;
    status.textContent=text('Проверка не завершена','Test incomplete');
    note.textContent=e.name==='TimeoutError'?text('Панель не ответила вовремя.','The panel timed out.'):e.message;
   }finally{again.disabled=false;again.hidden=false}
- }
- run();
-}
-function diagnose17(profile,back){
- const title=text('Диагностика подключения','Connection diagnostics');
- const box=node('div','actions17 diagnostics17'),progress=node('strong'),list=node('div');
- const visible=()=>drawer.open&&box.isConnected;
- const labels=probeLabels17();
- progress.setAttribute('role','status');
- const button=action(text('Повторить диагностику','Run again'),run);
- box.append(node('strong','',profile.title||profile.name),
-  node('small','muted17',text('Два HTTPS-запроса за попытку. Каждый новый запуск использует отдельный Xray. Профиль и резервирование не меняются.',
-  'Two HTTPS requests per attempt. Each new start uses a separate Xray process. Profile and failover settings stay unchanged.')),progress,button,action(text('Назад','Back'),back),list);
- openDrawer(title,box);
- async function probe(scope,label){
-  const card=node('section'),heading=node('strong','',label);
-  card.append(heading);list.append(card);
-  progress.textContent=label+'…';
-  let data;
-  for(let retry=0;visible();retry++){
-   try{data=await request17('check.cgi',{name:profile.name,diagnostic:scope});break}
-   catch(e){
-    if(e.status===409&&e.message==='Проверка VPN уже выполняется'&&retry<14){
-     progress.textContent=text('Ожидание другой проверки…','Waiting for another check…');
-     await new Promise(resolve=>setTimeout(resolve,2000));continue;
-    }
-    card.append(node('small','',e.message));return null;
-   }
-  }
-  if(!visible())return null;
-  if(data.scope!==scope||data.targets?.length!==2){
-   card.append(node('small','',text('Обновите серверную часть панели','Update the panel backend')));return null;
-  }
-  for(const t of data.targets){
-   const line=node('div'),http=t.http==='000'?'':'HTTP '+t.http;
-   line.append(node('span','',t.host),node('span',t.ok?'pass17':'warn17',
-    [t.ok?'':labels[t.reason],http,t.ms+text(' мс',' ms')].filter(Boolean).join(' · ')));
-   card.append(line);
-  }
-  const count=data.targets.filter(t=>t.ok).length;
-  heading.textContent+=' · '+count+'/2';
-  return count;
- }
- async function run(){
-  button.disabled=true;list.replaceChildren();
-  try{
-   if(profile.active)await probe('live',text('Рабочий Xray','Running Xray'));
-   const scores=[];
-   for(let i=1;i<=3&&visible();i++){
-    scores.push(await probe('fresh',text('Новый запуск ','New start ')+i));
-    if(scores.at(-1)===null)break;
-   }
-   if(!visible())return;
-   const hits=scores.filter(n=>n>0).length;
-   progress.textContent=scores.includes(null)?text('Серия не завершена','Series incomplete'):
-    text('Новые запуски с ответом хотя бы от одного сайта','New starts with at least one successful response')+' · '+hits+'/3';
-  }finally{button.disabled=false}
  }
  run();
 }
@@ -549,7 +530,7 @@ async function setupLive17(out){
  return true;
 }
 async function checkHistory17(profile,content){
- const title=text('История проверок','Check history');
+ const title=text('Короткие проверки','Short checks');
  content.textContent=text('Загрузка…','Loading…');
  let current;
  try{
@@ -560,10 +541,16 @@ async function checkHistory17(profile,content){
  }
  if(!content.isConnected)return;
  const items=current?.check?.history||[];
- if(!items.length){
-  content.textContent=text('Сохранённых проверок пока нет.','No saved checks yet.');
-  return;
- }
+ const scores=current?.stability?.history||(current?.stability?[current.stability]:[]);
+ content.replaceChildren(node('strong','',text('Проверки стабильности','Stability tests')));
+ if(!scores.length)content.append(node('small','muted17',text('Завершённых тестов пока нет.','No completed tests yet.')));
+ for(const score of [...scores].reverse())content.append(scoreRow17(score));
+ const brief=node('details','shortHistory17');
+ brief.append(node('summary','',title+' · '+items.length),
+  node('small','muted17',text('Достаточно одного ответа. В таблице видны число попыток и задержка. Стабильность здесь не оценивается.',
+   'One response is enough. This shows attempts and latency only.')));
+ content.append(brief);
+ if(!items.length)return;
  const table=node('table');
  table.setAttribute('aria-label',title);
  const head=table.createTHead().insertRow();
@@ -578,14 +565,14 @@ async function checkHistory17(profile,content){
   row.insertCell().append(clock.format(when),node('small','muted17',date.format(when)));
   const result=row.insertCell();
   result.className=ok?'mint17':'failed17';
-  result.textContent=xkmT(ok?'reachable':'unreachable');
+  result.textContent=ok?text('Есть ответ','Responded'):text('Нет ответа','No response');
   const attempts=row.insertCell();
   attempts.textContent=item.single?'1':item.attempts?item.attempts+'/3':'—';
   if(item.attempts>1)attempts.className=ok?'retried17':'failed17';
   row.insertCell().textContent=ok?xkmNumber(item.ms)+xkmT('ms'):'—';
  }
- content.replaceChildren(table);
- if(items.some(h=>!h.attempts))content.append(node('small','muted17',
+ brief.append(table);
+ if(items.some(h=>!h.attempts))brief.append(node('small','muted17',
   text('Прочерк в графе «Попытки» означает, что число попыток не сохранялось.','A dash in Attempts means the count was not recorded.')));
 }
 function editRow(row,p){
@@ -595,8 +582,12 @@ function editRow(row,p){
  const current=()=>all('#profiles tr').find(r=>r.dataset.profile===p.name);
  const latest=()=>current()?.profileData||p;
  const panes=[box,checks,history];
- const captions=[text('Профиль','Profile'),text('Проверки','Checks'),text('История','History')];
+ const trail=[];
+ let activePane=0;
+ const last=node('div','lastTest17'),schedule=node('small','muted17');
+ const captions=[text('Профиль','Profile'),text('Проверка','Check'),text('История','History')];
  function select(index){
+  activePane=index;
   panes.forEach((pane,i)=>{
    pane.hidden=i!==index;
    tabs.children[i].setAttribute('aria-pressed',String(i===index));
@@ -605,19 +596,28 @@ function editRow(row,p){
   if(index===1){
    const profile=latest(),block=connectBlock(profile);
    why.hidden=!block;
-   why.textContent=block==='stability'&&profile.check?.available===false
-    ?text('Для подключения нужны успешные проверки доступности и стабильности (9 из 9).','Pass both availability and stability (9 of 9) to enable Connect.')
-    :block==='stability'
-    ?text('Для подключения пройдите проверку стабильности (9 из 9).','Pass all nine stability requests to enable Connect.')
-    :text('Для подключения повторите проверку доступности.','Check availability again to enable Connect.');
+   last.replaceChildren(node('strong','',text('Последний тест стабильности','Last stability test')));
+   last.append(profile.stability?scoreRow17(profile.stability):node('small','muted17',text('Полного теста ещё не было.','No full test yet.')));
+   why.textContent=block==='stability'
+    ?text('Подключение заблокировано до успешного теста. Нужны все 9 ответов.','Connect is disabled until all 9 requests pass.')
+    :text('Короткая проверка не получила ответа. Пройдите полный тест или дождитесь успешной автопроверки.','No response to the short check. Pass the full test or wait for a successful automatic check.');
+   schedule.textContent=checkPeriod17();
   }
   if(index===2)checkHistory17(p,table);
  }
  function show(index){
-  openDrawer(p.title||p.name,root);
+  openDrawer(p.title||p.name,root,()=>{
+   if(trail.length)select(trail.pop());
+   else if(activePane)select(0);
+   else drawer.close();
+  });
   select(index);
  }
- captions.forEach((label,i)=>tabs.append(action(label,()=>select(i))));
+ captions.forEach((label,i)=>tabs.append(action(label,()=>{
+  if(i===activePane)return;
+  trail.push(activePane);
+  select(i);
+ })));
  root.append(tabs,...panes);
  const field=(k,original)=>{
  const label=node('label','',k),el=original.cloneNode();el.value=original.value;el.readOnly=false;
@@ -627,17 +627,20 @@ function editRow(row,p){
  const recovery=node('select'),help=node('small','muted17');
  recovery.name='reconnect';
  const choices=[
-  ['off',text('Выключено','Off'),''],
-  ['normal',text('До 5 попыток','Up to 5 attempts'),text('После пяти неудач останется мониторинг.','Monitoring continues after five failures.')],
-  ['persistent',text('До восстановления','Until restored'),text('Повторять, пока профиль активен.','Retry while this profile is active.')]
+  ['off',text('Выключено','Off'),text('Менеджер не переподключает этот VPN. Если настроен резерв, переключение на него продолжит работать.','Only monitors the connection. Configured failover still works.')],
+  ['normal',text('До 5 попыток','Up to 5 attempts'),text('После пяти неудачных попыток останется наблюдение до восстановления связи или нового подключения.','After five failed attempts only monitoring continues until recovery or reconnection.')],
+  ['persistent',text('До восстановления','Until restored'),text('Повторять, пока связь не вернётся, вы не смените профиль или не отключите VPN.','Retry until the connection returns, you switch profiles or disconnect.')]
  ];
  for(const [key,label] of choices)recovery.add(new Option(label,key));
  recovery.value=p.reconnect||'off';
  recovery.onchange=()=>{
-  help.hidden=recovery.value==='off';
-  help.textContent=choices[recovery.selectedIndex][2]+text(' Перезапуск Xray может ненадолго прервать связь.','Restarting Xray can briefly interrupt connections.');
+  help.textContent=choices[recovery.selectedIndex][2];
+  if(recovery.value!=='off')help.textContent+=text(' Возможен краткий перерыв при перезапуске Xray.',' Restarting Xray may briefly interrupt traffic.');
  };
- recovery.onchange();recoveryLabel.append(recovery);box.append(recoveryLabel,help);
+ recovery.onchange();
+ recoveryLabel.append(node('small','muted17',text('Помогает вернуть связь через тот же VPN при обрыве. Действует только для подключённого профиля.',
+  'Tries to restore a dropped connection through the same VPN. Only applies while connected.')),recovery,help);
+ box.append(recoveryLabel);
  const save=action(xkmT('save'),async()=>{
  if(!name.value.trim())return name.focus();
  save.disabled=name.disabled=comment.disabled=recovery.disabled=true;
@@ -655,17 +658,20 @@ function editRow(row,p){
  finally{save.disabled=name.disabled=comment.disabled=recovery.disabled=false}
  },'primary');
  const footer=node('div','profileFooter17');
- function originalAction(i,label,cls){
-  const btn=action(label,()=>{
-   const original=current()?.cells[i].querySelector('button');
-   if(!original||original.disabled)return;
-   drawer.close();original.click();
-  },cls);
-  btn.disabled=q('button',row.cells[i]).disabled;
-  return btn;
+ footer.append(action(p.active?text('Просмотр JSON','View JSON'):text('Изменить JSON','Edit JSON'),()=>{
+  const original=current()?.cells[7].querySelector('button');
+  if(original&&!original.disabled)original.click();
+ },'config17'));
+ if(!p.active){
+  const remove=action(text('Удалить профиль','Delete profile'),async()=>{
+   const r=current();
+   if(!r||r.profileData.active||r.cells[10].querySelector('button').disabled)return;
+   remove.disabled=true;
+   try{if(await deleteProfile(r.profileData)&&root.isConnected)drawer.close()}
+   finally{remove.disabled=false}
+  },'delete');
+  footer.append(remove);
  }
- footer.append(originalAction(7,p.active?text('Просмотр JSON','View JSON'):text('Изменить JSON','Edit JSON'),'config17'));
- if(!p.active)footer.append(originalAction(10,xkmT('delete'),'delete'));
  box.append(save,footer);
 
  function option(btn,caption,hint){
@@ -675,19 +681,18 @@ function editRow(row,p){
   btn.replaceChildren(line,icon('M9 6l6 6-6 6'));
   return btn;
  }
- const quick=text('Проверить доступность','Check availability');
- checks.append(why,
-  option(originalAction(8,quick,'quickCheck17'),quick,
-   text('Обновить статус и задержку в списке VPN.','Update status and latency in the VPN list.')),
-  option(action('',()=>stability17(latest(),()=>show(1)),'stabilityButton17'),
-   text('Проверить стабильность','Check stability'),
-   text('Если сайты открываются через раз. 9 запросов, около 1,6 МиБ.','For intermittent issues. 9 requests, about 1.6 MiB.')),
-  option(action('',()=>diagnose17(latest(),()=>show(1)),'diagnose17'),
-   text('Диагностика подключения','Connection diagnostics'),
-   text('Посмотреть ошибки и время ответа по каждому сайту.','See errors and response times for each site.')));
- if(['normal','persistent'].includes(p.reconnect))history.append(
-   action(text('Журнал восстановления','Recovery history'),()=>log17(p.name,()=>show(2)),'historyButton17'));
- history.append(node('strong','',text('История проверок','Check history')),table);
+ const info=node('div','shortNote17');
+ info.append(node('strong','',text('Короткая автопроверка списка','Short list check')),schedule,
+  node('small','muted17',text('Измеряет задержку до первого ответа. «Есть ответ» означает, что открылся хотя бы один тестовый адрес. Для снятия блокировки после сбоя стабильности нужны все 9 ответов.',
+  'Stops at the first valid response and shows latency. A reply cannot clear a failed stability test.')));
+ checks.append(last,why,option(action('',()=>stability17(latest(),()=>show(1)),'stabilityButton17'),
+  text('Проверить стабильность','Check stability'),
+  text('3 серии по 3 запроса. Проверим открытие сайтов и загрузку данных без переключения VPN. Около 1,6 МиБ.',
+  '3 rounds of 3 requests. Test sites and downloads without switching VPNs. About 1.6 MiB.')),info);
+ history.append(table);
+ if(['normal','persistent'].includes(p.reconnect))history.prepend(
+  option(action('',()=>log17(p.name,()=>show(2)),'historyButton17'),text('Сбои и восстановление','Outages and recovery'),
+  text('Что происходило при обрывах этого VPN, пока он был подключён.','What happened when this VPN lost its connection.')));
  show(connectBlock(p)?1:0);
 }
 function sync(){
@@ -727,7 +732,7 @@ function sync(){
  const badge=q('.xkm-failover-role',current);
  if(badge)activeInfo.append(node('span','pill17',badge.textContent));
  activeInfo.append(node('span','',xkmT('latency')+' · '+current.cells[5].textContent));
- const checked=q('small:not(.recovery-status)',current.cells[3]);
+ const checked=q('small:not(.recovery-status):not(.stabilityHint17)',current.cells[3]);
  if(checked)activeInfo.append(node('span','',text('Проверка · ','Checked · ')+checked.textContent));
  const note=q('input',current.cells[6]).value;if(note)activeInfo.append(node('span','',note));
  }
@@ -954,7 +959,7 @@ async function request17(path,payload,signal){
   headers:{'X-XKeen-Manager':'1','Content-Type':'application/json'},
   body:typeof payload==='string'?payload:JSON.stringify(payload)});
  const data=await res.json();
- if(!res.ok)throw Object.assign(Error(data.message||data.code||missing+' · '+res.status),{status:res.status,state:data.state});
+ if(!res.ok)throw Object.assign(Error(data.message||data.code||missing+' · '+res.status),{status:res.status,state:data.state,code:data.code});
  return data;
 }
 function address(kind){
@@ -1144,15 +1149,15 @@ function log17(selected='',back){
  pick.setAttribute('aria-label',xkmT('profile'));
  const reload=T('Обновить','Refresh'),refresh=action(reload,load);
  tools.append(pick,refresh);panel.append(tools,updated,list);
- host.append(panel,back?action(T('Назад','Back'),back):action(T('К настройкам','Settings'),settings));
- openDrawer(T('Журнал автовосстановления','Auto-recovery log'),host);
+ host.append(panel);
+ openDrawer(T('Журнал автовосстановления','Auto-recovery log'),host,back||settings);
  const stamp=s=>new Date(s*1000).toLocaleString(lang,{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false});
  const messages={
   retrying:T('Идёт восстановление','Recovery in progress'),
   protected:T('Перезапуск отложен','Restart deferred'),
   switched:T('Профиль переключён автоматически','Automatic profile switch'),
   exhausted:T('Лимит попыток исчерпан','Attempt limit reached'),
-  interrupted:T('Серия прервана','Recovery interrupted')
+  interrupted:T('Попытки прекращены. Возврат связи не подтверждён','Attempts stopped. Recovery was not confirmed')
  };
  let data,profiles=[],previous,updatedAt='';
  const signature=()=>JSON.stringify([selected,data.totals[selected],data.events.filter(e=>e.name===selected)]);
@@ -1164,11 +1169,11 @@ function log17(selected='',back){
   try{
    const [history,rows]=await Promise.all([request17('recovery-log.cgi',undefined,AbortSignal.timeout(15000)),readProfiles()]);
    if(!panel.isConnected)return;
-   profiles=rows.filter(p=>['normal','persistent'].includes(p.reconnect));
+   profiles=rows.filter(p=>['normal','persistent'].includes(p.reconnect)&&(!back||p.name===selected));
    data=history;
    if(!profiles.some(p=>p.name===selected))selected=(profiles.find(p=>p.active)||profiles[0])?.name||'';
    pick.replaceChildren(...profiles.map(p=>new Option(p.title||p.name,p.name)));
-   pick.hidden=!profiles.length;
+   pick.hidden=!!back||!profiles.length;
    pick.value=selected;
    render();
    const current=signature();
@@ -1190,39 +1195,26 @@ function log17(selected='',back){
   }
   const summary=node('div','recoveryTotals17'),entries=data.events.filter(e=>e.name===selected);
   const counters=data.totals[selected]||{};
-  const scope=node('div','probeSummary17'),check=profile.check;
-  scope.append(node('b','',profile.active?T('VPN подключён','VPN connected'):T('Профиль не подключён','Profile disconnected')));
-  scope.append(node('small','muted17',profile.active?
-   T('Здесь отображаются сбои активного VPN и попытки восстановления.','This log shows active VPN outages and recovery attempts.'):
-   T('Автовосстановление начнётся при подключении. Отдельные проверки не меняют активный VPN и не входят в число сбоев.','Recovery starts when connected. Separate checks do not switch your VPN or count as outages.')));
-  if(profile.retry)scope.append(node('small','warn17',retryLabel(profile.retry)));
-  if(check?.checked_at){
-   const kind=check.scope==='live'?T('Рабочий Xray','Running Xray'):T('Отдельная проверка','Separate check');
-   const result=check.available?T('доступен','reachable'):T('нет ответа','no response');
-   scope.append(node('small',check.available?'mint17':'warn17',kind+' · '+stamp(check.checked_at)+' · '+result+attemptSuffix(check)));
-   const last=check.history?.filter(h=>h.ms===null&&h.at<check.checked_at).at(-1);
-   if(check.available&&last)
-    scope.append(node('small','muted17',T('Последняя проверка без ответа · ','Last check without a response · ')+stamp(last.at)));
-  }
+  const scope=node('div','probeSummary17');
+  scope.append(node('b','',(profile.title||profile.name)+' · '+(profile.active?T('VPN подключён','VPN connected'):T('Профиль не подключён','Profile disconnected'))));
+  scope.append(node('small','muted17',T('Одна запись — один обрыв во время работы VPN. Здесь видно, удалось ли вернуть связь и сколько раз перезапускался Xray. Тесты профиля сюда не входят.',
+   'One entry per outage while connected. Shows whether service returned and how often Xray restarted. Profile tests are excluded.')));
   for(const [key,text] of [['incidents',T('Сбои','Incidents')],['restored',T('Восстановлено','Recovered')],['restarts',T('Перезапуски Xray','Xray restarts')]]){
    const item=node('div');item.append(node('strong','',String(counters[key]||0)),node('small','',text));summary.append(item);
   }
   list.replaceChildren(scope,summary);
   if(data.since)list.append(node('small','muted17',T('Итого с ','Totals since ')+stamp(data.since)));
-  list.append(node('small','muted17',T('Последние 200 сбоев на роутере. Время местное. Попытка №1 — первая проверка после сбоя.','Last 200 router incidents. Local time. Attempt 1 is the first check after failure.')));
   if(!entries.length)list.append(node('p','',T('Сбоев в журнале нет','No incidents recorded')));
-  const utc=s=>new Date(s*1000).toISOString().slice(0,19).replace('T',' ');
+  else list.append(node('small','muted17',T('Ниже — события этого профиля из последних 200 на роутере. Время местное.','This profile’s events from the last 200 on the router. Local time.')));
   for(const e of entries){
    const row=node('article'),ok=e.status==='restored';
    const headline=ok?T('Связь восстановлена с '+e.failed+'-й попытки','Connection restored on attempt '+e.failed):messages[e.status]||missing;
-   row.append(node('strong','',profile.title||profile.name),node('div',ok?'mint17':'warn17',headline));
-   row.append(node('small','',T('Сбой обнаружен · ','Failure detected · ')+stamp(e.start)));
-   if(e.end!=null)row.append(node('small','',(ok?T('Связь восстановлена · ','Restored · '):T('Завершено · ','Ended · '))+stamp(e.end)));
-   const details=[T('Перезапуски Xray · ','Xray restarts · ')+e.restarts];
-   if(e.end!=null&&e.end>=e.start)details.unshift(duration(e.end-e.start));
-   details.unshift(T('Неудачных проверок · ','Failed checks · ')+e.failed);
-   row.append(node('small','muted17',details.join('  /  ')));
-   if(e.start)row.append(node('small','muted17','UTC · '+utc(e.start)+(e.end?' – '+utc(e.end):'')));
+   row.append(node('div',ok?'mint17':'warn17',headline));
+   row.append(node('small','',T('Начало сбоя · ','Outage started · ')+stamp(e.start)));
+   if(e.end!=null&&e.end>=e.start)row.append(node('small','muted17',
+    (ok?T('До восстановления · ','Time to recovery · '):T('Наблюдение · ','Observed for · '))+duration(e.end-e.start)));
+   row.append(node('small','muted17',T('Неудачных проверок · ','Failed checks · ')+e.failed+
+    T('   /   Перезапусков Xray · ','   /   Xray restarts · ')+e.restarts));
    list.append(row);
   }
  }
@@ -1409,12 +1401,12 @@ function restorePreview(data){
     note.textContent=T('Черновик импорта. Проверьте адреса и заново введите секреты перед сохранением.','Imported draft. Verify destinations and re-enter credentials before saving.');
     return true;
    };
-   openDrawer(T('Уведомления','Notifications'),notify);
+   openDrawer(T('Уведомления','Notifications'),notify,()=>openDrawer(T('Импорт настроек','Import settings'),box,settings));
    if(!fill()){const watch=new MutationObserver(()=>{if(fill())watch.disconnect()});watch.observe(notify,{childList:true,subtree:true});setTimeout(()=>watch.disconnect(),12000)}
   }));
   box.append(action(T('Перезагрузить панель','Reload panel'),reload17));
  },'primary');
- box.append(apply,out);openDrawer(T('Импорт настроек','Import settings'),box);
+ box.append(apply,out);openDrawer(T('Импорт настроек','Import settings'),box,settings);
 }
 async function reload17(){
  drawer.close();

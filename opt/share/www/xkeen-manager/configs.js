@@ -231,6 +231,7 @@ async function deleteProfile(profile) {
         });
 
         await loadProfiles();
+        return true;
 
     } catch (e) {
         await xkmDialog.alert(xkmT("delete_error") + e.message);
