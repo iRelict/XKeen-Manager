@@ -247,10 +247,13 @@ body.x17{--bg:#0d1015;--surface:#161a21;--line:#282e38;--mint:#68e4c1;--muted:#a
 .x17 .rule-switch[aria-checked=true]:before{transform:translateX(14px);background:#143633}
 .x17 #routingDialog .paused17 textarea{opacity:.62}
 .x17 #routingDialog .routing-group h3{display:flex;align-items:center;flex-wrap:wrap}
-.x17 .vpnHeader17,.x17 .vpnHeader17 .row17{flex-wrap:wrap;gap:8px}
-.x17 .vpnHeader17 .renewVpn17{display:inline-flex;align-items:center;gap:7px;background:#1b3b37;border-color:#37625b;color:var(--mint);padding:6px 11px}
-.x17 .renewVpn17 svg{width:16px;height:16px}
-.x17 .vpnHeader17 .renewVpn17:hover:not(:disabled){background:#265149;color:#bcffeb}
+.x17 .hero17>.pill17{position:absolute;right:24px;top:24px}
+.x17 #profiles .vpnActions17{display:inline-grid;vertical-align:middle;gap:7px}
+.x17 #profiles td:nth-child(10) .vpnActions17 button{width:142px;white-space:nowrap;padding-inline:5px}
+.x17 #profiles .renewVpn17{background:#1b3b37;border-color:#37625b;color:var(--mint)}
+.x17 #profiles .renewVpn17:hover:enabled{background:#265149;color:#bcffeb}
+.x17 #profiles .cancelVpn17{background:#32252b;color:#ffacb4;border-color:#894452}
+.x17 #profiles .cancelVpn17:hover:enabled{background:#613640;color:white}
 .x17 .details17{display:grid;gap:8px;margin-top:12px;font-size:13px;font-variant-numeric:tabular-nums}
 .x17 .ip17{gap:4px}.ip17 button.plain17{font-size:13px;color:var(--mint)}
 .x17 .device17{display:block;margin:10px 0}.x17 .device17 input{margin-top:6px}.x17 .device17+button{margin:0 10px 12px 0}.x17 .spark17{width:125px;height:32px}

@@ -146,6 +146,11 @@ user_policies=''
             assert exits[0]['protocol']==('freedom' if mode=='selective' else 'blackhole')
             check_routes(active,mode)
             assert '-stop' not in Path('calls').read_text()
+            paused=active.read_bytes()
+            ticket=call('control',action='connect',name='Test',allowUndo=True)['undo']
+            call('control',action='cancel',name='Test',undo=ticket)
+            assert call()['paused'] and active.read_bytes()==paused
+            assert '-stop' not in Path('calls').read_text()
             call('control',action='connect',name='Test')
             assert active.read_bytes()==profile.read_bytes()
             assert not call()['paused']

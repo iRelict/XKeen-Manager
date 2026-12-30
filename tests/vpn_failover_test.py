@@ -102,6 +102,42 @@ def tick(stand, code, failures=None):
     return state
 
 
+def switch_ticket(stand,name):
+    result = stand.cgi("control.cgi", name=name, action="connect", allowUndo=True)
+    assert_status(result,200)
+    return json.loads(result.stdout.split(b"\r\n\r\n")[1])["undo"]
+
+
+def test_cancel(stand):
+    root = stand.work
+    pid = root / "xray.pid"
+    # An early signal needs no config lock and must not stop unrelated requests.
+    req = "ab"*16
+    with stand.hold_main_lock():
+        assert_status(stand.cgi("control.cgi", name="backup",action="cancelPending",requestId=req),200)
+    stopped=stand.cgi("control.cgi",name="backup",action="connect",allowUndo=True,requestId=req)
+    assert json.loads(stopped.stdout.split(b"\r\n\r\n")[1])["cancelled"]
+    assert not (root/"manual.log").exists()
+    token = switch_ticket(stand,"backup")
+    assert_status(stand.cgi("control.cgi", name="backup", action="cancel", undo="invalid"),409)
+    primary = (root/BACKUP).read_bytes()
+    (root/BACKUP).write_bytes(primary+b" ")
+    assert_status(stand.cgi("control.cgi",name="backup",action="cancel",undo=token),409)
+    (root/BACKUP).write_bytes(primary)
+    assert (root/ACTIVE).read_bytes() == (root/RESERVE).read_bytes()
+    assert_status(stand.cgi("control.cgi", name="backup", action="cancel", undo=token),200)
+    assert (root/ACTIVE).read_bytes() == (root/BACKUP).read_bytes()
+    assert_status(stand.cgi("control.cgi", name="backup", action="cancel", undo=token),409)
+    token = switch_ticket(stand,"backup")
+    assert_status(stand.cgi("control.cgi", name="backup", action="reconnect"),200)
+    assert_status(stand.cgi("control.cgi", name="backup", action="cancel", undo=token),409)
+    assert_status(stand.cgi("control.cgi", name="backup", action="disconnect"),200)
+    token = switch_ticket(stand,"fixture")
+    assert_status(stand.cgi("control.cgi", action="cancel", undo=token),200)
+    assert not pid.exists()
+    print("PASS undo restores previous profile or off, rejects stale and invalid sessions",flush=True)
+
+
 def test_auto_return(stand):
     root = stand.work
     pair = dict(enabled=True, primary="fixture", reserve="backup")
@@ -141,6 +177,9 @@ PATH=${PATH#*:} exec timeout "$@"
     # The fixture filesystem need not support Unix permissions or root.
     shell_script(root / "bin/stat", 'echo ". 0 0 41c0 0 0"')
     fail_over(0)
+    ticket = switch_ticket(stand,"fixture")
+    assert_status(stand.cgi("control.cgi", action="cancel", undo=ticket),200)
+    assert (root/ACTIVE).read_bytes() == (root/RESERVE).read_bytes()
     before_pid = (root / "xray.pid").read_text()
     assert_status(stand.cgi("control.cgi", name="fixture", action="reconnect"), 409)
     assert (root / "xray.pid").read_text() == before_pid
@@ -184,7 +223,7 @@ PATH=${PATH#*:} exec timeout "$@"
         assert (root / ACTIVE).read_bytes() == (root / RESERVE).read_bytes()
     outcome = minute(22, "returned")
     assert (root / ACTIVE).read_bytes() == (root / BACKUP).read_bytes()
-    assert (root / "manual.log").read_text().splitlines() == ["-restart"] * 3
+    assert (root / "manual.log").read_text().splitlines() == ["-restart"] * 5
     events = [json.loads(line) for line in (root / "queued-events.jsonl").read_text().splitlines()]
     assert [event["direction"] for event in events] == ["backup", "return"]
     assert events[-1] == outcome["lastSwitch"]
@@ -275,6 +314,8 @@ def main():
     parser.add_argument("--jq", type=Path, required=True)
     parser.add_argument("--tools", type=Path)
     args = parser.parse_args()
+    with tempfile.TemporaryDirectory(prefix="xkm-undo-") as temp:
+        test_cancel(stand_for(Path(temp), args))
     with tempfile.TemporaryDirectory(prefix="xkm-fast-") as temp:
         test_fastest(stand_for(Path(temp), args))
     with tempfile.TemporaryDirectory(prefix="xkm-failover-") as temp:

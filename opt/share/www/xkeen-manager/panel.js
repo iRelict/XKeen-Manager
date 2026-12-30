@@ -29,18 +29,7 @@ for(let i=0;i<38;i++){
  path.setAttribute('opacity',.45-i*.009);art.append(path);
 }
 const activeLabel=node('div','row17 mint17'),activeName=node('div','number17'),activeInfo=node('div','row17 muted17');
-const vpnHeader=node('div','between17 vpnHeader17'),vpnStatus=node('div','row17');
-const renewVpn=action(text('Переподключить','Reconnect'),()=>{
- const name=renewVpn.dataset.profile;
- if(name)switchProfile(name,'reconnect');
-},'renewVpn17');
-renewVpn.prepend(icon('M20 6v5h-5 M4 18v-5h5 M4.5 9a8 8 0 0 1 14-2l1.5 4 M19.5 15a8 8 0 0 1-14 2L4 13'));
-renewVpn.title=text('Заново запустить Xray с тем же профилем. Связь ненадолго прервётся.',
- 'Restart Xray with the current profile. This briefly interrupts connectivity.');
-renewVpn.hidden=true;
-vpnStatus.append(activeLabel);
-vpnHeader.append(vpnStatus,renewVpn);
-connection.append(art,vpnHeader,activeName,activeInfo);
+connection.append(art,activeLabel,activeName,activeInfo);
 const stats=node('div','number17'),breakdown=node('div','row17'),ratio=node('div','ratio17');
 const oldSummary=q('span',meter),period=q('select',meter);
 meter.replaceChildren(node('span','',text('Трафик VPN','VPN traffic')),period,oldSummary);
@@ -403,6 +392,21 @@ editorText.addEventListener('input',()=>{
 });
 dialog.addEventListener('close',()=>{drafts17.fill('');editorText.value='';refreshJsonHighlight()});
 function profile(row,p){
+ const actions=node('div','vpnActions17'),toggle=q('.profile-connect',row);
+ if(toggle){
+  toggle.replaceWith(actions);
+  if(p.active){
+   const renew=action(text('Переподключить','Reconnect'),()=>switchProfile(p.name,'reconnect'),'renewVpn17');
+   renew.title=text('Перезапустить Xray с тем же профилем. Связь ненадолго прервётся.',
+    'Restart Xray with the current profile. This briefly interrupts connectivity.');
+   actions.append(renew);
+  }
+  const cancel=action(text('Отменить','Cancel'),()=>cancelConnection(p.name),'cancelVpn17');
+  cancel.title=text('Отменить переключение и вернуться к предыдущему состоянию VPN.',
+   'Cancel the switch and restore the previous VPN state.');
+  actions.append(toggle,cancel);
+  syncConnectButton(row);
+ }
  const more=action('•••',()=>editRow(row,row.profileData||p),'plain17');
  more.setAttribute('aria-label',text('Действия профиля','Profile actions')+' '+p.title);
  row.cells[9].append(more);row.profileData=p;
@@ -715,9 +719,6 @@ function sync(){
  }else{
   failText.textContent=fail.dataset.enabled==='false'?offLabel:failDefault;
  }
- renewVpn.hidden=!current;
- renewVpn.disabled=!!vpnTransition||checking;
- renewVpn.dataset.profile=current?.dataset.profile||'';
  connection.classList.toggle('vpn-pending',!!vpnTransition);
  if(vpnTransition){
   activeLabel.style.color='var(--blue)';
@@ -996,7 +997,7 @@ const vpnAddress=address('vpn'),vpnAge=node('span'),protocol=node('span','pill17
 chart.width=260;chart.height=66;
 const details17=node('div','details17'),meta17=node('div','between17'),speed17=node('div','between17');
 meta17.append(vpnAddress,vpnAge);speed17.append(speeds,chart);const endpoint=node('span','server17');
-details17.append(endpoint,meta17,speed17);connection.append(details17);vpnStatus.append(protocol);
+details17.append(endpoint,meta17,speed17);connection.append(details17);activeLabel.after(protocol);
 let device={},last=null,stamp=0,key17='',session17=null,reading=false,settingsTimers;
 function time17(){
  const diff=elapsed()-stamp;

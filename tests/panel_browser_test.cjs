@@ -108,6 +108,48 @@ async function testSwitch(page, responses) {
         original[1].stability=hits===null?null:{hits,rounds,at:Math.floor(Date.now()/1000)};
         await page.evaluate(async()=>updateRows(await readProfiles()));
     };
+    for(const phase of ['early','applying','checking','retry']){
+        const next=nextRequest('control.cgi');
+        const live=['early','applying'].includes(phase)?null:nextRequest('check.cgi');
+        await button.click();
+        const connect=await next;
+        const cancel=target.getByRole('button',{name:'Отменить'});
+        if(!live){
+            const stop=nextRequest('control.cgi');
+            await cancel.click();
+            const signal=await stop;
+            const {requestId}=connect.request().postDataJSON();
+            assert.match(requestId,/^[a-f0-9]{32}$/);
+            assert.deepEqual(signal.request().postDataJSON(),{action:'cancelPending',name:'B',requestId});
+            await signal.fulfill({json:{}});
+            if(phase==='early'){
+                await connect.fulfill({json:{cancelled:true}});
+                await notice.getByText('Отменено до перезапуска VPN').waitFor();
+                assert(await button.isEnabled());
+                continue;
+            }
+        }
+        const undo=nextRequest('control.cgi');
+        responses['profiles.cgi']=original.map(p=>({...p,active:p.name==='B'}));
+        await connect.fulfill({json:{undo:phase}});
+        if(live){
+            const pending=await live;
+            if(phase==='retry'){
+                await pending.fulfill({json:{retryToken:'retry1',retry:1}});
+                await notice.getByText(/Повторная проверка/).waitFor();
+            }
+            await cancel.click();
+        }
+        const revert=await undo;
+        assert.deepEqual(revert.request().postDataJSON(),{name:'B',action:'cancel',undo:phase});
+        assert(await cancel.isHidden());
+        responses['profiles.cgi']=original;
+        await revert.fulfill({json:{}});
+        await notice.getByText(/Отменено/).waitFor();
+        assert.equal(await page.locator('#profiles tr.active').getAttribute('data-profile'),'A');
+        assert(await button.isEnabled());
+    }
+    console.log('PASS cancellation during apply, pending live fetch and retry wait');
     await update(false,null);
     assert(await button.isEnabled());
     await page.evaluate(()=>{setVpnTransition({name:'A',message:'test',button:'wait'});setVpnTransition(null)});
@@ -162,7 +204,9 @@ async function testSwitch(page, responses) {
     const control = nextRequest('control.cgi'), probe = nextRequest('check.cgi');
     await button.click();
     const start = await control;
-    assert.deepEqual(start.request().postDataJSON(),{action:'connect',name:'B'});
+    const {requestId,...params}=start.request().postDataJSON();
+    assert.match(requestId,/^[a-f0-9]{32}$/);
+    assert.deepEqual(params,{action:'connect',name:'B',allowUndo:true});
     original[1].check=beforeCheck;
     delete original[1].stability;
     assert.equal(await target.locator('.vpn-phase').innerText(),'Подключаем VPN…');
@@ -197,14 +241,20 @@ async function testSwitch(page, responses) {
     assert(await button.isEnabled());
     assert.equal(await target.getAttribute('data-health'),'online');
 
-    const reconnect=hero.getByRole('button',{name:'Переподключить'});
+    const reconnect=target.getByRole('button',{name:'Переподключить'});
+    assert.equal(await hero.locator('.renewVpn17').count(),0);
+    assert.equal(await page.locator('#profiles .renewVpn17').count(),1);
+    const top=await reconnect.boundingBox(), bottom=await button.boundingBox();
+    assert(top.y+top.height<=bottom.y && top.width===bottom.width);
     await reconnect.waitFor();
     assert(await reconnect.isEnabled());
     const renew=nextRequest('control.cgi'), live=nextRequest('check.cgi');
     await reconnect.click();
     const reconnectRequest=await renew;
-    assert.deepEqual(reconnectRequest.request().postDataJSON(),{action:'reconnect',name:'B'});
-    assert(await reconnect.isDisabled());
+    const {requestId:renewId,...renewParams}=reconnectRequest.request().postDataJSON();
+    assert.match(renewId,/^[a-f0-9]{32}$/);
+    assert.deepEqual(renewParams,{action:'reconnect',name:'B'});
+    assert(await target.locator('.renewVpn17').isHidden());
     assert(await button.isDisabled());
     await notice.getByText('Переподключаем VPN…').waitFor();
     await reconnectRequest.fulfill({json:{}});
@@ -215,6 +265,13 @@ async function testSwitch(page, responses) {
     assert(await reconnect.isEnabled());
     assert.equal(await button.innerText(),'Отключить');
     console.log('PASS connect at 0/9 and reconnect current profile with a live check');
+    const restarting=nextRequest('control.cgi'), ping=nextRequest('check.cgi');
+    await reconnect.click();
+    await (await restarting).fulfill({json:{}});
+    await ping;
+    await target.getByRole('button',{name:'Отменить'}).click();
+    await notice.getByText('VPN уже перезапущен. Проверка остановлена').waitFor();
+    assert(await reconnect.isEnabled());
     const disconnect = nextRequest('control.cgi');
     await button.click();
     const stop = await disconnect;
@@ -223,7 +280,7 @@ async function testSwitch(page, responses) {
     responses['profiles.cgi'] = original.map(p=>({...p,active:false}));
     await stop.fulfill({json:{}});
     await page.locator('.vpn-notice[data-state=off]').waitFor();
-    assert(await hero.locator('.renewVpn17').isHidden());
+    assert(await target.locator('.renewVpn17').isHidden());
     assert.equal(await page.locator('#profiles .active').count(),0);
 
     await page.setViewportSize({width:375,height:844});
@@ -237,6 +294,7 @@ async function testSwitch(page, responses) {
     await (await unavailable).fulfill({json:{available:false}});
     await notice.getByText('Профиль активен, но VPN недоступен').waitFor();
     assert(await reconnect.isEnabled());
+    await reconnect.scrollIntoViewIfNeeded();
     assert(await reconnect.evaluate(el=>el.getBoundingClientRect().right<=innerWidth));
     assert.equal(await target.getAttribute('data-health'),'offline');
     const failed = nextRequest('control.cgi');

@@ -53,7 +53,7 @@ function showRetry(name, step, dashboard, afterConnect) {
     if (row) paintCheck(row, row.profileData);
 }
 
-async function checkRequest(name, dashboard = false, afterConnect = false) {
+async function checkRequest(name, dashboard = false, afterConnect = false, signal) {
     const body = {name, series:true};
     if (dashboard) body.dashboard = true;
     if (afterConnect) body.afterConnect = true;
@@ -61,12 +61,13 @@ async function checkRequest(name, dashboard = false, afterConnect = false) {
         const response = await fetch('check.cgi', {
             method:'POST',
             headers:{'Content-Type':'application/json','X-XKeen-Manager':'1'},
-            signal:dashboard ? AbortSignal.timeout(attempt ? 68000 : 35000) : undefined,
+            signal:dashboard ? AbortSignal.timeout(attempt ? 68000 : 35000) : signal,
             body:JSON.stringify(body)
         });
-        if (body.cancel) return;
+        if (body.cancel || signal?.aborted) return;
         if (dashboard && !response.ok) return response;
         const result = await response.json();
+        if (signal?.aborted) return;
         if (!response.ok) throw Object.assign(new Error(xkmApiMessage(result.message)),
             {code: response.status === 409 && !attempt ? result.code : undefined});
         if (!result.retryToken) {
@@ -89,17 +90,21 @@ async function checkRequest(name, dashboard = false, afterConnect = false) {
     }
 }
 
-async function checkAfterConnect(name) {
+async function checkAfterConnect(name, signal) {
     // Release both router locks between attempts. Never repeat a completed probe.
     const waits = [400, 800, 1200, 1600, 2000];
     for (let attempt = 0; ; attempt++) {
         try {
-            return await checkRequest(name, false, true);
+            return await checkRequest(name, false, true, signal);
         } catch (e) {
             const retryable = e.code === 'live_not_ready' ||
                 ['probe_busy', 'manager_busy'].includes(e.code);
             if (!retryable || attempt >= waits.length || cancelRequested) throw e;
-            await new Promise(resolve => setTimeout(resolve, waits[attempt]));
+            await new Promise(resolve => {
+                const timer = setTimeout(resolve, waits[attempt]);
+                wakeRetry = () => { clearTimeout(timer); resolve(); };
+            });
+            wakeRetry = undefined;
             if (cancelRequested) return;
         }
     }
@@ -143,7 +148,18 @@ function vpnReachable(score) {
 // Test results inform the user. Only a concurrent operation locks the buttons.
 function syncConnectButton(row) {
     const button = row.querySelector('.profile-connect');
-    if (button) button.disabled = !!vpnTransition || checking;
+    const busy = !!vpnTransition || checking;
+    if (button) button.disabled = busy;
+    const renew = row.querySelector('.renewVpn17');
+    if (renew) {
+        renew.disabled = busy;
+        renew.hidden = !!vpnTransition?.cancel && vpnTransition.name === row.dataset.profile;
+    }
+    const cancel = row.querySelector('.cancelVpn17');
+    if (cancel) {
+        cancel.hidden = !(vpnTransition?.name === row.dataset.profile && vpnTransition.cancel);
+        cancel.disabled = cancel.hidden || vpnTransition.cancel.signal.aborted;
+    }
 }
 
 function enableCheckActions(row, profile) {
@@ -156,7 +172,7 @@ function enableCheckActions(row, profile) {
     paintCheck(row, profile);
 
     if (checking) {
-        row.querySelectorAll('button').forEach(b => b.disabled = true);
+        row.querySelectorAll('button:not(.cancelVpn17)').forEach(b => b.disabled = true);
         row.querySelectorAll('input').forEach(i => i.readOnly = true);
     }
 }
@@ -323,7 +339,7 @@ function paintCheck(row, profile) {
     cell.appendChild(timestamp);
 }
 
-async function checkProfiles(names, afterConnect = false) {
+async function checkProfiles(names, afterConnect = false, signal) {
     if (checking || switching || !names.length) return;
 
     checking = true;
@@ -366,7 +382,7 @@ async function checkProfiles(names, afterConnect = false) {
             }
 
             for (const row of document.querySelectorAll('#profiles tr')) {
-                row.querySelectorAll('button').forEach(b => b.disabled = true);
+                row.querySelectorAll('button:not(.cancelVpn17)').forEach(b => b.disabled = true);
                 row.querySelectorAll('input').forEach(input => input.readOnly = true);
 
                 if (row.dataset.profile === name) {
@@ -377,8 +393,12 @@ async function checkProfiles(names, afterConnect = false) {
 
             try {
                 if (afterConnect) {
-                    if (dashboardRequest) await dashboardRequest.catch(() => {});
-                    const result = await checkAfterConnect(name);
+                    if (dashboardRequest) await Promise.race([
+                        dashboardRequest.catch(() => {}),
+                        new Promise(resolve => signal?.addEventListener('abort', resolve, {once:true}))
+                    ]);
+                    if (signal?.aborted) break;
+                    const result = await checkAfterConnect(name, signal);
                     available = result?.available;
                 } else {
                     const prefix = manualProbe.message;
@@ -395,12 +415,12 @@ async function checkProfiles(names, afterConnect = false) {
             }
 
             manualProbe = null;
-            await loadProfiles();
+            if (!signal?.aborted) await loadProfiles();
         }
     } finally {
         manualProbe = null;
         if (!afterConnect) vpnNotice.replaceChildren();
-        await window.refreshTrafficNow?.();
+        if (!signal?.aborted) await window.refreshTrafficNow?.();
         checking = false;
         window.panelUI?.sync();
 
@@ -410,7 +430,7 @@ async function checkProfiles(names, afterConnect = false) {
         checkAllButton.disabled = false;
         checkAllButton.textContent = xkmT("check_all");
 
-        profiles = await loadProfiles();
+        if (!signal?.aborted) profiles = await loadProfiles();
     }
 
     if (afterConnect) return {available, profiles, errors, issue};

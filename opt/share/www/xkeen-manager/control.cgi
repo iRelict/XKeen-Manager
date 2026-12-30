@@ -7,12 +7,15 @@ BASE=/opt/etc/xray
 ACTIVE="$BASE/configs/04_outbounds.json"
 LOCK=/opt/var/run/xkeen-manager.flock
 LOG=/opt/var/log/xkeen-manager-control.log
+undo_id=
+receipt=/opt/var/run/xkm-last-switch.json
 
 reply() {
     printf 'Status: %s\r\n' "$1"
     printf 'Content-Type: application/json\r\n'
     printf 'Cache-Control: no-store\r\n\r\n'
-    jq -n --arg message "$2" '{message:$message}'
+    jq -n --arg message "$2" --arg undo "$undo_id" \
+        '{message:$message} + (if $undo=="" then {} else {undo:$undo} end)'
     exit
 }
 
@@ -39,7 +42,28 @@ body=$(dd bs=1 count="$CONTENT_LENGTH" 2>/dev/null)
 action=$(printf '%s' "$body" | jq -er '.action' 2>/dev/null)
 name=$(printf '%s' "$body" | jq -er '.name' 2>/dev/null)
 
-[ "$action" = connect ] || [ "$action" = reconnect ] || [ "$action" = disconnect ] ||
+# A stop request must be able to reach the worker while it holds the config lock.
+# The unique request ID is only a signal, never permission to undo a session.
+stop_file=/opt/var/run/xkm-cancel-switch
+request_id=$(printf '%s' "$body" | jq -er '.requestId // "" | strings') ||
+    reply "400 Bad Request" "Некорректный запрос"
+if [ -n "$request_id" ] || [ "$action" = cancelPending ]; then
+    case "$request_id" in *[!0-9a-f]*) reply "400 Bad Request" "Некорректный запрос" ;; esac
+    [ "${#request_id}" = 32 ] || reply "400 Bad Request" "Некорректный запрос"
+fi
+if [ "$action" = cancelPending ]; then
+    printf '%s\n' "$request_id" > "$stop_file" || reply "500 Internal Server Error" "Ошибка отмены"
+    reply "200 OK" "Отмена запрошена"
+fi
+check_stop() {
+    if [ -n "$request_id" ] && [ -f "$stop_file" ] && read -r stopped < "$stop_file" &&
+        [ "$stopped" = "$request_id" ]; then
+        printf 'Status: 200 OK\r\nContent-Type: application/json\r\nCache-Control: no-store\r\n\r\n{"cancelled":true}\n'
+        exit 0
+    fi
+}
+
+[ "$action" = connect ] || [ "$action" = reconnect ] || [ "$action" = cancel ] || [ "$action" = disconnect ] ||
     reply "400 Bad Request" "Неизвестное действие"
 
 case "$name" in
@@ -60,6 +84,40 @@ flock -n 9 || timeout 2 flock 9 ||
 
 # Only a successful automatic switch owns the running backup session.
 owner=/opt/var/run/xkeen-manager-auto-reserve
+
+# Undo only the exact session this browser started. Store no profile credentials.
+undo_pid=
+auto_from=
+track=false
+if [ "$action" = cancel ]; then
+    rejected() { reply "409 Conflict" "Подключение уже изменилось. Обновите список профилей"; }
+    ticket=$(printf '%s' "$body" | jq -er '.undo|strings|select(length>0)') || rejected
+    undo_pid=$(xkm_service_pids) && cmp -s "$file" "$ACTIVE" || rejected
+    current_hash=$(md5sum "$ACTIVE") || rejected
+    prior=$(jq -er --arg ticket "$ticket" --arg pid "$undo_pid" --arg name "$name" \
+        --arg hash "${current_hash%% *}" '
+        select(.id==$ticket and .pid==$pid and .name==$name and .hash==$hash and
+               .until>=now and .until<=now+300) | .prior | strings' "$receipt" 2>/dev/null) || rejected
+    action=disconnect
+    case "$prior" in
+        '') ;;
+        before_*|*[!a-zA-Z0-9_-]*) rejected ;;
+        *)
+            prior_file="$BASE/04_outbounds_${prior}.bak"
+            prior_hash=$(jq -er '.priorHash' "$receipt") || rejected
+            if [ -f "$prior_file" ] && [ ! -L "$prior_file" ] &&
+                [ "$(md5sum "$prior_file")" = "$prior_hash  $prior_file" ]; then
+                action=connect
+                file=$prior_file
+                auto_from=$(jq -r '.autoFrom // ""' "$receipt")
+            else
+                reply "409 Conflict" "Предыдущий профиль изменён или удалён. Выберите VPN вручную"
+            fi ;;
+    esac
+elif [ "$action" = connect ] && [ -z "${XKM_RECONNECT_SESSION:-}${XKM_FAILOVER_REVISION:-}" ] &&
+    printf '%s' "$body" | jq -e '.allowUndo==true' >/dev/null; then
+    track=true
+fi
 
 # Manual reconnect must never activate a stale selection or a stopped service.
 if [ "$action" = reconnect ]; then
@@ -137,6 +195,7 @@ cleanup() {
 
 trap cleanup EXIT
 
+check_stop
 guard=off
 if [ -e /opt/etc/xkeen-manager/killswitch.json ]; then
     guard=$(/opt/etc/xkeen-manager/guard.sh prepare) ||
@@ -152,6 +211,9 @@ fi
 if [ "$action" = disconnect ] && [ "$guard" = off ]; then
     rm -f "$owner" || reply "500 Internal Server Error" "Ошибка сброса автовозврата"
     /opt/etc/xkeen-manager/traffic.sh --locked >/opt/var/log/xkeen-manager-traffic.log 2>&1 || : # XKM_TRAFFIC_HOOK
+    if [ -n "$undo_pid" ]; then
+        [ "$(xkm_service_pids)" = "$undo_pid" ] && cmp -s "$file" "$ACTIVE" || rejected
+    fi
     if XKEEN_FOREGROUND=1 /opt/sbin/xkeen -stop 9>&- >"$LOG" 2>&1 && ! xkm_service_pids >/dev/null 2>&1; then
         reply "200 OK" "XKeen остановлен"
     else
@@ -229,6 +291,37 @@ if [ "$action" = reconnect ]; then
     [ "$reconnect_pid" = "$old_pid" ] && cmp -s "$candidate" "$original" &&
         cmp -s "$file" "$original" || reply "409 Conflict" "Профиль больше не активен"
 fi
+if [ -n "$undo_pid" ]; then
+    [ "$undo_pid" = "$old_pid" ] && [ "$(md5sum "$ACTIVE")" = "$current_hash" ] || rejected
+    if [ "$action" = connect ]; then
+        [ "$(md5sum "$candidate")" = "$prior_hash  $candidate" ] || rejected
+    fi
+fi
+if [ "$track" = true ]; then
+    prior=
+    prior_hash=
+    if [ -n "$old_pid" ] && [ -s "$original" ]; then
+        for backup in "$BASE"/04_outbounds_*.bak; do
+            [ -f "$backup" ] && [ ! -L "$backup" ] || continue
+            key=${backup##*/04_outbounds_}
+            key=${key%.bak}
+            case "$key" in ''|before_*|*[!a-zA-Z0-9_-]*) continue ;; esac
+            cmp -s "$backup" "$original" || continue
+            prior=$key
+            prior_hash=$(md5sum "$original")
+            prior_hash=${prior_hash%% *}
+            break
+        done
+        if [ -s "$owner" ] && read -r boot pid from to < "$owner" &&
+            [ "$boot" = "$(cat /proc/sys/kernel/random/boot_id)" ] &&
+            [ "$pid" = "$old_pid" ] && [ "$to" = "$prior_hash" ]; then
+            auto_from=$from
+        fi
+    fi
+    target_hash=$(md5sum "$candidate") || reply "500 Internal Server Error" "Ошибка проверки"
+fi
+# Last safe point before changing outbounds. Later cancellations use the receipt.
+check_stop
 # Retain the previous file if rollback cannot complete.
 keep_rollback=yes
 if ! mv -f "$candidate" "$ACTIVE"; then
@@ -261,6 +354,10 @@ refresh_owner() {
 if restart_xkeen "$old_pid"; then
     keep_rollback=no
     refresh_owner
+    if [ -n "$undo_pid" ] && [ -n "$auto_from" ] && [ "$action" = connect ]; then
+        printf '%s\n' "$(cat /proc/sys/kernel/random/boot_id) $new_pid $auto_from $prior_hash" > "$owner" ||
+            echo 'Cannot restore automatic backup session' >>"$LOG"
+    fi
     if [ -n "${XKM_FAILOVER_REVISION:-}" ] && [ "$XKM_FAILOVER_DIRECTION" = backup ]; then
         boot=$(cat /proc/sys/kernel/random/boot_id) && [ -n "$boot" ] &&
             printf '%s\n' "$boot $new_pid $XKM_FAILOVER_FROM_HASH $XKM_FAILOVER_TO_HASH" > "$owner" ||
@@ -272,6 +369,14 @@ if restart_xkeen "$old_pid"; then
     fi
     if [ "$action" = disconnect ]; then
         reply "200 OK" "VPN отключён. KillSwitch включён"
+    fi
+    if [ "$track" = true ]; then
+        id="$new_pid-${dir##*.}"
+        if jq -cn --arg id "$id" --arg pid "$new_pid" --arg name "$name" --arg hash "${target_hash%% *}" \
+            --arg prior "$prior" --arg priorHash "$prior_hash" --arg autoFrom "$auto_from" \
+            '{id:$id,pid:$pid,name:$name,hash:$hash,prior:$prior,priorHash:$priorHash,autoFrom:$autoFrom,until:(now+300)}' > "$receipt"; then
+            undo_id=$id
+        fi
     fi
     reply "200 OK" "Перезапуск XKeen завершён"
 fi
