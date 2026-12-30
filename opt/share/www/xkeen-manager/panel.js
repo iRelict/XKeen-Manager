@@ -430,18 +430,21 @@ function stability17(profile,back){
   again.hidden=true;again.disabled=true;list.replaceChildren();drawer.scrollTop=0;
   status.className='';
   note.textContent=text('Если закрыть окно, следующие серии не запустятся.','Closing this window skips the remaining rounds.');
-  let count=0,revision;
+  let count=0,revision,runId='';
   try{
    for(let round=1;round<=3;round++){
     if(!visible())return;
     status.textContent=text('Серия ','Round ')+round+'/3…'+(round===1?'':' · '+text('Успешно ','Passed ')+count+'/'+((round-1)*3));
-    const data=await request17('check.cgi',{name:profile.name,diagnostic:'stability'},AbortSignal.timeout(55000));
+    const data=await request17('check.cgi',{name:profile.name,diagnostic:'stability',round,run:runId},AbortSignal.timeout(55000));
+    // The router commits the final round even if the drawer was just closed.
+    if(round===3)await refreshCheckStatuses();
     if(!visible())return;
     if(data.scope!=='stability'||!data.revision||data.targets?.length!==3||
        !data.targets.every(t=>typeof t.ok==='boolean'&&Number.isFinite(t.ms)&&Number.isFinite(t.bytes)))
      throw Error(text('Обновите серверную часть панели','Update the panel backend'));
     if(revision&&data.revision!==revision)throw Error(text('Профиль изменился. Повторите проверку.','Profile changed. Run the test again.'));
     revision=data.revision;
+    runId=data.run;
     count+=render(round,data.targets);
    }
    status.className=count===9?'pass17':count?'warn17':'fail17';
@@ -457,7 +460,7 @@ function stability17(profile,back){
  }
  run();
 }
-function diagnose17(profile){
+function diagnose17(profile,back){
  const title=text('Диагностика подключения','Connection diagnostics');
  const box=node('div','actions17 diagnostics17'),progress=node('strong'),list=node('div');
  const visible=()=>drawer.open&&box.isConnected;
@@ -466,7 +469,7 @@ function diagnose17(profile){
  const button=action(text('Повторить диагностику','Run again'),run);
  box.append(node('strong','',profile.title||profile.name),
   node('small','muted17',text('Два HTTPS-запроса за попытку. Каждый новый запуск использует отдельный Xray. Профиль и резервирование не меняются.',
-  'Two HTTPS requests per attempt. Each new start uses a separate Xray process. Profile and failover settings stay unchanged.')),progress,list,button);
+  'Two HTTPS requests per attempt. Each new start uses a separate Xray process. Profile and failover settings stay unchanged.')),progress,button,action(text('Назад','Back'),back),list);
  openDrawer(title,box);
  async function probe(scope,label){
   const card=node('section'),heading=node('strong','',label);
@@ -545,11 +548,8 @@ async function setupLive17(out){
   text('Проверка настроена и заработает при запуске Xray.','Checks will be available when Xray starts.');
  return true;
 }
-async function checkHistory17(profile,back){
+async function checkHistory17(profile,content){
  const title=text('История проверок','Check history');
- const host=node('div','checkHistory17'),content=node('div');
- host.append(node('strong','',profile.title||profile.name),content,action(text('Назад','Back'),back));
- openDrawer(title,host);
  content.textContent=text('Загрузка…','Loading…');
  let current;
  try{
@@ -558,7 +558,7 @@ async function checkHistory17(profile,back){
   content.textContent=text('Не удалось загрузить историю проверок.','Could not load check history.');
   return;
  }
- if(!host.isConnected)return;
+ if(!content.isConnected)return;
  const items=current?.check?.history||[];
  if(!items.length){
   content.textContent=text('Сохранённых проверок пока нет.','No saved checks yet.');
@@ -589,7 +589,36 @@ async function checkHistory17(profile,back){
   text('Прочерк в графе «Попытки» означает, что число попыток не сохранялось.','A dash in Attempts means the count was not recorded.')));
 }
 function editRow(row,p){
- const box=node('div','actions17');
+ const root=node('div','profileMenu17'),tabs=node('div','profileTabs17');
+ const box=node('div','actions17 profileForm17'),checks=node('div','profileChecks17'),history=node('div','checkHistory17');
+ const table=node('div'),why=node('small','checkReason17');
+ const current=()=>all('#profiles tr').find(r=>r.dataset.profile===p.name);
+ const latest=()=>current()?.profileData||p;
+ const panes=[box,checks,history];
+ const captions=[text('Профиль','Profile'),text('Проверки','Checks'),text('История','History')];
+ function select(index){
+  panes.forEach((pane,i)=>{
+   pane.hidden=i!==index;
+   tabs.children[i].setAttribute('aria-pressed',String(i===index));
+  });
+  drawer.scrollTop=0;
+  if(index===1){
+   const profile=latest(),block=connectBlock(profile);
+   why.hidden=!block;
+   why.textContent=block==='stability'&&profile.check?.available===false
+    ?text('Для подключения нужны успешные проверки доступности и стабильности (9 из 9).','Pass both availability and stability (9 of 9) to enable Connect.')
+    :block==='stability'
+    ?text('Для подключения пройдите проверку стабильности (9 из 9).','Pass all nine stability requests to enable Connect.')
+    :text('Для подключения повторите проверку доступности.','Check availability again to enable Connect.');
+  }
+  if(index===2)checkHistory17(p,table);
+ }
+ function show(index){
+  openDrawer(p.title||p.name,root);
+  select(index);
+ }
+ captions.forEach((label,i)=>tabs.append(action(label,()=>select(i))));
+ root.append(tabs,...panes);
  const field=(k,original)=>{
  const label=node('label','',k),el=original.cloneNode();el.value=original.value;el.readOnly=false;
  label.append(el);box.append(label);return el};
@@ -598,13 +627,16 @@ function editRow(row,p){
  const recovery=node('select'),help=node('small','muted17');
  recovery.name='reconnect';
  const choices=[
-  ['off',text('Выключено','Off'),text('Действуют обычные проверки и настройки резервирования.','Standard checks and failover settings apply.')],
-  ['normal',text('Обычный · до 5 попыток','Normal · up to 5 attempts'),text('После пяти неудач остаётся мониторинг. Новая серия начнётся после восстановления связи или ручного переподключения.','After five failures, monitoring continues. Recovery re-arms on success or manual reconnect.')],
-  ['persistent',text('Настойчивый · до восстановления','Persistent · until connected'),text('Повторять до успеха, смены профиля или отключения VPN. Резервирование остаётся включённым, если настроено.','Retry until success, a profile switch or disconnect. Configured failover still applies.')]
+  ['off',text('Выключено','Off'),''],
+  ['normal',text('До 5 попыток','Up to 5 attempts'),text('После пяти неудач останется мониторинг.','Monitoring continues after five failures.')],
+  ['persistent',text('До восстановления','Until restored'),text('Повторять, пока профиль активен.','Retry while this profile is active.')]
  ];
  for(const [key,label] of choices)recovery.add(new Option(label,key));
  recovery.value=p.reconnect||'off';
- recovery.onchange=()=>{help.textContent=choices[recovery.selectedIndex][2]+(recovery.value==='off'?'':text(' Восстановление работает только пока профиль подключён. При сбое возможен перезапуск Xray и краткий перерыв связи.',' Recovery runs only while this profile is connected. An outage may trigger an Xray restart and briefly interrupt connections.'))};
+ recovery.onchange=()=>{
+  help.hidden=recovery.value==='off';
+  help.textContent=choices[recovery.selectedIndex][2]+text(' Перезапуск Xray может ненадолго прервать связь.','Restarting Xray can briefly interrupt connections.');
+ };
  recovery.onchange();recoveryLabel.append(recovery);box.append(recoveryLabel,help);
  const save=action(xkmT('save'),async()=>{
  if(!name.value.trim())return name.focus();
@@ -622,16 +654,41 @@ function editRow(row,p){
  }catch(e){drawer.close();await xkmDialog.alert(xkmT('save_error')+e.message);await loadProfiles()}
  finally{save.disabled=name.disabled=comment.disabled=recovery.disabled=false}
  },'primary');
- box.append(save);
- box.append(action(text('Диагностика подключения','Connection diagnostics'),()=>diagnose17(p),'diagnose17'));
- box.append(action(text('Проверить стабильность','Check stability'),()=>stability17(p,()=>openDrawer(a.value,box)),'stabilityButton17'));
- box.append(action(text('История проверок','Check history'),()=>checkHistory17(p,()=>openDrawer(a.value,box)),'checksButton17'));
- if(['normal','persistent'].includes(p.reconnect))box.append(action(text('Журнал восстановления','Recovery history'),()=>log17(p.name),'historyButton17'));
- for(const [i,t] of [[7,p.active?text('Просмотр JSON','View JSON'):text('Редактировать JSON','Edit JSON')],[8,xkmT('check')],[10,xkmT('delete')]]){
- const original=q('button',row.cells[i]),btn=action(t,()=>{drawer.close();original.click()},i===10?'delete':'');
- btn.disabled=original.disabled;box.append(btn)}
- if(p.active)box.append(node('small','muted17',xkmT('this_profile_is_active_switch_to_another_profile_before')));
- openDrawer(a.value,box);
+ const footer=node('div','profileFooter17');
+ function originalAction(i,label,cls){
+  const btn=action(label,()=>{
+   const original=current()?.cells[i].querySelector('button');
+   if(!original||original.disabled)return;
+   drawer.close();original.click();
+  },cls);
+  btn.disabled=q('button',row.cells[i]).disabled;
+  return btn;
+ }
+ footer.append(originalAction(7,p.active?text('Просмотр JSON','View JSON'):text('Изменить JSON','Edit JSON'),'config17'));
+ if(!p.active)footer.append(originalAction(10,xkmT('delete'),'delete'));
+ box.append(save,footer);
+
+ function option(btn,caption,hint){
+  const line=node('span');
+  line.append(node('strong','',caption),node('small','muted17',hint));
+  btn.classList.add('profileOption17');
+  btn.replaceChildren(line,icon('M9 6l6 6-6 6'));
+  return btn;
+ }
+ const quick=text('Проверить доступность','Check availability');
+ checks.append(why,
+  option(originalAction(8,quick,'quickCheck17'),quick,
+   text('Обновить статус и задержку в списке VPN.','Update status and latency in the VPN list.')),
+  option(action('',()=>stability17(latest(),()=>show(1)),'stabilityButton17'),
+   text('Проверить стабильность','Check stability'),
+   text('Если сайты открываются через раз. 9 запросов, около 1,6 МиБ.','For intermittent issues. 9 requests, about 1.6 MiB.')),
+  option(action('',()=>diagnose17(latest(),()=>show(1)),'diagnose17'),
+   text('Диагностика подключения','Connection diagnostics'),
+   text('Посмотреть ошибки и время ответа по каждому сайту.','See errors and response times for each site.')));
+ if(['normal','persistent'].includes(p.reconnect))history.append(
+   action(text('Журнал восстановления','Recovery history'),()=>log17(p.name,()=>show(2)),'historyButton17'));
+ history.append(node('strong','',text('История проверок','Check history')),table);
+ show(connectBlock(p)?1:0);
 }
 function sync(){
  const rows=all('#profiles tr'),current=rows.find(r=>r.classList.contains('active'));
@@ -1080,14 +1137,14 @@ const statistics=action(T('Статистика','Statistics'),async()=>{
 },'plain17');
 flow.append(statistics);
 
-function log17(selected=''){
+function log17(selected='',back){
  const host=node('div','prefs17'),panel=node('div','recoverLog17'),tools=node('div'),pick=node('select'),list=node('div');
  const updated=node('small','muted17 logRefresh17');
  updated.role='status';
  pick.setAttribute('aria-label',xkmT('profile'));
  const reload=T('Обновить','Refresh'),refresh=action(reload,load);
  tools.append(pick,refresh);panel.append(tools,updated,list);
- host.append(panel,action(T('К настройкам','Settings'),settings));
+ host.append(panel,back?action(T('Назад','Back'),back):action(T('К настройкам','Settings'),settings));
  openDrawer(T('Журнал автовосстановления','Auto-recovery log'),host);
  const stamp=s=>new Date(s*1000).toLocaleString(lang,{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false});
  const messages={

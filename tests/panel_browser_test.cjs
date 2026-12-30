@@ -102,6 +102,42 @@ async function testSwitch(page, responses) {
     await page.setViewportSize({width:1150,height:800});
     await page.goto(origin+'index.html?xkm-language=ru');
     await button.waitFor();
+    const beforeCheck = original[1].check;
+    const update = async (available,hits)=>{
+        original[1].check={available,checked_at:Math.floor(Date.now()/1000)};
+        original[1].stability=hits===null?null:{hits,at:Math.floor(Date.now()/1000)};
+        await page.evaluate(async()=>updateRows(await readProfiles()));
+    };
+    await update(false,null);
+    assert(await button.isDisabled());
+    await page.evaluate(()=>{setVpnTransition({name:'A',message:'test',button:'wait'});setVpnTransition(null)});
+    assert(await button.isDisabled());
+    await page.reload();
+    await button.waitFor();
+    assert(await button.isDisabled());
+    await target.locator('button.plain17').last().click();
+    await page.locator('dialog[open] .quickCheck17:enabled').waitFor();
+    await page.keyboard.press('Escape');
+    await update(true,null);
+    assert(await button.isEnabled());
+    await update(false,4);
+    await page.reload();
+    await button.waitFor();
+    assert(await button.isDisabled());
+    await target.locator('button.plain17').last().click();
+    const reason = page.locator('dialog[open] .checkReason17');
+    await reason.waitFor();
+    assert.match(await reason.innerText(),/доступности и стабильности/);
+    await page.keyboard.press('Escape');
+    await update(true,4);
+    assert(await button.isDisabled());
+    assert.match(await target.innerText(),/4\/9/);
+    await update(true,0);
+    assert(await button.isDisabled());
+    await update(true,9);
+    assert(await button.isEnabled());
+    original[1].check=beforeCheck;
+    delete original[1].stability;
     await button.evaluate(el=>el.scrollIntoView({block:'center'}));
     const control = nextRequest('control.cgi'), probe = nextRequest('check.cgi');
     await button.click();
@@ -335,11 +371,13 @@ async function run(browser) {
             const scope=req.postDataJSON().diagnostic;
             if(scope==='stability'){
                 const n=stabilityStep++;
+                assert.equal(req.postDataJSON().round,n+1);
+                assert.equal(req.postDataJSON().run,n?'sample':'');
                 const hits=Math.max(0,stabilityHits-n*3);
                 const targets=['www.gstatic.com','speed.cloudflare.com','github.com'].map((host,i)=>({
                     host,ok:i<hits,bytes:i<hits&&i===1?524288:0,ms:410,http:i<hits?'200':'000',reason:i<hits?'':'timeout'
                 }));
-                return route.fulfill({json:{scope,targets,revision:stabilityChange&&n?'changed':'original'}});
+                return route.fulfill({json:{scope,targets,run:'sample',revision:stabilityChange&&n?'changed':'original'}});
             }
             return route.fulfill({json:{scope,targets:[
                 {host:'www.gstatic.com',ok:true,http:'204',ms:122,reason:''},
@@ -451,7 +489,13 @@ async function run(browser) {
         alpha.check={available:false,attempts:3,history:samples.map((h,i)=>({...h,at:1701000000+60*i}))};
         const beforeHistory=sent.length;
         await page.locator('#profiles tr').first().locator('button.plain17').last().click();
-        await page.locator('dialog[open] .checksButton17').click();
+        const tabs=page.locator('dialog[open] .profileTabs17 button');
+        assert.equal(await tabs.count(),3);
+        assert.equal(await tabs.first().getAttribute('aria-pressed'),'true');
+        assert(!(await page.locator('dialog[open] .diagnose17').isVisible()));
+        const editName=page.locator('dialog[open] .profileForm17 input').first();
+        await editName.fill('Draft');
+        await tabs.nth(2).click();
         const history=page.locator('dialog[open] .checkHistory17');
         await history.locator('tbody').waitFor();
         assert.deepEqual(await history.locator('tbody td:nth-child(3)').allTextContents(),['3/3','3/3','2/3','1/3','1','—']);
@@ -461,13 +505,14 @@ async function run(browser) {
         assert(await page.locator('dialog[open]').evaluate(e=>e.scrollWidth<=e.clientWidth));
         assert.equal(sent.length,beforeHistory);
         alpha.check=oldCheck;
-        await history.getByRole('button',{name:en?'Back':'Назад'}).click();
-        await page.locator('dialog[open] .checksButton17').waitFor();
+        await tabs.first().click();
+        assert.equal(await editName.inputValue(),'Draft');
         await page.keyboard.press('Escape');
         for(const [index,expected] of [[0,['live','fresh','fresh','fresh']],[1,['fresh','fresh','fresh']]]){
             const start=sent.length;
             await page.locator('#profiles tr').nth(index).locator('button.plain17').last().click();
-            const menu=page.locator('dialog[open] .stabilityButton17');
+            await tabs.nth(1).click();
+            const menu=page.locator('dialog[open] .stabilityButton17 strong');
             assert.equal(await menu.textContent(),en?'Check stability':'Проверить стабильность');
             await page.locator('dialog[open] .diagnose17').click();
             const diag=page.locator('dialog[open] .diagnostics17');
@@ -477,6 +522,7 @@ async function run(browser) {
             await page.keyboard.press('Escape');
         }
         await page.locator('#profiles tr').first().locator('button.plain17').last().click();
+        await tabs.nth(1).click();
         const stability=page.locator('dialog[open] .stability17');
         const beforeStability=sent.length;
         for(const [hits,label] of [[9,en?'Stable':'Стабилен'],[2,en?'Unstable':'Нестабилен'],[0,en?'Unavailable':'Недоступен'],[-1,en?'Test incomplete':'Проверка не завершена']]){
@@ -490,7 +536,8 @@ async function run(browser) {
         }
         assert(!sent.slice(beforeStability).some(([f])=>f==='control.cgi'));
         await stability.getByRole('button',{name:en?'Back':'Назад'}).click();
-        const form=page.locator('dialog[open] .actions17');
+        await tabs.first().click();
+        const form=page.locator('dialog[open] .profileForm17');
         const mode=form.locator('select[name=reconnect]');
         assert.equal(await mode.inputValue(),'off');
         await mode.selectOption('normal');
@@ -514,6 +561,7 @@ async function run(browser) {
                          width===375?['validate','validate','apply','set']:['set']);
         assert.deepEqual(sent.filter(([f])=>f==='metadata.cgi').at(-1)[1],{action:'set',name:'A',field:'reconnect',value:'persistent'});
         await page.locator('#profiles tr').first().locator('button.plain17').last().click();
+        await tabs.nth(2).click();
         await page.locator('dialog[open] .historyButton17').click();
         await page.locator('dialog[open] .recoverLog17 article').first().waitFor();
         assert.equal(await page.locator('dialog[open] .recoverLog17 select').inputValue(),'A');

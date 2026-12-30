@@ -373,10 +373,37 @@ fi
 [ "$initial" = "$scope/$session" ] ||
     reply "409 Conflict" "Сеанс Xray изменился, результат пропущен"
 
+# Only completed manual stability runs affect the Connect button. Keep this
+# separate from the availability history and the failover controller.
+run=''
+if [ "$diagnostic" = stability ] && printf '%s' "$body" | jq -e 'has("round")' >/dev/null; then
+    cache=/opt/var/run/xkm-stability.json
+    previous=/dev/null
+    [ ! -s "$cache" ] || previous=$cache
+    run=$(printf '%s' "$body" | jq -er --arg id "${dir##*.}" '
+        if .round==1 then $id else .run | strings | select(length>0 and length<=32) end') ||
+        reply "400 Bad Request" "Некорректная серия проверок"
+    tmp=$(mktemp /opt/var/run/.xkm-stability.XXXXXX) ||
+        reply "500 Internal Server Error" "Ошибка создания файла"
+    jq -ecn --slurpfile prev "$previous" --slurpfile targets "$dir/targets" \
+        --argjson request "$body" --arg name "$name" --arg hash "$fingerprint" --arg run "$run" '
+        ($prev[0] // {}) |
+        $request.round as $round |
+        .[$name].pending as $p |
+        select(($targets|length)==3 and ($round==1 or
+            (($round==2 or $round==3) and $p.round==($round-1) and $p.run==$run and
+             $p.hash==$hash and $p.until>=now and $p.until<=now+120))) |
+        ((if $round==1 then 0 else $p.hits end) + ([$targets[]|select(.ok)]|length)) as $hits |
+        if $round==3 then .[$name]={last:{hash:$hash,hits:$hits,at:(now|floor)}}
+        else .[$name].pending={hash:$hash,run:$run,round:$round,hits:$hits,until:(now+120)} end
+    ' > "$tmp" || reply "409 Conflict" "Серия проверок изменилась. Повторите проверку."
+    mv -f "$tmp" "$cache" || reply "500 Internal Server Error" "Ошибка сохранения проверки"
+    tmp=''
+fi
 if [ -n "$diagnostic" ]; then
     printf 'Status: 200 OK\r\nContent-Type: application/json\r\nCache-Control: no-store\r\n\r\n'
     if [ "$diagnostic" = stability ]; then
-        jq -s --arg rev "$fingerprint" '{scope:"stability",revision:$rev,targets:.}' "$dir/targets"
+        jq -s --arg rev "$fingerprint" --arg run "$run" '{scope:"stability",revision:$rev,run:$run,targets:.}' "$dir/targets"
     else
         jq -s --arg scope "$scope" '{scope:$scope,targets:.}' "$dir/targets"
     fi

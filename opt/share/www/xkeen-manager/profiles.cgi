@@ -28,6 +28,8 @@ session=""
 if grep -q 'xkm-health-' /opt/etc/xray/configs/05_routing.json 2>/dev/null; then
     session=$(live_identity) || session=unavailable
 fi
+stability=/opt/var/run/xkm-stability.json
+[ -s "$stability" ] || stability=/dev/null
 progress={}
 if [ -s /opt/var/run/xkm-check-retries.json ]; then
     progress=$(cat /opt/var/run/xkm-check-retries.json 2>/dev/null) || progress={}
@@ -75,7 +77,7 @@ for file in /opt/etc/xray/04_outbounds_*.bak; do
          tags:((try (fromjson | tags) catch null) // null)}
         ' < "$file"
 
-done | jq -s --argjson progress "$progress" --arg session "$session" --argjson recovery "$recovery" --arg primary "$primary" --slurpfile meta "$META" --slurpfile results "$RESULTS" '
+done | jq -s --slurpfile stability "$stability" --argjson progress "$progress" --arg session "$session" --argjson recovery "$recovery" --arg primary "$primary" --slurpfile meta "$META" --slurpfile results "$RESULTS" '
     $meta[0] as $m |
     $results[0] as $r |
     map(. as $p | . + {
@@ -88,6 +90,8 @@ done | jq -s --argjson progress "$progress" --arg session "$session" --argjson r
             (if .id|startswith("live/") then $p.active and .id==("live/"+$session)
              elif .id=="fresh/idle" then ($p.active|not) else true end)
             then .step else null end),
+        stability: ($stability[0][$p.name].last |
+            if .hash==$p.fingerprint then {hits,at} else null end),
         check: (
             if $r[$p.name].fingerprint == $p.fingerprint and
                 (($p.active | not) or $session == "" or

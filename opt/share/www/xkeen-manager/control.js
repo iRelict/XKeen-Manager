@@ -41,8 +41,7 @@ function setVpnTransition(transition) {
     const name = transition?.name ?? vpnTransition?.name;
     vpnTransition = transition;
     for (const row of document.querySelectorAll('#profiles tr')) {
-        const button = row.querySelector('.profile-connect');
-        if (button) button.disabled = !!transition || checking;
+        syncConnectButton(row, row.profileData);
         if (row.dataset.profile === name) paintCheck(row, row.profileData);
     }
     window.panelUI?.sync();
@@ -53,6 +52,7 @@ async function switchProfile(name, action = 'connect') {
     if (switching || checking || vpnTransition) return;
     const row = Array.from(document.querySelectorAll('#profiles tr'))
         .find(r => r.dataset.profile === name);
+    if (action === 'connect' && connectBlock(row?.profileData)) return;
     const title = row ? row.querySelector('.name').value : name;
     const ru = document.documentElement.lang === 'ru';
     const disconnect = action === 'disconnect';

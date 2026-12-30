@@ -632,7 +632,35 @@ esac""")
         assert (work / RESULTS).read_bytes() == before and not (work/'manual.log').exists()
         assert stand.lockable() and stand.lockable(PROBE_LOCK)
         assert not list((work/'opt/tmp').glob('xkeen-probe.*'))
-    print("PASS isolated stability checks, partial downloads, timeouts and unchanged history")
+    path = work / WEB / "profiles.cgi"
+    shell_script(path,localize((ROOT / WEB / "profiles.cgi").read_text()))
+    (work / HELPERS / 'meta.json').write_text('{}')
+    def score():
+        raw = stand.sh('sh ' + (WEB / "profiles.cgi").as_posix())
+        assert not raw.stderr, raw.stderr
+        return json.loads(raw.stdout.split(b"\r\n\r\n")[1])[0]["stability"]
+    def run(round, token=""):
+        probe = stand.cgi("check.cgi",diagnostic="stability",round=round,run=token)
+        assert b"200 OK" in probe.stdout,probe.stdout
+        return json.loads(probe.stdout.split(b"\r\n\r\n")[1])["run"]
+    assert score() is None
+    token = run(1)
+    response(stand.cgi("check.cgi",diagnostic="stability",round=3,run=token),409)
+    run(2,token)
+    assert score() is None
+    run(3,token)
+    assert score()["hits"] == 3
+    (work/'truncated').unlink()
+    token = run(1)
+    run(2,token)
+    assert score()["hits"] == 3
+    run(3,token)
+    assert score()["hits"] == 9
+    assert (work / RESULTS).read_bytes() == before
+    with (work / BACKUP).open("a") as out:
+        out.write("\n")
+    assert score() is None
+    print("PASS isolated stability checks, completed rounds, revision changes and unchanged history")
 
 
 def test_live(stand):

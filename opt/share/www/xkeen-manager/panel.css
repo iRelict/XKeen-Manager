@@ -408,7 +408,29 @@ dialog .plot17{height:115px}
 .x17 .days17 small{display:block;white-space:normal;font-size:11px}
 .x17 .stats-scale17{display:block;height:3px;margin:5px 0 0 auto;border-radius:2px;background:var(--mint)}
 
-.x17 .drawer17 button:is(.diagnose17,.stabilityButton17){background:#173932;color:#6ce4c6;border-color:#32665b}
+.stabilityHint17{display:block;color:var(--muted);margin:5px 0 0 18px}
+.x17 #profiles .profile-connect:disabled:not(.disconnect){cursor:not-allowed}
+.profileTabs17{display:flex;padding:4px;gap:3px;border:1px solid #303844;background:#10151b;border-radius:12px;margin-bottom:22px}
+.x17 .profileTabs17 button{flex:1;background:transparent;border:0;color:var(--muted);font-size:14px;padding:8px 3px}
+.x17 .profileTabs17 button[aria-pressed=true]{background:#203934;color:var(--mint);font-weight:600}
+.x17 .drawer17 .profileForm17{gap:16px}
+.x17 .drawer17 .profileForm17 label{display:grid;gap:5px;margin:0}
+.x17 .drawer17 .profileForm17 input{margin:0}
+.profileForm17 .muted17{margin-top:-9px;line-height:1.45}
+.profileFooter17{display:flex;justify-content:space-between;align-items:center;border-top:1px solid var(--line);padding-top:10px}
+.x17 .profileFooter17 button{padding:7px 5px;background:transparent;border:0;color:var(--muted)}
+.x17 .profileFooter17 button.delete{color:#ff979f}
+.profileChecks17{display:grid;gap:10px}
+.checkReason17{color:#ffcc84;margin-bottom:4px}
+.x17 .drawer17 button.profileOption17{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;padding:14px;text-align:left}
+.profileOption17 :is(strong,small){display:block}
+.profileOption17 strong{font-weight:600}
+.profileOption17 small{margin-top:4px;line-height:1.4;font-weight:400}
+.profileOption17 svg{flex:none;color:var(--mint)}
+.profileMenu17,.profileMenu17>div{min-width:0}
+.x17 .drawer17:has(.profileMenu17) h2{overflow-wrap:anywhere;min-width:0;margin:0;font-size:21px}
+.x17 .drawer17:has(.profileMenu17)>.between17{align-items:center;margin-bottom:16px}
+@media(max-width:420px){.x17 .drawer17:has(.profileMenu17){padding:17px}.x17 .profileTabs17 button{font-size:13px}}
 .diagnostics17 section{display:grid;gap:10px;padding:14px 0;border-top:1px solid #323a45}
 .diagnostics17 section>div{display:flex;flex-wrap:wrap;justify-content:space-between;font-size:13px;gap:4px 12px}
 .diagnostics17 .pass17{color:#6ce4c6}.diagnostics17 .warn17,.diagnostics17 section small{color:#ffc86b}

@@ -21,7 +21,7 @@ sh install.sh auto
 
 ## Routing and profiles
 
-Hysteria 2 requires UDP and a compatible Xray build. TLS and Salamander are supported. Drag profiles to reorder them. Open the profile menu to check a connection, inspect its history or enable automatic recovery. The ⓘ button shows the schedule. The full list is checked hourly by default. Choose **Check stability** in any profile menu to run nine HTTPS requests through that profile. This uses about 1.6 MiB without switching the active VPN.
+Hysteria 2 requires UDP and a compatible Xray build. TLS and Salamander are supported. Drag profiles to reorder them. The profile menu groups settings, tests and logs under **Profile**, **Checks** and **History**. The ⓘ button shows the schedule. The full list is checked hourly by default. Choose **Checks** → **Check stability** in any profile menu to run nine HTTPS requests through that profile. This uses about 1.6 MiB without switching the active VPN. If **Connect** is disabled after a failed check, open the profile menu and repeat the indicated test. Stability requires all nine requests to pass.
 
 After three unsuccessful checks, Manager tests the backup before restarting the primary. Switching profiles restarts Xray once. With automatic return enabled, six consecutive successful checks two minutes apart bring the primary back.
 

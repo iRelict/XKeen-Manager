@@ -133,11 +133,32 @@ function paintProfileTags(row, tags) {
     if (tags.salamander) add('tag-obfs', 'Salamander');
 }
 
+// A short successful probe cannot clear a failed transfer test.
+function connectBlock(profile) {
+    if (!profile || profile.active) return '';
+    if (profile.stability?.hits < 9) return 'stability';
+    return profile.check?.available === false ? 'availability' : '';
+}
+
+function syncConnectButton(row, profile) {
+    const button = row.querySelector('.profile-connect');
+    if (!button) return;
+    const block = connectBlock(profile);
+    button.disabled = !!vpnTransition || checking || !!block;
+    if (!block) {
+        button.removeAttribute('title');
+        return;
+    }
+    const ru = document.documentElement.lang === 'ru';
+    button.title = block === 'stability'
+        ? (ru ? 'Повторите проверку стабильности в меню профиля' : 'Run Check stability again in the profile menu')
+        : (ru ? 'Проверьте доступность в меню профиля' : 'Check availability in the profile menu');
+}
+
 function enableCheckActions(row, profile) {
     paintProfileTags(row, profile.tags);
     row.dataset.profile = profile.name;
 
-    if (vpnTransition) row.querySelector('.profile-connect').disabled = true;
     const btn = row.cells[8].querySelector('button');
     btn.disabled = checking;
     btn.onclick = () => checkProfiles([profile.name]);
@@ -156,6 +177,8 @@ function paintCheck(row, profile) {
     const cell = row.cells[3];
     const delay = row.cells[5];
     const button = row.querySelector('.profile-connect');
+    syncConnectButton(row, profile);
+    const failedTest = connectBlock(profile) === 'stability';
     if (vpnTransition?.name === profile.name) {
         row.classList.add('vpn-pending');
         row.classList.toggle('retrying', !!vpnTransition.retry);
@@ -204,6 +227,11 @@ function paintCheck(row, profile) {
         state = 'checking';
         message = ru ? 'Проверяем…' : 'Checking…';
         color = '#e4b83a';
+    } else if (failedTest) {
+        const hits = profile.stability.hits;
+        state = hits ? 'unstable' : 'offline';
+        message = (hits ? (ru ? 'Нестабилен' : 'Unstable') : xkmT('unreachable')) + ' · ' + hits + '/9';
+        color = hits ? '#ffc86b' : '#f06464';
     } else if (result?.checked_at) {
         if (profile.active && (age < 0 || age >= activeExpiry)) {
             message = ru ? 'Данные устарели' : 'Outdated';
@@ -257,7 +285,17 @@ function paintCheck(row, profile) {
     }
     delay.removeAttribute('title');
     delay.textContent = '—';
-    if (probing || !result?.checked_at) return;
+    if (probing) return;
+    if (failedTest) {
+        const label = document.createElement('small');
+        label.className = 'stabilityHint17';
+        label.textContent = new Date(profile.stability.at * 1000).toLocaleString(xkmLocale(),
+            {day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit'}) +
+            (ru ? ' · Стабильность' : ' · Stability');
+        cell.appendChild(label);
+        return;
+    }
+    if (!result?.checked_at) return;
     if (state === 'online' && result.latency != null) {
         delay.textContent = xkmNumber(result.latency) + xkmT('ms');
         delay.title = xkmT('https_request_time_through_the_profile');
@@ -403,6 +441,7 @@ let pendingProfile = '';
 let pendingRetry = 0;
 let dashboardRequest;
 let statusRefreshing = false;
+let refreshAfterProbe = false;
 let startedMonitoring = false;
 let nextRefresh;
 let expiryTimer;
@@ -470,6 +509,7 @@ async function updateRows(profiles) {
 async function refreshCheckStatuses(monitor = false, initial) {
     if (document.hidden) return;
     if (checking || switching || statusRefreshing) {
+        if (!monitor && statusRefreshing) refreshAfterProbe = true;
         if (monitor) scheduleRefresh(5);
         return;
     }
@@ -513,6 +553,10 @@ async function refreshCheckStatuses(monitor = false, initial) {
         if (profiles?.some(p=>p.retry)) delay = Math.min(delay, 3);
         if (monitor) scheduleRefresh(delay);
         if (profiles) await updateRows(profiles);
+        if (refreshAfterProbe) {
+            refreshAfterProbe = false;
+            await refreshCheckStatuses();
+        }
     }
 }
 
