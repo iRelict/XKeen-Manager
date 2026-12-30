@@ -333,6 +333,14 @@ async function run(browser) {
         }
         if(file==='check.cgi'&&req.postDataJSON().diagnostic){
             const scope=req.postDataJSON().diagnostic;
+            if(scope==='stability'){
+                const n=stabilityStep++;
+                const hits=Math.max(0,stabilityHits-n*3);
+                const targets=['www.gstatic.com','speed.cloudflare.com','github.com'].map((host,i)=>({
+                    host,ok:i<hits,bytes:i<hits&&i===1?524288:0,ms:410,http:i<hits?'200':'000',reason:i<hits?'':'timeout'
+                }));
+                return route.fulfill({json:{scope,targets,revision:stabilityChange&&n?'changed':'original'}});
+            }
             return route.fulfill({json:{scope,targets:[
                 {host:'www.gstatic.com',ok:true,http:'204',ms:122,reason:''},
                 {host:'api.ipify.org',ok:false,http:'000',ms:8000,reason:'timeout'}
@@ -355,6 +363,7 @@ async function run(browser) {
     assert.equal(profile.name,'VPN-1');
     assert.equal(profile.config.outbounds[1].settings.address,'vpn.invalid');
 
+    let stabilityHits,stabilityStep,stabilityChange;
     const cards=page.locator('.tile17 small');
     const channel=page.locator('dialog[open] .notification-channels form').first();
     for (const [file,lang,width,enabled,auto,telegram,smtp] of [
@@ -458,6 +467,8 @@ async function run(browser) {
         for(const [index,expected] of [[0,['live','fresh','fresh','fresh']],[1,['fresh','fresh','fresh']]]){
             const start=sent.length;
             await page.locator('#profiles tr').nth(index).locator('button.plain17').last().click();
+            const menu=page.locator('dialog[open] .stabilityButton17');
+            assert.equal(await menu.textContent(),en?'Check stability':'Проверить стабильность');
             await page.locator('dialog[open] .diagnose17').click();
             const diag=page.locator('dialog[open] .diagnostics17');
             await diag.getByText(/3\/3$/).waitFor();
@@ -466,6 +477,19 @@ async function run(browser) {
             await page.keyboard.press('Escape');
         }
         await page.locator('#profiles tr').first().locator('button.plain17').last().click();
+        const stability=page.locator('dialog[open] .stability17');
+        const beforeStability=sent.length;
+        for(const [hits,label] of [[9,en?'Stable':'Стабилен'],[2,en?'Unstable':'Нестабилен'],[0,en?'Unavailable':'Недоступен'],[-1,en?'Test incomplete':'Проверка не завершена']]){
+            stabilityStep=0;stabilityHits=hits;stabilityChange=hits<0;
+            if(hits===9)await page.locator('dialog[open] .stabilityButton17').click();
+            else await stability.getByRole('button',{name:en?'Run again':'Повторить проверку'}).click();
+            await stability.getByRole('status').filter({hasText:label}).waitFor();
+            assert.equal(stabilityStep,hits<0?2:3);
+            assert.equal(await stability.locator('section').count(),hits<0?1:3);
+            assert(await page.locator('dialog[open]').evaluate(e=>e.scrollWidth<=e.clientWidth));
+        }
+        assert(!sent.slice(beforeStability).some(([f])=>f==='control.cgi'));
+        await stability.getByRole('button',{name:en?'Back':'Назад'}).click();
         const form=page.locator('dialog[open] .actions17');
         const mode=form.locator('select[name=reconnect]');
         assert.equal(await mode.inputValue(),'off');

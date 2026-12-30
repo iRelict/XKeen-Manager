@@ -387,17 +387,81 @@ function profile(row,p){
  title.title=text('Название профиля','Profile name');
  row.cells[6].querySelector('input').setAttribute('aria-label',xkmT('comment'));
 }
-function diagnose17(profile){
- const title=text('Диагностика подключения','Connection diagnostics');
- const box=node('div','actions17 diagnostics17'),progress=node('strong'),list=node('div');
- const visible=()=>drawer.open&&box.isConnected;
- const labels={
+function probeLabels17(){
+ return {
   timeout:text('Тайм-аут','Timeout'),connect:text('Ошибка подключения','Connection failed'),
   handshake:text('Xray не дождался ответа','Xray timed out waiting for a response'),
   auth:text('Ошибка авторизации','Authentication failed'),certificate:text('Ошибка сертификата','Certificate error'),
   tls:text('Ошибка TLS','TLS error'),transfer:text('Передача прервана','Transfer interrupted'),
   body:text('Некорректный ответ','Invalid response'),http:text('Неожиданный ответ','Unexpected response')
  };
+}
+function stability17(profile,back){
+ const title=text('Проверить стабильность','Check stability');
+ const box=node('div','actions17 diagnostics17 stability17'),list=node('div');
+ const status=node('strong'),note=node('small','muted17'),labels=probeLabels17();
+ const again=action(text('Повторить проверку','Run again'),run);
+ const exit=action(text('Назад','Back'),back);
+ const visible=()=>drawer.open&&box.isConnected;
+ status.setAttribute('role','status');
+ box.append(node('strong','',profile.title||profile.name),
+  node('small','muted17',text(
+   'Три серии через отдельный Xray. В каждой проверяем короткий ответ, загрузку 512 КиБ и ещё одно подключение. Расход около 1,6 МиБ. Активный VPN и резервирование не меняются.',
+   'Three rounds with separate Xray processes. Each tests a short response, a 512 KiB download and another connection. Uses about 1.6 MiB. Active VPN and failover stay unchanged.')),
+  status,note,again,exit,list);
+ openDrawer(title,box);
+ function render(round,targets){
+  const card=node('section');
+  const hits=targets.filter(t=>t.ok).length;
+  card.append(node('strong','',text('Серия ','Round ')+round+' · '+hits+'/3'));
+  for(const t of targets){
+   const line=node('div'),load=t.host==='speed.cloudflare.com';
+   const label=load?'Cloudflare · '+Math.floor(t.bytes/1024)+text(' КиБ',' KiB'):t.host;
+   const why=t.ok?'':(labels[t.reason]||text('Ошибка','Failed'));
+   const code=t.http==='000'||t.ok?'':'HTTP '+t.http;
+   line.append(node('span','',label),node('span',t.ok?'pass17':'warn17',
+    [why,code,t.ms+text(' мс',' ms')].filter(Boolean).join(' · ')));
+   card.append(line);
+  }
+  list.append(card);
+  return hits;
+ }
+ async function run(){
+  again.hidden=true;again.disabled=true;list.replaceChildren();drawer.scrollTop=0;
+  status.className='';
+  note.textContent=text('Если закрыть окно, следующие серии не запустятся.','Closing this window skips the remaining rounds.');
+  let count=0,revision;
+  try{
+   for(let round=1;round<=3;round++){
+    if(!visible())return;
+    status.textContent=text('Серия ','Round ')+round+'/3…'+(round===1?'':' · '+text('Успешно ','Passed ')+count+'/'+((round-1)*3));
+    const data=await request17('check.cgi',{name:profile.name,diagnostic:'stability'},AbortSignal.timeout(55000));
+    if(!visible())return;
+    if(data.scope!=='stability'||!data.revision||data.targets?.length!==3||
+       !data.targets.every(t=>typeof t.ok==='boolean'&&Number.isFinite(t.ms)&&Number.isFinite(t.bytes)))
+     throw Error(text('Обновите серверную часть панели','Update the panel backend'));
+    if(revision&&data.revision!==revision)throw Error(text('Профиль изменился. Повторите проверку.','Profile changed. Run the test again.'));
+    revision=data.revision;
+    count+=render(round,data.targets);
+   }
+   status.className=count===9?'pass17':count?'warn17':'fail17';
+   status.textContent=(count===9?text('Стабилен','Stable'):count?text('Нестабилен','Unstable'):text('Недоступен','Unavailable'))+
+    ' · '+count+'/9 '+text('успешных запросов','requests passed');
+   note.textContent=text('Оценка относится к этой проверке. Ошибка одного сайта может повлиять на результат.',
+    'This result applies to this test. A problem with one site can affect the outcome.');
+  }catch(e){
+   if(!visible())return;
+   status.textContent=text('Проверка не завершена','Test incomplete');
+   note.textContent=e.name==='TimeoutError'?text('Панель не ответила вовремя.','The panel timed out.'):e.message;
+  }finally{again.disabled=false;again.hidden=false}
+ }
+ run();
+}
+function diagnose17(profile){
+ const title=text('Диагностика подключения','Connection diagnostics');
+ const box=node('div','actions17 diagnostics17'),progress=node('strong'),list=node('div');
+ const visible=()=>drawer.open&&box.isConnected;
+ const labels=probeLabels17();
  progress.setAttribute('role','status');
  const button=action(text('Повторить диагностику','Run again'),run);
  box.append(node('strong','',profile.title||profile.name),
@@ -560,6 +624,7 @@ function editRow(row,p){
  },'primary');
  box.append(save);
  box.append(action(text('Диагностика подключения','Connection diagnostics'),()=>diagnose17(p),'diagnose17'));
+ box.append(action(text('Проверить стабильность','Check stability'),()=>stability17(p,()=>openDrawer(a.value,box)),'stabilityButton17'));
  box.append(action(text('История проверок','Check history'),()=>checkHistory17(p,()=>openDrawer(a.value,box)),'checksButton17'));
  if(['normal','persistent'].includes(p.reconnect))box.append(action(text('Журнал восстановления','Recovery history'),()=>log17(p.name),'historyButton17'));
  for(const [i,t] of [[7,p.active?text('Просмотр JSON','View JSON'):text('Редактировать JSON','Edit JSON')],[8,xkmT('check')],[10,xkmT('delete')]]){

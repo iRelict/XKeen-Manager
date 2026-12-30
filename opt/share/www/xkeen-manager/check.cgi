@@ -37,7 +37,7 @@ case "$name" in
 esac
 
 file="/opt/etc/xray/04_outbounds_${name}.bak"
-diagnostic=$(printf '%s' "$body" | jq -er 'if has("diagnostic") then .diagnostic else "" end | select(.=="" or .=="live" or .=="fresh")') ||
+diagnostic=$(printf '%s' "$body" | jq -er 'if has("diagnostic") then .diagnostic else "" end | select(.=="" or .=="live" or .=="fresh" or .=="stability")') ||
     reply "400 Bad Request" "Некорректный режим диагностики"
 after_connect=false
 printf '%s' "$body" | jq -e '.afterConnect==true' >/dev/null 2>&1 && after_connect=true
@@ -79,7 +79,7 @@ acquire() {
 . "$DIR/v140/backend/live.sh"
 route=/opt/etc/xray/configs/05_routing.json
 live_configured() {
-    [ "$diagnostic" != fresh ] && grep -q 'xkm-health-' "$route" 2>/dev/null
+    [ "$diagnostic" != fresh ] && [ "$diagnostic" != stability ] && grep -q 'xkm-health-' "$route" 2>/dev/null
 }
 uses_live() {
     cmp -s "$file" /opt/etc/xray/configs/04_outbounds.json &&
@@ -89,7 +89,14 @@ exec 6>>"$PROBE_LOCK" || reply "500 Internal Server Error" "Ошибка бло�
 flock -s -n 6 || reply "409 Conflict" "Проверка VPN уже выполняется" probe_busy
 lane=fresh
 if live_configured && uses_live; then lane=live; fi
-exec 8>>"/opt/var/run/xkeen-manager-probe-$lane.flock" || reply "500 Internal Server Error" "Ошибка блокировки проверки"
+# Large manual requests must not delay either live checks or reserve probes.
+probe_port=18081
+probe_lock=$lane
+if [ "$diagnostic" = stability ]; then
+    probe_port=18089
+    probe_lock=stability
+fi
+exec 8>>"/opt/var/run/xkeen-manager-probe-$probe_lock.flock" || reply "500 Internal Server Error" "Ошибка блокировки проверки"
 acquire 8 30 || reply "409 Conflict" "Проверка VPN уже выполняется" probe_busy
 
 dir=""
@@ -207,17 +214,17 @@ if [ "$dashboard" = true ]; then
 fi
 
 if [ "$scope" = fresh ]; then
-if netstat -lnt | grep -q ':18081[[:space:]]'; then
+if netstat -lnt | grep -q ":$probe_port[[:space:]]"; then
     reply "409 Conflict" "Тестовый порт занят"
 fi
 
 level=warning
 [ -z "$diagnostic" ] || level=info
-jq --arg level "$level" '{
+jq --arg level "$level" --argjson port "$probe_port" '{
     log:{loglevel:$level},
     inbounds:[{
         listen:"127.0.0.1",
-        port:18081,
+        port:$port,
         protocol:"socks",
         settings:{auth:"noauth"}
     }],
@@ -262,8 +269,8 @@ while :; do
     fi
     kill -0 "$probe_pid" 2>/dev/null ||
         reply "500 Internal Server Error" "Тестовый Xray не запустился"
-    netstat -lntp 2>/dev/null | awk -v p="$probe_pid" '
-        $4=="127.0.0.1:18081" && index($7,p"/")==1 {found=1} END{exit !found}' && break
+    netstat -lntp 2>/dev/null | awk -v p="$probe_pid" -v addr="127.0.0.1:$probe_port" '
+        $4==addr && index($7,p"/")==1 {found=1} END{exit !found}' && break
     polls=$((polls-1))
     [ "$polls" -gt 0 ] || reply "409 Conflict" "Тестовый порт недоступен"
 done
@@ -273,30 +280,46 @@ fi
 
 available=false
 latency=null
-for host in www.gstatic.com api.ipify.org; do
+hosts="www.gstatic.com api.ipify.org"
+if [ "$diagnostic" = stability ]; then
+    hosts="www.gstatic.com speed.cloudflare.com github.com"
+fi
+for host in $hosts; do
+    limit=1024
     case "$host" in
         www.gstatic.com) port=18087; url=https://www.gstatic.com/generate_204; expected=204 ;;
+        speed.cloudflare.com) url='https://speed.cloudflare.com/__down?bytes=524288'; expected=200; limit=524288 ;;
+        github.com) url=https://github.com/robots.txt; expected=200; limit=131072 ;;
         api.ipify.org) port=18088; url=https://api.ipify.org; expected=200 ;;
     esac
     if [ "$scope" = live ]; then
         set -- --noproxy '*' --connect-to "::127.0.0.1:$port"
     else
-        set -- --noproxy '' --socks5-hostname 127.0.0.1:18081
+        set -- --noproxy '' --socks5-hostname "127.0.0.1:$probe_port"
     fi
     offset=0
     if [ -f "$dir/probe.log" ]; then offset=$(wc -c < "$dir/probe.log"); fi
+    if [ "$diagnostic" = stability ]; then
+        : > "$dir/answer" || reply "500 Internal Server Error" "Ошибка создания файла"
+    fi
     rc=0
     result=$(
         exec 6>&- 8>&-
         curl -q "$@" --proto '=https' --connect-timeout 8 --max-time 12 \
-            --max-filesize 1024 -s -o "$dir/answer" -w '%{http_code} %{time_total}' "$url"
+            --max-filesize "$limit" -s -o "$dir/answer" -w '%{http_code} %{time_total}' "$url"
     ) || rc=$?
     code=${result%% *}
     ms=$(printf '%s\n' "$result" | awk 'END{printf "%.0f", $2*1000}')
     reason=""
+    bytes=0
+    if [ "$diagnostic" = stability ]; then
+        bytes=$(wc -c < "$dir/answer") || reply "500 Internal Server Error" "Ошибка чтения ответа"
+    fi
     case "$rc" in
         0) if [ "$code" != "$expected" ]; then reason=http
-           elif [ "$expected" = 200 ] && ! jq -Re 'split(".")|length==4 and all(.[];length>=1 and length<=3 and all(explode[]; .>=48 and .<=57) and tonumber<=255)' "$dir/answer" >/dev/null 2>&1; then reason=body
+           elif [ "$host" = speed.cloudflare.com ] && [ "$bytes" -ne 524288 ]; then reason=body
+           elif [ "$host" = github.com ] && ! grep -qi '^User-agent:' "$dir/answer"; then reason=body
+           elif [ "$host" = api.ipify.org ] && ! jq -Re 'split(".")|length==4 and all(.[];length>=1 and length<=3 and all(explode[]; .>=48 and .<=57) and tonumber<=255)' "$dir/answer" >/dev/null 2>&1; then reason=body
            fi ;;
         28) reason=timeout ;;
         35|60) reason=tls ;;
@@ -318,7 +341,9 @@ for host in www.gstatic.com api.ipify.org; do
     fi
     if [ -n "$diagnostic" ]; then
         jq -cn --arg host "$host" --arg http "$code" --arg reason "$reason" \
-            --argjson ok "$ok" --argjson ms "$ms" '{host:$host,ok:$ok,http:$http,ms:$ms,reason:$reason}' >> "$dir/targets" ||
+            --argjson ok "$ok" --argjson ms "$ms" --argjson bytes "$bytes" --arg mode "$diagnostic" '
+            {host:$host,ok:$ok,http:$http,ms:$ms,reason:$reason} +
+            (if $mode=="stability" then {bytes:$bytes} else {} end)' >> "$dir/targets" ||
             reply "500 Internal Server Error" "Ошибка диагностики"
     fi
 done
@@ -350,7 +375,11 @@ fi
 
 if [ -n "$diagnostic" ]; then
     printf 'Status: 200 OK\r\nContent-Type: application/json\r\nCache-Control: no-store\r\n\r\n'
-    jq -s --arg scope "$scope" '{scope:$scope,targets:.}' "$dir/targets"
+    if [ "$diagnostic" = stability ]; then
+        jq -s --arg rev "$fingerprint" '{scope:"stability",revision:$rev,targets:.}' "$dir/targets"
+    else
+        jq -s --arg scope "$scope" '{scope:$scope,targets:.}' "$dir/targets"
+    fi
     exit
 fi
 if [ "$dashboard" = true ]; then

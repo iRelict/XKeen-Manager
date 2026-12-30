@@ -596,6 +596,45 @@ case "$*" in *127.0.0.1:18087*) echo '204 0.234'; exit 0 ;; esac
     print('PASS minute job while hourly probe is blocked, both PID orders, unknown PID veto, independent results')
 
 
+def test_stability(stand):
+    work = stand.work
+    prepare_live(stand)
+    before = (work / RESULTS).read_bytes()
+    shell_script(work/'bin/netstat', SCRIPTS['bin/netstat'].replace('18081','18089'))
+    shell_script(work/'bin/curl', r"""
+case "$*" in *"--socks5-hostname 127.0.0.1:18089"*) ;; *) exit 7;; esac
+while [ "$1" != -o ]; do shift; done
+case "$*" in
+    *www.gstatic.com*) echo "204 0.125";;
+    *speed.cloudflare.com*)
+        n=512
+        [ ! -f truncated ] || n=1
+        dd if=/dev/zero of="$2" bs=1024 count=$n 2>/dev/null
+        echo "200 0.500";;
+    *github.com*)
+        if [ -f truncated ]; then echo "000 8.000"; exit 28; fi
+        echo "User-agent: *" >"$2"
+        echo "200 0.200";;
+    *) exit 1;;
+esac""")
+    for partial in (False, True):
+        if partial:
+            (work/'truncated').touch()
+        out = stand.cgi("check.cgi",diagnostic="stability")
+        data = json.loads(out.stdout.split(b"\r\n\r\n")[1])
+        assert data["scope"] == "stability" and data["revision"]
+        targets = data["targets"]
+        assert [x["host"] for x in targets] == ["www.gstatic.com","speed.cloudflare.com","github.com"]
+        assert targets[1]["bytes"] == (1024 if partial else 524288)
+        assert [x["ok"] for x in targets] == [True,not partial,not partial], data
+        if partial:
+            assert [x["reason"] for x in targets] == ["","body","timeout"]
+        assert (work / RESULTS).read_bytes() == before and not (work/'manual.log').exists()
+        assert stand.lockable() and stand.lockable(PROBE_LOCK)
+        assert not list((work/'opt/tmp').glob('xkeen-probe.*'))
+    print("PASS isolated stability checks, partial downloads, timeouts and unchanged history")
+
+
 def test_live(stand):
     work = stand.work
     proc = prepare_live(stand)
@@ -662,7 +701,7 @@ def main():
     tests = [test_baseline] if args.baseline else [
         test_parallel_switch, test_scheduled_priority, test_scheduled_writer, test_wait_limit, test_wait_success,
         test_autocheck_retry, test_profile_series, test_manual_series, test_interval, test_autocheck_slots, test_result_during_write,
-        test_live_overlap, test_live, test_stale_result,
+        test_live_overlap, test_live, test_stability, test_stale_result,
     ]
     for test in tests:
         with tempfile.TemporaryDirectory(prefix="xkeen-vpn-lock-") as work:
