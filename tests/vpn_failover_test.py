@@ -141,6 +141,13 @@ PATH=${PATH#*:} exec timeout "$@"
     # The fixture filesystem need not support Unix permissions or root.
     shell_script(root / "bin/stat", 'echo ". 0 0 41c0 0 0"')
     fail_over(0)
+    before_pid = (root / "xray.pid").read_text()
+    assert_status(stand.cgi("control.cgi", name="fixture", action="reconnect"), 409)
+    assert (root / "xray.pid").read_text() == before_pid
+    assert_status(stand.cgi("control.cgi", name="backup", action="reconnect"), 200)
+    assert (root / "xray.pid").read_text() != before_pid
+    assert (root / ACTIVE).read_bytes() == (root / RESERVE).read_bytes()
+    print("PASS stale reconnect rejected, manual reconnect keeps automatic reserve", flush=True)
     before = (root / "probes.log").read_bytes()
     minute(3, "switched")
     assert (root / "probes.log").read_bytes() == before
@@ -177,7 +184,7 @@ PATH=${PATH#*:} exec timeout "$@"
         assert (root / ACTIVE).read_bytes() == (root / RESERVE).read_bytes()
     outcome = minute(22, "returned")
     assert (root / ACTIVE).read_bytes() == (root / BACKUP).read_bytes()
-    assert (root / "manual.log").read_text().splitlines() == ["-restart"] * 2
+    assert (root / "manual.log").read_text().splitlines() == ["-restart"] * 3
     events = [json.loads(line) for line in (root / "queued-events.jsonl").read_text().splitlines()]
     assert [event["direction"] for event in events] == ["backup", "return"]
     assert events[-1] == outcome["lastSwitch"]
@@ -317,6 +324,7 @@ def main():
         tick(stand, "primary_healthy", 0)
         assert (root / ACTIVE).read_bytes() == (root / BACKUP).read_bytes()
         assert_status(stand.cgi("control.cgi", action="disconnect"), 200)
+        assert_status(stand.cgi("control.cgi", action="reconnect"), 409)
         tick(stand, "waiting_primary", 0)
         assert (root / "manual.log").read_text().splitlines() == ["-restart", "-restart", "-stop"]
         assert (root / "queued-events.jsonl").read_text().count('\n') == 1

@@ -140,25 +140,10 @@ function vpnReachable(score) {
     return score.hits === 9 || (rounds?.length === 3 && rounds.every(n => n >= 2));
 }
 
-// A short successful probe cannot clear a failed stability test.
-function connectBlock(profile) {
-    if (!profile || profile.active) return '';
-    if (profile.stability) return vpnReachable(profile.stability) ? '' : 'stability';
-    // During migration retain a previous negative result until the first full test.
-    return profile.check?.available === false ? 'availability' : '';
-}
-
-function syncConnectButton(row, profile) {
+// Test results inform the user. Only a concurrent operation locks the buttons.
+function syncConnectButton(row) {
     const button = row.querySelector('.profile-connect');
-    if (!button) return;
-    const block = connectBlock(profile);
-    button.disabled = !!vpnTransition || checking || !!block;
-    if (!block) {
-        button.removeAttribute('title');
-        return;
-    }
-    const ru = document.documentElement.lang === 'ru';
-    button.title = ru ? 'Откройте меню профиля и проверьте стабильность' : 'Open the profile menu to check stability';
+    if (button) button.disabled = !!vpnTransition || checking;
 }
 
 function enableCheckActions(row, profile) {
@@ -183,8 +168,8 @@ function paintCheck(row, profile) {
     const cell = row.cells[3];
     const delay = row.cells[5];
     const button = row.querySelector('.profile-connect');
-    syncConnectButton(row, profile);
-    const failedTest = connectBlock(profile) === 'stability';
+    syncConnectButton(row);
+    const failedTest = !profile.active && profile.stability && !vpnReachable(profile.stability);
     const passedTest = !profile.active && vpnReachable(profile.stability);
     if (vpnTransition?.name === profile.name) {
         row.classList.add('vpn-pending');
@@ -342,6 +327,7 @@ async function checkProfiles(names, afterConnect = false) {
     if (checking || switching || !names.length) return;
 
     checking = true;
+    window.panelUI?.sync();
     cancelRequested = false;
 
     const batch = names.length > 1;
@@ -416,6 +402,7 @@ async function checkProfiles(names, afterConnect = false) {
         if (!afterConnect) vpnNotice.replaceChildren();
         await window.refreshTrafficNow?.();
         checking = false;
+        window.panelUI?.sync();
 
         toolbarButtons[0].disabled = false;
         toolbarButtons[2].disabled = false;

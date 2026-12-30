@@ -39,7 +39,7 @@ body=$(dd bs=1 count="$CONTENT_LENGTH" 2>/dev/null)
 action=$(printf '%s' "$body" | jq -er '.action' 2>/dev/null)
 name=$(printf '%s' "$body" | jq -er '.name' 2>/dev/null)
 
-[ "$action" = connect ] || [ "$action" = disconnect ] ||
+[ "$action" = connect ] || [ "$action" = reconnect ] || [ "$action" = disconnect ] ||
     reply "400 Bad Request" "Неизвестное действие"
 
 case "$name" in
@@ -60,6 +60,13 @@ flock -n 9 || timeout 2 flock 9 ||
 
 # Only a successful automatic switch owns the running backup session.
 owner=/opt/var/run/xkeen-manager-auto-reserve
+
+# Manual reconnect must never activate a stale selection or a stopped service.
+if [ "$action" = reconnect ]; then
+    reconnect_pid=$(xkm_service_pids) || reply "409 Conflict" "Профиль больше не активен"
+    case "$reconnect_pid" in *" "*) reply "409 Conflict" "Не удалось определить процесс Xray" ;; esac
+    cmp -s "$file" "$ACTIVE" || reply "409 Conflict" "Профиль больше не активен"
+fi
 
 # Failover uses the same transaction as manual switching. Its expectations are
 # passed by the local job, never read from HTTP request headers or JSON.
@@ -218,6 +225,10 @@ fi
 if [ -n "${XKM_RECONNECT_SESSION:-}" ]; then
     reconnect_matches || reply "409 Conflict" "Условия восстановления изменились"
 fi
+if [ "$action" = reconnect ]; then
+    [ "$reconnect_pid" = "$old_pid" ] && cmp -s "$candidate" "$original" &&
+        cmp -s "$file" "$original" || reply "409 Conflict" "Профиль больше не активен"
+fi
 # Retain the previous file if rollback cannot complete.
 keep_rollback=yes
 if ! mv -f "$candidate" "$ACTIVE"; then
@@ -234,20 +245,22 @@ restart_xkeen() {
     return 1
 }
 
-if restart_xkeen "$old_pid"; then
-    keep_rollback=no
-    if [ -n "${XKM_RECONNECT_SESSION:-}" ] && [ -s "$owner" ]; then
-        # Preserve automatic return only for a reserve already owned by failover.
-        if read -r oldboot previous from to < "$owner" &&
-            [ "$previous" = "$old_pid" ] && [ "$oldboot" = "$(cat /proc/sys/kernel/random/boot_id)" ] &&
-            [ "$to" = "$XKM_RECONNECT_HASH" ]; then
-            printf '%s\n' "$oldboot $new_pid $from $to" > "$owner"
-        else
-            rm -f "$owner"
-        fi
+# Only a reconnect of the same automatically selected reserve keeps auto-return.
+refresh_owner() {
+    if { [ "$action" = reconnect ] || [ -n "${XKM_RECONNECT_SESSION:-}" ]; } &&
+        [ -s "$owner" ] && read -r oldboot previous from to < "$owner" &&
+        [ "$previous" = "$old_pid" ] && [ "$oldboot" = "$(cat /proc/sys/kernel/random/boot_id)" ] &&
+        [ "$(md5sum "$ACTIVE")" = "$to  $ACTIVE" ]; then
+        printf '%s\n' "$oldboot $new_pid $from $to" > "$owner" ||
+            echo 'Cannot update automatic backup session' >>"$LOG"
     else
         rm -f "$owner"
     fi
+}
+
+if restart_xkeen "$old_pid"; then
+    keep_rollback=no
+    refresh_owner
     if [ -n "${XKM_FAILOVER_REVISION:-}" ] && [ "$XKM_FAILOVER_DIRECTION" = backup ]; then
         boot=$(cat /proc/sys/kernel/random/boot_id) && [ -n "$boot" ] &&
             printf '%s\n' "$boot $new_pid $XKM_FAILOVER_FROM_HASH $XKM_FAILOVER_TO_HASH" > "$owner" ||
@@ -284,6 +297,7 @@ keep_rollback=no
 if [ -n "$old_pid" ]; then
     restart_xkeen "$(xkm_service_pids 2>/dev/null || :)" ||
         reply "500 Internal Server Error" "Конфигурация VPN восстановлена. Не удалось восстановить состояние XKeen"
+    if [ "$action" = reconnect ]; then refresh_owner; fi
 elif ! XKEEN_FOREGROUND=1 /opt/sbin/xkeen -stop 9>&- >>"$LOG" 2>&1 || xkm_service_pids >/dev/null 2>&1; then
     reply "500 Internal Server Error" "Конфигурация VPN восстановлена. Не удалось восстановить состояние XKeen"
 fi

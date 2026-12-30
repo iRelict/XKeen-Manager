@@ -29,7 +29,18 @@ for(let i=0;i<38;i++){
  path.setAttribute('opacity',.45-i*.009);art.append(path);
 }
 const activeLabel=node('div','row17 mint17'),activeName=node('div','number17'),activeInfo=node('div','row17 muted17');
-connection.append(art,activeLabel,activeName,activeInfo);
+const vpnHeader=node('div','between17 vpnHeader17'),vpnStatus=node('div','row17');
+const renewVpn=action(text('Переподключить','Reconnect'),()=>{
+ const name=renewVpn.dataset.profile;
+ if(name)switchProfile(name,'reconnect');
+},'renewVpn17');
+renewVpn.prepend(icon('M20 6v5h-5 M4 18v-5h5 M4.5 9a8 8 0 0 1 14-2l1.5 4 M19.5 15a8 8 0 0 1-14 2L4 13'));
+renewVpn.title=text('Заново запустить Xray с тем же профилем. Связь ненадолго прервётся.',
+ 'Restart Xray with the current profile. This briefly interrupts connectivity.');
+renewVpn.hidden=true;
+vpnStatus.append(activeLabel);
+vpnHeader.append(vpnStatus,renewVpn);
+connection.append(art,vpnHeader,activeName,activeInfo);
 const stats=node('div','number17'),breakdown=node('div','row17'),ratio=node('div','ratio17');
 const oldSummary=q('span',meter),period=q('select',meter);
 meter.replaceChildren(node('span','',text('Трафик VPN','VPN traffic')),period,oldSummary);
@@ -313,7 +324,7 @@ function showAutoHelp(){
  actions.append(close);
  dialog.append(backArrow17(()=>dialog.close()),heading,list,
   node('p','',text('Если профиль не отвечает при обходе, менеджер повторяет проверку через 3 секунды и при необходимости ещё раз через 5 секунд.','If a profile does not respond during a sweep, the manager retries after 3 seconds, then after another 5 seconds if needed.')),
-  node('p','',text('Все профили проходят тест стабильности из 9 запросов. Для подключения достаточно двух успешных запросов в каждой серии. Резервирование использует короткие проверки.','All profiles get nine requests. Two successful requests per round are enough to connect. Failover uses separate short checks.')),
+  node('p','',text('Все профили проходят тест стабильности из 9 запросов. Результаты проверки не ограничивают ручное подключение. Резервирование использует короткие проверки.','All profiles get nine requests. Test results do not restrict manual connections. Failover uses separate short checks.')),
   node('p','muted17',text('Переключатель «Автопроверка» управляет только общим обходом. Резервирование работает независимо.','The automatic checks switch only controls scheduled checks of all profiles. Failover runs independently.')),actions);
  dialog.onclose=()=>dialog.remove();
  document.body.append(dialog);
@@ -487,8 +498,8 @@ function stability17(profile,back){
  status.setAttribute('role','status');
  box.append(node('strong','',profile.title||profile.name),
   node('small','muted17',text(
-   'Три раза проверяем короткий ответ Google, загрузку 512 КиБ с Cloudflare и новое соединение с GitHub. Для подключения достаточно двух успешных запросов в каждой серии.',
-   'Three rounds of a short Google response, a 512 KiB Cloudflare download and a new connection to GitHub. Two successful requests in each round are enough to connect.')),
+   'Три раза проверяем короткий ответ Google, загрузку 512 КиБ с Cloudflare и новое соединение с GitHub. Результаты проверки не ограничивают ручное подключение.',
+   'Three rounds of a short Google response, a 512 KiB Cloudflare download and a new connection to GitHub. Test results do not restrict manual connections.')),
   status,note,again,list);
  openDrawer(title,box,back);
  function render(round,targets){
@@ -577,7 +588,7 @@ async function checkHistory17(profile,content){
 function editRow(row,p){
  const root=node('div','profileMenu17'),tabs=node('div','profileTabs17');
  const box=node('div','actions17 profileForm17'),checks=node('div','profileChecks17'),history=node('div','checkHistory17');
- const table=node('div'),why=node('small','checkReason17');
+ const table=node('div');
  const current=()=>all('#profiles tr').find(r=>r.dataset.profile===p.name);
  const latest=()=>current()?.profileData||p;
  const panes=[box,checks,history];
@@ -593,11 +604,9 @@ function editRow(row,p){
   });
   drawer.scrollTop=0;
   if(index===1){
-   const profile=latest(),block=connectBlock(profile);
-   why.hidden=!block;
+   const profile=latest();
    last.replaceChildren(node('strong','',text('Последний тест стабильности','Last stability test')));
    last.append(profile.stability?scoreRow17(profile.stability):node('small','muted17',text('Полного теста ещё не было.','No full test yet.')));
-   why.textContent=text('Для подключения нужны хотя бы два успешных запроса в каждой из трёх серий. Повторите проверку.','At least two requests must pass in each of the three rounds to connect. Run the test again.');
    schedule.textContent=checkPeriod17();
   }
   if(index===2)checkHistory17(p,table);
@@ -682,7 +691,7 @@ function editRow(row,p){
  info.append(node('strong','',text('Автопроверка стабильности','Automatic stability test')),schedule,
   node('small','muted17',text('Каждый профиль проходит тот же тест. Повторяем неудачный запрос один раз, кроме отказов сайта с кодами 403 и 429. Служебные проверки резервирования идут отдельно.',
   'Each profile gets the same test. Failed requests are retried once, except for HTTP 403 and 429. Failover probes run separately.')));
- checks.append(last,why,option(action('',()=>stability17(latest(),()=>show(1)),'stabilityButton17'),
+ checks.append(last,option(action('',()=>stability17(latest(),()=>show(1)),'stabilityButton17'),
   text('Проверить стабильность','Check stability'),
   text('3 серии по 3 запроса. Проверим открытие сайтов и загрузку данных без переключения VPN. Около 1,6 МиБ без повторов.',
   '3 rounds of 3 requests. Test sites and downloads without switching VPNs. About 1.6 MiB.')),info);
@@ -690,7 +699,7 @@ function editRow(row,p){
  if(['normal','persistent'].includes(p.reconnect))history.prepend(
   option(action('',()=>log17(p.name,()=>show(2)),'historyButton17'),text('Сбои и восстановление','Outages and recovery'),
   text('Что происходило при обрывах этого VPN, пока он был подключён.','What happened when this VPN lost its connection.')));
- show(connectBlock(p)?1:0);
+ show(0);
 }
 function sync(){
  const rows=all('#profiles tr'),current=rows.find(r=>r.classList.contains('active'));
@@ -706,6 +715,9 @@ function sync(){
  }else{
   failText.textContent=fail.dataset.enabled==='false'?offLabel:failDefault;
  }
+ renewVpn.hidden=!current;
+ renewVpn.disabled=!!vpnTransition||checking;
+ renewVpn.dataset.profile=current?.dataset.profile||'';
  connection.classList.toggle('vpn-pending',!!vpnTransition);
  if(vpnTransition){
   activeLabel.style.color='var(--blue)';
@@ -984,7 +996,7 @@ const vpnAddress=address('vpn'),vpnAge=node('span'),protocol=node('span','pill17
 chart.width=260;chart.height=66;
 const details17=node('div','details17'),meta17=node('div','between17'),speed17=node('div','between17');
 meta17.append(vpnAddress,vpnAge);speed17.append(speeds,chart);const endpoint=node('span','server17');
-details17.append(endpoint,meta17,speed17);connection.append(details17);activeName.after(protocol);
+details17.append(endpoint,meta17,speed17);connection.append(details17);vpnStatus.append(protocol);
 let device={},last=null,stamp=0,key17='',session17=null,reading=false,settingsTimers;
 function time17(){
  const diff=elapsed()-stamp;

@@ -41,7 +41,7 @@ function setVpnTransition(transition) {
     const name = transition?.name ?? vpnTransition?.name;
     vpnTransition = transition;
     for (const row of document.querySelectorAll('#profiles tr')) {
-        syncConnectButton(row, row.profileData);
+        syncConnectButton(row);
         if (row.dataset.profile === name) paintCheck(row, row.profileData);
     }
     window.panelUI?.sync();
@@ -52,14 +52,16 @@ async function switchProfile(name, action = 'connect') {
     if (switching || checking || vpnTransition) return;
     const row = Array.from(document.querySelectorAll('#profiles tr'))
         .find(r => r.dataset.profile === name);
-    if (action === 'connect' && connectBlock(row?.profileData)) return;
+    const reconnect = action === 'reconnect';
+    if (reconnect && !row?.profileData?.active) return;
     const title = row ? row.querySelector('.name').value : name;
     const ru = document.documentElement.lang === 'ru';
     const disconnect = action === 'disconnect';
-    const message = disconnect ? (ru ? 'Отключаем VPN…' : 'Disconnecting VPN…')
+    const message = reconnect ? (ru ? 'Переподключаем VPN…' : 'Reconnecting VPN…')
+                  : disconnect ? (ru ? 'Отключаем VPN…' : 'Disconnecting VPN…')
                                : (ru ? 'Подключаем VPN…' : 'Connecting VPN…');
     switching = true;
-    setVpnTransition({name, title, message, button:disconnect
+    setVpnTransition({name, title, message, button:reconnect ? (ru ? 'Обновление' : 'Reconnecting') : disconnect
         ? (ru ? 'Отключение' : 'Disconnecting') : (ru ? 'Подключение' : 'Connecting')});
 
     let error;
@@ -102,7 +104,8 @@ async function switchProfile(name, action = 'connect') {
             } else if (active?.check && active.check.available === check.available) {
                 if (check.available === true) {
                     state = 'online';
-                    outcome = ru ? 'VPN подключён' : 'VPN connected';
+                    outcome = reconnect ? (ru ? 'VPN переподключён' : 'VPN reconnected')
+                                        : (ru ? 'VPN подключён' : 'VPN connected');
                 } else if (check.available === false) {
                     outcome = ru ? 'Профиль активен, но VPN недоступен' : 'Profile active, VPN unreachable';
                 }
@@ -110,7 +113,8 @@ async function switchProfile(name, action = 'connect') {
         }
     } catch (e) {
         error = xkmT('xkeen_control_error') + e.message;
-        outcome = disconnect ? (ru ? 'Ошибка отключения' : 'Disconnect failed')
+        outcome = reconnect ? (ru ? 'Ошибка переподключения' : 'Reconnect failed')
+                : disconnect ? (ru ? 'Ошибка отключения' : 'Disconnect failed')
                              : (ru ? 'Ошибка подключения' : 'Connection failed');
         await loadProfiles();
         window.refreshGuard?.();

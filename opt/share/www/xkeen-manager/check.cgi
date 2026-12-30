@@ -387,7 +387,7 @@ fi
 [ "$initial" = "$scope/$session" ] ||
     reply "409 Conflict" "Сеанс Xray изменился, результат пропущен"
 
-# Only completed stability runs affect the Connect button. Keep this
+# Publish only completed stability runs for the profile statistics. Keep this
 # separate from the availability history and the failover controller.
 run=''
 if [ "$diagnostic" = stability ] && printf '%s' "$body" | jq -e 'has("round")' >/dev/null; then
