@@ -70,10 +70,10 @@ input{width:100%;min-width:110px;background:#151515;color:#e5e9f0;border:1px sol
 <pre id="result">RUNNING</pre>
 <script>
     const cdn77 = 'ext:zkeenip.dat:cdn77';
-    const media = 'ext:geosite_fixture.dat:media';
-    const directCategory = 'ext:geosite_fixture.dat:direct';
-    const blockedCategory = 'ext:geosite_fixture.dat:ads';
-    const adSource = 'ext:geosite_fixture.dat:category-ads-all';
+    const media = 'ext:geosite_v2fly.dat:media';
+    const directCategory = 'ext:geosite_v2fly.dat:direct';
+    const blockedCategory = 'ext:geosite_v2fly.dat:ads';
+    const adSource = 'ext:geosite_v2fly.dat:category-ads-all';
     const emptyCustom = {vpnDomains: [], directDomains: [], vpnIPs: [], directIPs: []};
     const selective = {mode: 'selective', asnEnabled: false};
     const initial = {enabled: [media, cdn77], custom: emptyCustom, options: selective};
@@ -85,7 +85,7 @@ input{width:100%;min-width:110px;background:#151515;color:#e5e9f0;border:1px sol
         },
         {
             id: 'missing', name: 'Недоступная категория',
-            ...initial, enabled: ['ext:geosite_fixture.dat:missing']
+            ...initial, enabled: ['ext:geosite_v2fly.dat:missing']
         }
     ];
 
@@ -121,7 +121,7 @@ input{width:100%;min-width:110px;background:#151515;color:#e5e9f0;border:1px sol
     const privateRef = 'ext:geoip_fixture.dat:private';
     const germany = 'ext:geoip_fixture.dat:DE';
     const unknownGeo = 'ext:geoip_fixture.dat:ZZ';
-    const domainDE = 'ext:geosite_fixture.dat:DE';
+    const domainDE = 'ext:geosite_v2fly.dat:DE';
     const documentedCN = 'ext:geosite_v2fly.dat:geolocation-cn';
     const referenceCatalog = [
         {ref: germany, kind: 'ip', name: 'Пользовательская категория', description: 'Пользовательское описание'},
@@ -153,7 +153,7 @@ input{width:100%;min-width:110px;background:#151515;color:#e5e9f0;border:1px sol
                 ]});
             }
             return reply({installed: datRemoved ? [] : [{
-                file: 'geosite_fixture.dat', aliases: [], kind: 'domain',
+                file: 'geosite_v2fly.dat', aliases: [], kind: 'domain',
                 categories: sourceRefs.map(ref => ({
                     ref, category: ref.split(':').at(-1), active: true, system: ref === privateRef
                 }))
@@ -192,11 +192,16 @@ input{width:100%;min-width:110px;background:#151515;color:#e5e9f0;border:1px sol
             failedRead = false;
             return reply({}, 503);
         }
-        const rules = [{tag:'custom-asn-vpn', ipCount:243}];
+        const rules = [{tag:'custom-asn-vpn', ipCount:243, outbound:'vless-reality', sources:[]}];
+        // Match routing-v140.cgi. Badges reflect actual outbound rules, not saved choices.
+        if (!live.categoryAssignmentsPending && live.enabled?.length) {
+            rules.push({tag: 'vpn', outbound: 'vless-reality', sources: live.enabled});
+        }
         if (live.assignments && !live.categoryAssignmentsPending) {
             for (const action of ['direct', 'block', 'ads']) {
                 const sources = live.assignments[action] || [];
-                if (sources.length) rules.push({tag: 'xkm-category-' + action + '-domain', sources});
+                const outbound = action === 'direct' ? 'direct' : 'xkm-category-block';
+                if (sources.length) rules.push({tag: 'xkm-category-' + action + '-domain', outbound, sources});
             }
         }
         return reply({

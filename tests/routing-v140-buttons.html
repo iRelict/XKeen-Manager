@@ -10,10 +10,10 @@
 <script src="../opt/share/www/xkeen-manager/dialogs.js"></script>
 <script>
     const cdn77 = 'ext:zkeenip.dat:cdn77';
-    const media = 'ext:geosite_fixture.dat:media';
-    const directCategory = 'ext:geosite_fixture.dat:direct';
-    const blockedCategory = 'ext:geosite_fixture.dat:ads';
-    const adSource = 'ext:geosite_fixture.dat:category-ads-all';
+    const media = 'ext:geosite_v2fly.dat:media';
+    const directCategory = 'ext:geosite_v2fly.dat:direct';
+    const blockedCategory = 'ext:geosite_v2fly.dat:ads';
+    const adSource = 'ext:geosite_v2fly.dat:category-ads-all';
     const emptyCustom = {vpnDomains: [], directDomains: [], vpnIPs: [], directIPs: []};
     const selective = {mode: 'selective', asnEnabled: false};
     const initial = {enabled: [media, cdn77], custom: emptyCustom, options: selective};
@@ -25,7 +25,7 @@
         },
         {
             id: 'missing', name: 'Недоступная категория',
-            ...initial, enabled: ['ext:geosite_fixture.dat:missing']
+            ...initial, enabled: ['ext:geosite_v2fly.dat:missing']
         }
     ];
 
@@ -65,7 +65,7 @@
     const ruRef = 'ext:geoip_v2fly.dat:ru';
     const germany = 'ext:geoip_fixture.dat:DE';
     const unknownGeo = 'ext:geoip_fixture.dat:ZZ';
-    const domainDE = 'ext:geosite_fixture.dat:DE';
+    const domainDE = 'ext:geosite_v2fly.dat:DE';
     const documentedCN = 'ext:geosite_v2fly.dat:geolocation-cn';
     const referenceCatalog = [
         {ref: germany, kind: 'ip', name: 'Пользовательская категория', description: 'Пользовательское описание'},
@@ -97,7 +97,7 @@
                 ]});
             }
             return reply({installed: datRemoved ? [] : [{
-                file: 'geosite_fixture.dat', aliases: [], kind: 'domain',
+                file: 'geosite_v2fly.dat', aliases: [], kind: 'domain',
                 categories: emptyDat ? [] : sourceRefs.map(ref => ({
                     ref, category: ref.split(':').at(-1), active: true, system: [privateRef, ruRef].includes(ref)
                 }))
@@ -132,10 +132,15 @@
             return reply({}, 503);
         }
         const rules = [];
+        // Match routing-v140.cgi. Badges reflect actual outbound rules, not saved choices.
+        if (!live.categoryAssignmentsPending && live.enabled?.length) {
+            rules.push({tag: 'vpn', outbound: 'vless-reality', sources: live.enabled});
+        }
         if (live.assignments && !live.categoryAssignmentsPending) {
             for (const action of ['direct', 'block', 'ads']) {
                 const sources = live.assignments[action] || [];
-                if (sources.length) rules.push({tag: 'xkm-category-' + action + '-domain', sources});
+                const outbound = action === 'direct' ? 'direct' : 'xkm-category-block';
+                if (sources.length) rules.push({tag: 'xkm-category-' + action + '-domain', outbound, sources});
             }
         }
         return reply({
@@ -698,7 +703,7 @@
         accept = true;
         remove.click();
         await settled();
-        assert(datRemoveRequests[0].file === 'geosite_fixture.dat' && row.isConnected &&
+        assert(datRemoveRequests[0].file === 'geosite_v2fly.dat' && row.isConnected &&
             [...document.querySelectorAll('#xkm-sources [role="status"]')].some(element =>
                 element.textContent.includes('сохранённых профилях')),
             'The dependency reason is shown and the source remains listed');
