@@ -1,6 +1,6 @@
-# XKeen Manager v2.3.1-rc.1
+# XKeen Manager v2.3.1
 
-[Русский](README.md) · [Setup](#one-command-setup) · [Screenshots](#screenshots) · [Release 2.3.1-rc.1](RELEASE_NOTES.md) · [Keenetic forum (Russian)](https://forum.keenetic.ru/topic/31891-xkeen-manager-%E2%80%94-%D0%BF%D1%80%D0%BE%D1%81%D1%82%D0%BE%D0%B9-%D0%B2%D0%B5%D0%B1-%D0%B8%D0%BD%D1%82%D0%B5%D1%80%D1%84%D0%B5%D0%B9%D1%81-%D0%B4%D0%BB%D1%8F-%D1%83%D0%BF%D1%80%D0%B0%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D1%8F-xkeen-%D0%BD%D0%B0-keenetic-netcraze/) · [Changelog](CHANGELOG.md)
+[Русский](README.md) · [Setup](#one-command-setup) · [Screenshots](#screenshots) · [Release 2.3.1](RELEASE_NOTES.md) · [Keenetic forum (Russian)](https://forum.keenetic.ru/topic/31891-xkeen-manager-%E2%80%94-%D0%BF%D1%80%D0%BE%D1%81%D1%82%D0%BE%D0%B9-%D0%B2%D0%B5%D0%B1-%D0%B8%D0%BD%D1%82%D0%B5%D1%80%D1%84%D0%B5%D0%B9%D1%81-%D0%B4%D0%BB%D1%8F-%D1%83%D0%BF%D1%80%D0%B0%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D1%8F-xkeen-%D0%BD%D0%B0-keenetic-netcraze/) · [Changelog](CHANGELOG.md)
 
 **XKeen Manager** runs on Keenetic and Netcraze routers with Entware, XKeen and Xray. Use a browser on your home network to add VPN profiles, check connections and route individual sites without editing JSON by hand. The interface supports English and Russian. Your browser remembers the language you choose.
 
@@ -8,7 +8,7 @@
 
 ## One-command setup
 
-Install Entware and XKeen with the Xray core first. A fresh XKeen install with both stock configuration templates also works. [Back up the router and XKeen](INSTALL.md#перед-запуском), check the available space on `/opt` and open an interactive Entware SSH session as `root`. For the release candidate, verify and unpack the matching archive as described below. In the directory containing `install.sh`, run
+Install Entware and XKeen with the Xray core first. A fresh XKeen install with both stock configuration templates also works. [Back up the router and XKeen](INSTALL.md#перед-запуском), check the available space on `/opt` and open an interactive Entware SSH session as `root`. To upgrade from 1.7.2, open **Panel settings → Check for updates** and confirm the update. For a first installation, download the [2.3.1 archive and checksum](https://github.com/iRelict/XKeen-Manager/releases/tag/v2.3.1), verify the archive and extract it. In the directory containing `install.sh`, run
 
 ```sh
 sh install.sh auto
@@ -17,11 +17,13 @@ sh install.sh auto
 - **First install.** Enter the router's LAN IPv4 address, choose an available HTTPS port (default `8443`) and set a password for the panel's `admin` account. Open the URL printed by the wizard. [Verify the certificate fingerprint](HTTPS.md) before signing in.
 - **First connection.** If the wizard prints a first-run link, open it, select a saved profile or paste a `vless://`, `hysteria2://` or `hy2://` link or load a single VLESS or Hysteria 2 outbound in Xray JSON. Choose a routing mode and run the connection test to start XKeen.
 - **Upgrade.** Run the same command, type **1** and press Enter. Pressing Enter alone exits. Refresh with **Ctrl+F5** and check the version in the footer, VPN profiles and routes. The wizard preserves existing HTTPS credentials and custom cron intervals.
-- **Manual download.** Verify the release archive with `sha256sum -c xkeen-manager-v2.3.1-rc.1.tar.gz.sha256` and extract it to an empty directory. Run `sh install.sh auto` there for the same wizard. See [manual setup](#install-update-and-remove) for existing web servers.
+- **Manual download.** Verify the release archive with `sha256sum -c xkeen-manager-v2.3.1.tar.gz.sha256` and extract it to an empty directory. Run `sh install.sh auto` there for the same wizard. See [manual setup](#install-update-and-remove) for existing web servers.
 
 ## Routing and profiles
 
-Hysteria 2 requires UDP and a compatible Xray build. TLS and Salamander are supported. Drag profiles to reorder them. The ⓘ button shows the schedule. When enabled, automatic checks test the stability of every profile hourly by default. Adding a profile in the panel, **Check all** and **Check** → **Check stability** use the same test. Nine HTTPS requests use about 1.6 MiB per profile before retries. Test results never prevent manual connections. After changing a bridge, select **Reconnect** above **Disconnect** in the active profile row. This briefly interrupts connectivity, restarts Xray with the same profile and checks the live connection. Select **Cancel** while connecting to restore the previous profile or return to VPN off. Once the same profile has restarted, cancelling stops its connection check. See **History** for results. Failover uses separate short checks.
+Hysteria 2 requires UDP and a compatible Xray build. TLS and Salamander are supported. Drag profiles to reorder them. The ⓘ button shows the schedule. When enabled, automatic checks test the stability of every profile hourly by default. Adding a profile in the panel, **Check all** and **Check** → **Check stability** use the same test. Nine HTTPS requests use about 1.6 MiB per profile before retries. Test results never prevent manual connections. After changing a bridge, select **Reconnect** in the active profile row. This briefly interrupts connectivity, restarts Xray with the same profile and checks the live connection. Select **Cancel** while connecting to restore the previous profile or return to VPN off. Once the same profile has restarted, cancelling stops its connection check. See **History** for results. Failover uses separate short checks.
+
+Open **VPN failover → VPN outage log** to filter events and see the time spent on backup. An older entry without a return time confirms the switch only.
 
 After three unsuccessful checks, Manager tests the backup before restarting the primary. Switching profiles restarts Xray once. With automatic return enabled, six consecutive successful checks two minutes apart bring the primary back.
 
@@ -47,7 +49,7 @@ Install the required databases and categories on the destination router. Choose 
 
 - A working Entware installation, existing `/opt/sbin/xkeen` and `/opt/sbin/xray`, a supported `/opt/etc/xray/configs/05_routing.json`, and the DAT files referenced by the routing rules and template in `/opt/etc/xray/dat`.
 - Administrator access to Entware and enough space under `/opt` for the installed files, temporary files, and backup copies. Install and update require `sh`, `jq`, `flock`, and standard filesystem utilities. Removal uses `sh`, `flock`, and filesystem utilities.
-- The running manager also uses `awk`, `timeout`, `sha256sum`, `md5sum`, `base64`, `readlink -f`, and `date -r`. VPN checks require `curl` with SOCKS5 support, `netstat`, and an available loopback port `18081`. Remote DAT downloads use HTTPS and require `curl` with working certificate validation. Downloads by URL also use `nslookup`.
+- The running manager also uses `awk`, `timeout`, `sha256sum`, `md5sum`, `base64`, `readlink -f`, and `date -r`. VPN checks require `curl` with SOCKS5 support, `netstat`, and free loopback ports `18081` and `18089` for separate checks. Remote DAT downloads use HTTPS and require `curl` with working certificate validation. Downloads by URL also use `nslookup`.
 - An authenticated lighttpd/CGI route for `/opt/share/www/xkeen-manager/`. CGI expects the authenticated user `admin` and compares the HTTP `Host` header with `XKM_ALLOWED_HOST` set by lighttpd for that route. Include a non-default port in the configured address. The CGI process needs access to manager state and XKeen configuration. Traffic statistics use the local Xray API at `127.0.0.1:10085`. Set up the web server and scheduled jobs separately.
 
 ## Install, update, and remove
@@ -70,7 +72,7 @@ Open **VPN profiles → Notifications** over HTTPS. Choose a device name to iden
 
 ## Verification
 
-Tested on Keenetic Giga KN-1011 and Netcraze NC-1012. The KN-1011 also completed the upgrade to 1.7.0 and a settings export and import. Other models have limited coverage. [Report an issue](https://github.com/iRelict/XKeen-Manager/issues) without posting credentials or exported files.
+Tested on Keenetic Giga KN-1011 and Netcraze NC-1012. Other models have limited coverage. [Report an issue](https://github.com/iRelict/XKeen-Manager/issues) without posting credentials or exported files.
 
 The offline suite covers fresh installation, upgrades from 1.6.17 with existing HTTPS and custom cron intervals, repeated runs, and rollback on CGI or crontab failure. See the [test instructions](INSTALL.md#локальные-проверки).
 
@@ -82,6 +84,8 @@ The dashboard and VPN dialogs use sample profiles. Some older screenshots are in
 <summary>VPN failover and automatic checks</summary>
 
 ![Primary and backup VPN](docs/screenshots/en/vpn-failover.png)
+
+![Outage timeline and event filter](docs/screenshots/en/vpn-log.png)
 
 ![Check schedule](docs/screenshots/en/vpn-checks.png)
 
@@ -110,7 +114,7 @@ The dashboard and VPN dialogs use sample profiles. Some older screenshots are in
 <details>
 <summary>Panel settings, export and import</summary>
 
-<img src="docs/screenshots/ru/panel-settings.png" width="420" alt="Panel settings and transfer options in version 1.7.0">
+<img src="docs/screenshots/en/panel-settings.png" width="420" alt="Device name and settings transfer">
 
 </details>
 

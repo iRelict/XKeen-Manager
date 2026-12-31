@@ -73,7 +73,11 @@
         assert(doc.querySelectorAll('.tiles17 > button').length === 3, 'VPN actions visible');
         const expected = language === 'ru' ? ['VPN-профили', 'Маршрутизация', 'Источники'] : ['VPN profiles', 'Routing', 'Sources'];
         assert(labels.join('|') === expected.join('|'), 'All tabs use ' + language + ' labels');
-        assert(row.cells[9].querySelector('button').textContent.trim() ===
+        assert(row.cells[9].querySelector('.renewVpn17').textContent.trim() ===
+            (language === 'ru' ? 'Переподключить' : 'Reconnect'), 'Reconnect uses the selected language');
+        assert(row.cells[9].querySelector('.cancelVpn17').textContent.trim() ===
+            (language === 'ru' ? 'Отменить' : 'Cancel'), 'Cancel uses the selected language');
+        assert(row.cells[9].querySelector('.profile-connect').textContent.trim() ===
             (language === 'ru' ? 'Отключить' : 'Disconnect'), 'VPN action uses the selected language');
     }
 
