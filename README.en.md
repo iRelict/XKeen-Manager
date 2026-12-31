@@ -8,10 +8,10 @@
 
 ## One-command setup
 
-Install Entware and XKeen with the Xray core first. A fresh XKeen install with both stock configuration templates also works. [Back up the router and XKeen](INSTALL.md#перед-запуском), check the available space on `/opt` and open an interactive Entware SSH session as `root`. To upgrade from 1.7.2, open **Panel settings → Check for updates** and confirm the update. For a first installation, download the [2.3.1 archive and checksum](https://github.com/iRelict/XKeen-Manager/releases/tag/v2.3.1), verify the archive and extract it. In the directory containing `install.sh`, run
+Install Entware and XKeen with the Xray core first. A fresh XKeen install with both stock configuration templates also works. [Back up the router and XKeen](INSTALL.md#перед-запуском), check the available space on `/opt` and open an interactive Entware SSH session as `root`. To upgrade from 1.7.2, open **Panel settings → Check for updates** and confirm the update. To install or upgrade over SSH, run the entire command below. It checks the SHA-256 digest of the setup script, which then verifies the 2.3.1 archive.
 
 ```sh
-sh install.sh auto
+sh -c 'set -eu;umask 077;export PATH=/opt/bin:/opt/sbin:$PATH;f=$(mktemp /opt/tmp/xkm.XXXXXX);trap "rm -f \"$f\"" EXIT;u=https://github.com/iRelict/XKeen-Manager/releases/download/v2.3.1/xkeen-manager-v2.3.1-setup.sh;if command -v curl >/dev/null;then curl -q -fSL --max-time 120 --proto =https --proto-redir =https -o "$f" "$u";else wget -O "$f" "$u";fi;echo "dcaa652497efa4ed31a44a0b4b4a2117f2a8e14a19d025c504120a64b46dd73c  $f"|sha256sum -c - && sh "$f"'
 ```
 
 - **First install.** Enter the router's LAN IPv4 address, choose an available HTTPS port (default `8443`) and set a password for the panel's `admin` account. Open the URL printed by the wizard. [Verify the certificate fingerprint](HTTPS.md) before signing in.
