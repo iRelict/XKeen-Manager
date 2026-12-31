@@ -35,11 +35,14 @@ def test_history():
     log=update(log,'restarted',63)
     log=update(log,'failed',120)
     done=update(log,'success',180)
-    assert done['events'][-1]==dict(rows[-1],start=60,end=180,failed=2,restarts=1),done
+    assert done['events'][-1]==dict(rows[-1],start=60,end=180,failed=2,restarts=1,restartAt=63),done
     for kwargs in [dict(ts=500),dict(ts=121,key='boot2/profile'),dict(ts=121,key='boot/new'),
                    dict(ts=121,mode='normal'),dict(ts=121,name='B')]:
         changed=update(log,'failed',**kwargs)
         assert changed['events'][-1]['status']=='interrupted' and changed['pending']['failed']==1
+    waiting=update(log,'monitoring',121)
+    assert waiting['pending']['status']=='exhausted'
+    assert update(waiting,'success',135)['events'][-1]['status']=='restored'
     for event in ['interrupt','switched','exhausted']:
         assert update(log,event,130)['pending'] is None
     print('PASS contiguous only, v1 to v2 migration, idempotency, interruption, recovery and boundaries')

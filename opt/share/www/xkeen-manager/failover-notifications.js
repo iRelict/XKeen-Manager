@@ -67,6 +67,8 @@
         if (data.telegram?.enabled === true) channels.push(t('notification_telegram'));
         if (data.smtp?.enabled === true) channels.push(t('notification_smtp'));
         panel.dataset.channels = channels.join(' · ');
+        if (typeof data.routerName==='string' || panel.dataset.routerName===undefined)
+            panel.dataset.routerName = data.routerName || '';
     }
     request(null, '?summary').then(data => {
         if (panel.dataset.channels === undefined) showChannels(data);
@@ -365,7 +367,7 @@
             const ru=document.documentElement.lang==='ru';
             const device=document.createElement('label');
             device.className='device17';
-            device.textContent=ru?'Имя роутера в уведомлениях':'Router name in notifications';
+            device.textContent=ru?'Имя устройства в панели и уведомлениях':'Device name in panel and notifications';
             const input=document.createElement('input'), saveName=document.createElement('button'), feedback=document.createElement('small');
             input.maxLength=80; input.value=data.routerName||'';
             input.placeholder=ru?'Системное имя':'System hostname';
@@ -373,7 +375,13 @@
             saveName.textContent=t('save');saveName.type='button';
             saveName.onclick=async()=>{
                 saveName.disabled=true;
-                try{await request({routerName:input.value.trim()});feedback.textContent=t('notification_saved')}
+                try{
+                    const name=input.value.trim();
+                    await request({routerName:name});
+                    panel.dataset.routerName=name;
+                    input.value=name;
+                    feedback.textContent=t('notification_saved');
+                }
                 catch(e){feedback.textContent=e.message}
                 finally{saveName.disabled=false}
             };

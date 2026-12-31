@@ -415,8 +415,12 @@ async function run(browser) {
         'update.cgi?daily':{tag_name:'v1.7.0'},
         'recovery-log.cgi':{
             since:1701000000,profiles:[{name:'A',title:'Alpha'},{name:'B',title:'Beta'}],
-            totals:{A:{incidents:4,restored:3,restarts:2},B:{incidents:1,restored:0,restarts:0}},
+            totals:{A:{incidents:4,restored:1,restarts:2},B:{incidents:1,restored:0,restarts:0}},
             events:[{name:'B',start:1701005000,end:null,failed:1,status:'retrying',restarts:0},
+                    {name:'A',start:1701002200,status:'switched',backup:'B',end:1701002260,backupAt:1701002260,
+                     follow:'returned',firstReply:1701002380,probes:6,answers:6,confirmedAt:1701002980,returnedAt:1701002985},
+                    {name:'A',start:1701001100,end:1701001160,status:'switched'},
+                    {name:'A',start:1701000800,end:1701000820,status:'interrupted'},
                     {name:'A',start:1701000300,end:1701000362,failed:3,status:'restored',restarts:1}]
         },
         'monitor.cgi':{model:'KN-1011',wan:'eth0',protocol:'vless',age:8000,uptime:200000,session:'1234',counters:{up:1,down:2},server:'edge.example.org:443',ip:'192.0.2.1'},
@@ -835,15 +839,32 @@ async function run(browser) {
         }
         await page.keyboard.press('Escape');
         await page.getByRole('button',{name:en?'Panel settings':'Настройки панели',exact:true}).click();
-        await page.getByRole('button',{name:en?'Auto-recovery log':'Журнал автовосстановления',exact:true}).click();
+        const deviceName=page.locator('dialog[open] .deviceName17');
+        await deviceName.locator('button').click();
+        await deviceName.locator('input').fill('Дом <Giga>');
+        await deviceName.locator('button.primary').click();
+        await deviceName.locator('.deviceTitle17').filter({hasText:'Дом <Giga>'}).waitFor();
+        assert.equal(await page.locator('.host17').textContent(),'Дом <Giga>');
+        assert.deepEqual(sent.at(-1),['failover-notifications.cgi',{routerName:'Дом <Giga>'}]);
+        await deviceName.locator('button').click();
+        await deviceName.locator('input').fill('');
+        await deviceName.locator('button.primary').click();
+        await deviceName.locator('.deviceTitle17').filter({hasText:'KN-1011'}).waitFor();
+        await page.getByRole('button',{name:en?'VPN outage log':'Журнал сбоев VPN',exact:true}).click();
         const log=page.locator('dialog[open] .recoverLog17');
         await log.locator('article').first().waitFor();
         assert.deepEqual(await log.locator('option').allTextContents(),['Alpha','Beta']);
         assert.equal(await log.locator('select').inputValue(),'A');
-        assert.equal(await log.locator('article').count(),1);
-        assert.match(await log.locator('article').innerText(),/3-й попытки|attempt 3/);
-        assert.match(await log.locator('article').innerText(),/00:01:02/);
-        assert.deepEqual(await log.locator('.recoveryTotals17 strong').allTextContents(),['4','3','2']);
+        const incidents=log.locator('article');
+        assert.equal(await incidents.count(),4);
+        assert.match(await incidents.first().innerText(),/00:12:05/);
+        assert.match(await incidents.first().innerText(),/3 (мин|min) 0/);
+        assert.match(await incidents.first().innerText(),/Beta/);
+        await incidents.nth(1).locator('button').click();
+        assert.match(await incidents.nth(1).innerText(),/старой записи|older entry/);
+        await incidents.last().locator('button').click();
+        assert.match(await incidents.last().innerText(),/00:01:02/);
+        assert.deepEqual(await log.locator('.recoveryTotals17 strong').allTextContents(),['4','1','2','1']);
         assert(await page.locator('dialog[open]').evaluate(e=>e.scrollWidth<=e.clientWidth));
         assert.equal(await page.getByRole('button',{name:en?'Panel session':'Сеанс панели',exact:true}).count(),0);
         const refreshLog=log.getByRole('button',{name:en?'Refresh':'Обновить',exact:true});
@@ -855,24 +876,22 @@ async function run(browser) {
         beta.check={available:true,checked_at:1701000550,scope:'fresh',history:[{ms:null,at:1701000500},{ms:421,at:1701000550}]};
         await log.locator('select').selectOption('B');
         await refreshLog.click();
-        await log.locator('.probeSummary17').filter({hasText:/Одна запись|One entry/}).waitFor();
-        assert.match(await log.locator('.probeSummary17').innerText(),/не подключён|disconnected/);
-        assert.deepEqual(await log.locator('.recoveryTotals17 strong').allTextContents(),['1','0','0']);
+        await log.locator('.probeSummary17').filter({hasText:'Beta'}).waitFor();
+        assert.deepEqual(await log.locator('.recoveryTotals17 strong').allTextContents(),['1','1']);
         beta.check=savedCheck;
         beta.reconnect='off';
         await refreshLog.click();
-        await log.locator('option').nth(1).waitFor({state:'detached'});
-        assert.deepEqual(await log.locator('option').allTextContents(),['Alpha']);
-        assert.equal(await log.locator('select').inputValue(),'A');
+        await log.locator('select:enabled').waitFor();
+        assert.equal(await log.locator('select').inputValue(),'B');
         await page.route(origin+'recovery-log.cgi',r=>r.fulfill({status:503,json:{}}),{times:1});
         await refreshLog.click();
         await log.locator('.logRefresh17.warn17').waitFor();
         assert.equal(await log.locator('article').count(),1);
         responses['profiles.cgi'][0].reconnect='off';
         await refreshLog.click();
-        await log.locator('p').filter({hasText:/выключено для всех|off for all/}).waitFor();
-        assert.equal(await log.locator('option').count(),0);
-        assert.equal(await log.locator('article').count(),0);
+        await log.locator('select:enabled').waitFor();
+        assert.deepEqual(await log.locator('option').allTextContents(),['Alpha','Beta']);
+        assert.equal(await log.locator('article').count(),1);
         const beforeSettings=calls.length;
         await page.locator('dialog[open] .drawerHead17 .back17').click();
         const installed=fs.readFileSync(path.join(www,file),'utf8').match(/class="manager-version">([^<]+)/)[1];

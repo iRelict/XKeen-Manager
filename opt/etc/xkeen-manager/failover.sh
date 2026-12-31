@@ -40,6 +40,27 @@ if [ "$confirmed" = false ] && [ -f "$DIR/killswitch.json" ] && jq -e '.mode=="s
     fi
 fi
 
+# fd 7 serializes these writes with reconnect.sh. A log failure must never
+# postpone or veto switching. Avoid rewriting the flash on healthy ticks.
+incident_write() (
+    old="$DIR/recovery-log.json"
+    [ -f "$old" ] || old=/dev/null
+    case "$1" in
+      success|stopwatch) grep -qE '"watch":\{|"pending":\{' "$old" || exit 0 ;;
+      answer|miss|probeError|returned|paused|return_failed) grep -q '"watch":{' "$old" || exit 0 ;;
+    esac
+    tmp=$(mktemp "$DIR/.recovery-log.XXXXXX") || exit 1
+    trap 'rm -f "$tmp"' EXIT
+    jq -cen --slurpfile old "$old" --arg name "${primary:-}" --arg mode off \
+        --arg key "${pid:-}/${primary_hash:-}" --arg event "$1" --argjson ts "${2:-$(date +%s)}" \
+        --arg reserve "${reserve:-}" --arg follow "${follow_mode:-manual}" --arg reason "${3:-}" \
+        --argjson streak "${successes:-0}" -f "$DIR/recovery-log.jq" > "$tmp" &&
+        { cmp -s "$old" "$tmp" || mv -f "$tmp" "$DIR/recovery-log.json"; }
+)
+incident() {
+    incident_write "$@" 2>/dev/null || logger -t xkm-failover 'Cannot update incident log' || :
+}
+
 managed=""
 if [ "$confirmed" = false ]; then
     exec 7>>/opt/var/run/xkeen-manager-failover.flock || exit 1
@@ -49,8 +70,9 @@ if [ "$confirmed" = false ]; then
         case "$managed" in *" handled") exit 0 ;; esac
     fi
 fi
-[ -f "$DIR/failover.json" ] || exit 0
-config=$(jq -ce 'select(.enabled == true)' "$DIR/failover.json") || exit 0
+[ -f "$DIR/failover.json" ] || { incident stopwatch; exit 0; }
+config=$(jq -ce 'select(.enabled == true)' "$DIR/failover.json") || { incident stopwatch; exit 0; }
+follow_mode=$(printf '%s' "$config" | jq -r 'if .autoReturn then "watching" else "manual" end')
 notify=$DIR/failover-notify.sh
 if [ -x "$notify" ] && [ -f "$DIR/failover-notifications.json" ]; then
     # Delivery runs after the check/switch, so network delays cannot slow the switch itself.
@@ -87,6 +109,15 @@ successes=0
 next_probe=0
 
 publish() {
+    case "$1" in
+        reserve_active) if [ -f "$owner" ]; then incident paused; else incident stopwatch; fi ;;
+        waiting_primary|profile_missing|reserve_session_changed) incident stopwatch ;;
+        reserve_unavailable|reserve_probe_error|no_candidate|reserve_check_error) incident reserveFail "" "$1" ;;
+        switch_failed|switch_skipped)
+            if [ "${direction:-}" = return ]; then incident return_failed; else incident reserveFail "" "$1"; fi ;;
+        recovery_error) incident probeError ;;
+        recovery_failed) incident miss ;;
+    esac
     tmp=$(mktemp "$DIR/.failover-state.XXXXXX") || return 1
     jq -n --arg revision "$revision" --arg pid "$pid" --arg hash "$primary_hash" \
         --arg activeReserve "$active_reserve" --arg code "$1" --argjson failures "$failures" --argjson limit "$LIMIT" \
@@ -155,8 +186,8 @@ reserve_down() {
 }
 
 switch_vpn() {
-    if ! still_failed; then publish switch_skipped; return $?; fi
     direction=$1
+    if ! still_failed; then publish switch_skipped; return $?; fi
     source_name=$2
     source_hash=$3
     target=$4
@@ -174,8 +205,10 @@ switch_vpn() {
         'Status: 200 OK'*)
             switched_at=$(date +%s)
             queue_switch || logger -t xkm-failover 'Cannot queue local switch event' || :
-            if [ -x "$DIR/reconnect.sh" ]; then
-                "$DIR/reconnect.sh" --switched "$source_name" || :
+            if [ "$direction" = return ]; then
+                incident returned "$switched_at"
+            else
+                incident backup "$switched_at"
             fi
             last_switch=$(jq -cn --arg primary "$primary" --arg reserve "$reserve" --argjson at "$switched_at" \
                 --arg direction "$direction" '{primary:$primary,reserve:$reserve,at:$at,direction:$direction}') || exit 1
@@ -232,6 +265,7 @@ check_recovery() {
     successes=$(printf '%s' "$previous" | jq -r --arg pid "$pid" --arg hash "$primary_hash" --argjson slot "$slot" '
         if .pid == $pid and .primaryHash == $hash and .nextProbe == $slot and .code == "recovering"
         then .successes + 1 else 1 end') || exit 1
+    incident answer
     if [ "$successes" -lt "$RECOVERY_LIMIT" ]; then
         publish recovering
     else
@@ -284,6 +318,7 @@ if [ -z "$pid" ] || ! cmp -s "$primary_file" "$ACTIVE"; then
     exit $?
 fi
 
+if grep -q '"watch":{' "$DIR/recovery-log.json" 2>/dev/null; then incident stopwatch; fi
 if [ "$confirmed" = true ]; then
     primary_hash=$expected_hash
     failures=$LIMIT
@@ -306,9 +341,11 @@ else
         primary_hash=$fingerprint
         if [ "$(printf '%s' "$result" | jq -r '.available')" = true ]; then
             failures=0
+            if [ -z "$managed" ]; then incident success; fi
             publish primary_healthy
             exit $?
         fi
+        if [ -z "$managed" ]; then incident failed; fi
         failures=$((failures+1))
         [ "$failures" -lt "$LIMIT" ] || break
         publish primary_failed || exit 1

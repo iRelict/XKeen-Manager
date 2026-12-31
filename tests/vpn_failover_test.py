@@ -31,6 +31,7 @@ case "$1" in
 esac
 exec /bin/sleep "$@"
 """)
+    shutil.copyfile(ROOT / HELPERS / 'recovery-log.jq', root / HELPERS / 'recovery-log.jq')
     (root / "boot-id").write_text("fixture-boot")
     for path in (WEB / "control.cgi", WEB / "failover.cgi", WEB / "profiles.cgi", HELPERS / "failover.sh"):
         localized = localize((ROOT / path).read_text(encoding="utf-8"))
@@ -227,6 +228,13 @@ PATH=${PATH#*:} exec timeout "$@"
     events = [json.loads(line) for line in (root / "queued-events.jsonl").read_text().splitlines()]
     assert [event["direction"] for event in events] == ["backup", "return"]
     assert events[-1] == outcome["lastSwitch"]
+    log=json.loads((root / HELPERS / "recovery-log.json").read_bytes())
+    incident=log['events'][-1]
+    assert incident['backupAt']==events[0]['at'] and incident['returnedAt']==events[1]['at'],incident
+    assert incident['follow']=='returned' and incident['streak']==6 and incident['misses']==1,incident
+    assert incident['firstReply'] < incident['stableFrom'] < incident['returnedAt'],incident
+    assert incident['probes']==incident['answers']+incident['misses']+incident['errors']
+    assert 'watch' not in log
     records = [json.loads(p.read_bytes()) for p in sorted(outbox.glob("*.event"))]
     assert [row[1:] for row in records] == [
         [e["at"], e["direction"], e["primary"], e["reserve"]] for e in events]

@@ -19,14 +19,14 @@ journal() (
     old=$logfile
     if [ ! -f "$old" ]; then old=/dev/null; fi
     case "$event" in
-      success|interrupt|switched|exhausted|restarted|unavailable)
+      success|idle|interrupt|switched|monitoring|restarted|unavailable)
         grep -q '"pending":{' "$old" || exit 0 ;;
     esac
     tmp=$(mktemp "$dir/.recovery-log.XXXXXX") || exit 1
     trap 'rm -f "$tmp"' EXIT
     jq -cen --slurpfile old "$old" --arg name "${name:-}" --arg mode "${mode:-}" \
         --arg key "${boot:-}/${hash:-}" --arg event "$event" --argjson ts "$(date +%s)" \
-        -f "$dir/recovery-log.jq" > "$tmp" && mv -f "$tmp" "$logfile"
+        -f "$dir/recovery-log.jq" > "$tmp" && { cmp -s "$old" "$tmp" || mv -f "$tmp" "$logfile"; }
 )
 record() {
     journal "$1" 2>/dev/null || logger -t xkm-reconnect 'Cannot update recovery log' || :
@@ -38,10 +38,10 @@ if [ "${1:-}" = --switched ]; then
 fi
 grep -q '"version":2' "$logfile" 2>/dev/null || record init
 # Fast path for installations without opt-in profiles.
-jq -e 'any(.profiles[]?; .reconnect=="normal" or .reconnect=="persistent")' "$dir/meta.json" >/dev/null 2>&1 || { record interrupt; exit 0; }
+jq -e 'any(.profiles[]?; .reconnect=="normal" or .reconnect=="persistent")' "$dir/meta.json" >/dev/null 2>&1 || { record idle; exit 0; }
 profile=$("$web/profiles.cgi" | sed '1,3d' | jq -ce '
     [.[]|select(.active)] | select(length==1) | .[0] |
-    select(.reconnect=="normal" or .reconnect=="persistent")') || { record interrupt; exit 0; }
+    select(.reconnect=="normal" or .reconnect=="persistent")') || { record idle; exit 0; }
 name=$(printf '%s' "$profile" | jq -r .name)
 case "$name" in ''|before_*|*[!a-zA-Z0-9_-]*) exit 1 ;; esac
 mode=$(printf '%s' "$profile" | jq -r .reconnect)
@@ -155,7 +155,7 @@ while :; do
     if [ -z "$before" ] || [ "$after" != "$before" ] || { [ "$streak" -gt 0 ] && [ "$lastDown" != "$before" ]; }; then
         streak=0
         if [ "$log_failure" = true ]; then record protected; fi
-        if [ "$mode:$attempt" = normal:5 ]; then record exhausted; fi
+        if [ "$mode:$attempt" = normal:5 ]; then record monitoring; fi
         publish protected
         finish hold
     fi
@@ -195,7 +195,7 @@ while :; do
         sleep 3
         continue
     fi
-    if [ "$mode:$attempt" = normal:5 ]; then record exhausted; publish exhausted; finish failed; fi
+    if [ "$mode:$attempt" = normal:5 ]; then record monitoring; publish exhausted; finish failed; fi
     case "$attempt" in
       1) delay=3 ;;
       2|4) delay=5 ;;

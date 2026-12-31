@@ -146,6 +146,8 @@ EOF""")
     assert json.loads(config.read_bytes())["smtp"] == {**settings["smtp"], "enabled":True}
     config.unlink()
     assert api({"routerName":"Дом"})["routerName"]=="Дом"
+    info=api(QUERY_STRING="summary")
+    assert set(info)=={"telegram","smtp","routerName"} and info["routerName"]=="Дом"
     api({"routerName":"bad\\n".replace("\\n","\n")},status=400)
     assert api({"routerName":""})["routerName"]==""
     print("PASS notification settings, HTTPS enforcement, channel isolation and credential redaction")

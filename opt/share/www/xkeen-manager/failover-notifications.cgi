@@ -37,14 +37,15 @@ read_config() {
     fi
 }
 
-# Collapsed summary: read saved switches only. Do not query interfaces or
+# Collapsed summary: saved switches and optional display name only. Do not query interfaces or
 # transmit account names, addresses, tokens or access confirmation codes.
 if [ "${REQUEST_METHOD:-}" = GET ] && [ "${QUERY_STRING:-}" = summary ]; then
     read_config
     headers '200 OK'
     jq -cs '
         def active: type=="object" and .enabled!=false;
-        (.[0] // {}) | {telegram:{enabled:(.telegram|active)},smtp:{enabled:(.smtp|active)}}
+        (.[0] // {}) | {telegram:{enabled:(.telegram|active)},smtp:{enabled:(.smtp|active)}} +
+        (if (.routerName|type)=="string" then {routerName} else {} end)
     ' "$source"
     exit 0
 fi

@@ -469,10 +469,24 @@ dialog .plot17{height:115px}
 .x17 .checkHistory17 small{display:block;font-size:12px}
 .x17 .recoverLog17>div:first-child{display:flex;gap:8px}
 .x17 .recoverLog17 select{flex:1;min-width:0;width:0}
-.recoveryTotals17{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin:16px 0 10px}
+.recoveryTotals17{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;margin:16px 0 10px}
 .recoveryTotals17>div{background:#202833;border-radius:10px;padding:10px 6px;text-align:center;overflow-wrap:anywhere}
 .recoveryTotals17 strong{font-size:22px}
-.recoveryTotals17>div:nth-child(2) strong{color:var(--mint)}
+.recoveryTotals17>div:first-child strong{color:var(--mint)}
+.deviceName17{padding:14px 0;border-bottom:1px solid var(--line);display:grid;gap:6px;grid-template-columns:minmax(0,1fr)}
+.deviceName17 strong{overflow-wrap:anywhere}
+.deviceName17 .row17{justify-content:flex-end}
+.host17{white-space:nowrap}
+.x17 .drawer17 .incidentToggle17{display:grid;width:100%;grid-template-columns:minmax(0,1fr) auto;gap:4px;text-align:left;background:none;border:none;padding:4px 0;white-space:normal}
+.incidentToggle17 small{grid-column:1}
+.incidentToggle17:after{content:'⌄';grid-column:2;grid-row:1/3;align-self:center;color:var(--muted)}
+.incidentToggle17[aria-expanded=true]:after{transform:rotate(180deg)}
+.incidentSteps17>div{display:flex;justify-content:space-between;align-items:baseline;gap:10px;padding:5px 0;font-size:13px;font-variant-numeric:tabular-nums}
+.incidentSteps17>div span:first-child{color:#b5c3d3}
+.incidentSteps17>div span:last-child{text-align:right}
+.incidentSteps17 .incidentTotal17{border-top:1px solid var(--line);margin-top:6px;padding-top:10px;color:var(--mint);font-weight:600}
+.incidentSteps17>small{margin:6px 0}
+@media(max-width:420px){.x17 .drawer17:has(.recoverLog17){padding:16px}.incidentSteps17>div{font-size:12px}}
 .recoverLog17 article{border-top:1px solid var(--line);margin-top:14px;padding-top:14px;overflow-wrap:anywhere}
 .recoverLog17 article>div{margin:5px 0 8px;font-size:14px}
 .recoverLog17 .warn17{color:#ffd184}

@@ -28,8 +28,63 @@ def migrate:
         .version=2
     end;
 
+# A switch closes the live probe burst but the same event remains on watch.
+# Do not assume the last row belongs to the primary: the backup may fail too.
+def watched:
+    .watch as $w |
+    if $w then (.events | map(.name==$w.name and .backupAt==$w.at) | rindex(true)) else null end;
+def stopwatch:
+    watched as $i |
+    if $i!=null then .events[$i].follow="stopped" | .events[$i].stoppedAt=$ts else . end |
+    del(.watch);
+def follow($reserve):
+    watched as $i |
+    if $i==null or .watch.name!=$name or .events[$i].backup!=$reserve then stopwatch
+    elif $ts < .events[$i].backupAt then stopwatch
+    else
+        .events[$i] |= (
+            if $event=="returned" then .follow="returned" | .returnedAt=$ts
+            elif $event=="paused" then .follow="manual"
+            elif $event=="return_failed" then .returnFailedAt=$ts | .follow="watching"
+            else
+                .follow="watching" | .probes+=1 | .lastProbe=$ts |
+                .streak=($ARGS.named.streak // 0) |
+                if $event=="answer" then
+                    .answers+=1 | .firstReply //= $ts |
+                    if .streak==1 then .stableFrom=$ts else . end |
+                    if .streak>=6 then .confirmedAt=$ts else . end
+                else
+                    del(.stableFrom) |
+                    if $event=="probeError" then .errors+=1 else .misses+=1 | .lastMiss=$ts end
+                end
+            end) |
+        if $event=="returned" then del(.watch) else . end
+    end;
+
 ($old[0] // {since:$ts, totals:{}, pending:null, events:[]}) | migrate |
+($ARGS.named.reserve // "") as $reserve |
 if $event=="init" then .
+elif $event=="stopwatch" then stopwatch |
+    if .pending.mode=="off" then close("interrupted") else . end
+elif $event=="backup" then
+    stopwatch |
+    if .pending.name!=$name then
+        close("interrupted") |
+        .totals[$name] //= {incidents:0,restored:0,restarts:0} |
+        .totals[$name].incidents+=1 |
+        .pending={name:$name,mode:$mode,start:null,failed:3,restarts:0}
+    else . end |
+    close("switched") |
+    .events[-1] += {backup:$reserve,backupAt:$ts,follow:$ARGS.named.follow,probes:0,answers:0,misses:0,errors:0} |
+    .watch={name:$name,at:$ts}
+elif $event=="reserveFail" then
+    if .pending.name==$name then
+        .pending.reserveFailedAt=$ts | .pending.reserveFailure=$ARGS.named.reason | .pending.reserveFailures+=1
+    else . end
+elif ($event | IN("answer","miss","probeError","returned","paused","return_failed")) then
+    follow($reserve)
+elif $event=="idle" then
+    if .pending.mode=="off" then . else close("interrupted") end
 elif $event=="switched" then
     if .pending.name==$name then close("switched") else . end
 elif $event=="interrupt" then close("interrupted")
@@ -49,8 +104,10 @@ else
         .pending.failed+=1 |
         .pending.status=(if $event=="protected" then "protected" else "retrying" end)
     elif $event=="restarted" and .pending!=null then
-        .pending.restarts+=1 | .totals[$name].restarts+=1
+        .pending.restartAt=$ts | .pending.restarts+=1 | .totals[$name].restarts+=1
     elif $event=="success" then close("restored")
+    # The restart budget is exhausted, but probes and failover continue.
+    elif $event=="monitoring" and .pending then .pending.status="exhausted"
     elif $event=="exhausted" then close("exhausted")
     else . end
 end
