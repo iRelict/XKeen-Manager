@@ -1,4 +1,4 @@
-# Hysteria 2 в XKeen Manager 2.2.1
+# Hysteria 2 в XKeen Manager 2.3.1
 
 В мастере первого запуска или в разделе «Добавить профиль» вставьте одну ссылку
 `hysteria2://` или `hy2://`. Можно загрузить JSON Xray с одним выходом Hysteria 2.

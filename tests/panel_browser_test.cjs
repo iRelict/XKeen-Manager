@@ -746,45 +746,85 @@ async function run(browser) {
             assert.equal(await usage.locator('.plot17>div').count(),count);
             assert.equal(await page.locator('#profiles tr').first().locator('[data-traffic-profile] div').last().textContent(),await usage.locator('.number17').textContent());
         };
-        await checkPeriod('today',1,'27.12.2026',14);
-        await checkPeriod('week',3,'21.12.2026',2);
+        await checkPeriod('today',1,'27.12.2026',24);
+        await checkPeriod('week',3,'21.12.2026',7);
         assert.equal(await usage.locator('option[value=last7]').textContent(),en?'Last 7 days':'Последние 7 дней');
-        await checkPeriod('last7',3,'21.12.2026',2);
-        await checkPeriod('month',6,'01.12.2026',24);
-        assert.equal(await usage.locator('.no-sample17').count(),21);
-        await checkPeriod('last30',10,'28.11.2026',28);
-        await checkPeriod('total',10,'30.11.2026',4);
+        await checkPeriod('last7',3,'21.12.2026',7);
+        await checkPeriod('month',6,'01.12.2026',31);
+        assert.equal(await usage.locator('.no-sample17').count(),24);
+        assert.equal(await usage.locator('.plot17 .future17').count(),4);
+        await checkPeriod('last30',10,'28.11.2026',30);
+        await checkPeriod('total',10,'30.11.2026',28);
+        const old=responses['traffic.cgi'];
+        const {days,profiles}=old;
+        const four=Object.fromEntries([28,29,30,31].map(d=>['2026-12-'+d,{down:d-27,up:0}]));
+        const yearEnd={...old,date:'2026-12-31',weekStart:'2026-12-28',last7Start:'2026-12-25',last30Start:'2026-12-02',
+                       days:four,profiles:{A:{...profiles.A,days:four,week:profiles.A.total,last7:profiles.A.total,month:profiles.A.total}}};
+        responses['traffic.cgi']=yearEnd;
+        await page.evaluate(()=>window.refreshTrafficNow());
+        const checkScale=async(value,start,end,n,first)=>{
+            await checkPeriod(value,10,start,n);
+            assert.equal(await usage.locator('.usage-dates17 span').textContent(),start+' – '+end);
+            const columns=await usage.locator('.plot17>div').evaluateAll(cols=>cols.map(c=>[c.title.slice(0,5),c.childElementCount]));
+            assert.deepEqual(columns.filter(c=>c[1]).map(c=>c[0]),['28.12','29.12','30.12','31.12']);
+            assert.equal(columns.findIndex(c=>c[1]),first);
+            assert.equal(columns[0][0],start.slice(0,5));
+            assert.equal(columns.at(-1)[0],end.slice(0,5));
+            const ticks=await usage.locator('.usage-axis17 span').allTextContents();
+            assert.equal(ticks.length,n);
+            assert.equal(ticks[0],start.slice(0,5));
+            assert.equal(ticks.at(-1),end.slice(0,5));
+            if(n<=7)assert.deepEqual(ticks,columns.map(c=>c[0]));
+            assert(await usage.locator('.history17').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+            const positions=await usage.locator('.usage-axis17 span').evaluateAll(ticks=>ticks.filter(t=>t.textContent).map(t=>{
+                const r=document.createRange();r.selectNodeContents(t);
+                const {left,right}=r.getBoundingClientRect();return {left,right};
+            }));
+            assert(positions.every((p,i)=>!i||positions[i-1].right<p.left),'Traffic date labels must not overlap');
+        };
+        await checkScale('week','28.12.2026','03.01.2027',7,0);
+        assert.equal(await usage.locator('.plot17 .future17').count(),3);
+        await checkScale('last7','25.12.2026','31.12.2026',7,3);
+        assert.equal(await usage.locator('.no-sample17').count(),3);
+        await checkScale('month','01.12.2026','31.12.2026',31,27);
+        await checkScale('last30','02.12.2026','31.12.2026',30,26);
+        await checkScale('total','28.12.2026','31.12.2026',4,0);
+        responses['traffic.cgi']=old;
+        await page.evaluate(()=>window.refreshTrafficNow());
         if (width===1360 && enabled) {
-            const old=responses['traffic.cgi'];
-            const {days,profiles}=old;
             responses['traffic.cgi']={...old,days:{'2026-12-26':days['2026-12-26'],'2026-12-27':days['2026-12-27']},
                 profiles:{A:{...profiles.A,month:profiles.A.week,total:profiles.A.week}}};
             await page.evaluate(()=>window.refreshTrafficNow());
-            await checkPeriod('week',3,'21.12.2026',2);
-            assert.equal(await usage.locator('.no-sample17').count(),0);
-            await checkPeriod('month',3,'01.12.2026',2);
+            await checkPeriod('week',3,'21.12.2026',7);
+            assert.equal(await usage.locator('.no-sample17').count(),5);
+            await checkPeriod('month',3,'01.12.2026',31);
             assert.equal(await usage.locator('.usage-dates17 small').textContent(),'Данные с 26.12.2026');
             await checkPeriod('total',3,'26.12.2026',2);
-            const four={'2026-12-29':days['2026-12-27'],'2026-12-27':days['2026-12-27'],
-                '2026-12-28':days['2026-12-27'],'2026-12-26':days['2026-12-26']};
-            responses['traffic.cgi']={...old,date:'2026-12-29',days:four,profiles:{A:{...profiles.A,month:{down:5,up:0}}}};
+            responses['traffic.cgi']={...old,date:'2028-02-02',days:{},profiles:{A:{month:{down:0,up:0}}}};
             await page.evaluate(()=>window.refreshTrafficNow());
-            await checkPeriod('month',5,'01.12.2026',4);
-            assert.deepEqual(await usage.locator('.short-axis17 span').allTextContents(),['26.12','27.12','28.12','29.12']);
-            const positions=await usage.locator('.plot17>div').evaluateAll(cols=>cols.map(c=>[c.title.slice(0,5),c.getBoundingClientRect().left]));
-            assert.deepEqual(positions.map(([date])=>date),['26.12','27.12','28.12','29.12']);
-            assert(positions.every((p,i)=>!i||positions[i-1][1]<p[1]));
+            await checkPeriod('month',0,'01.02.2028',29);
+            assert.equal(await usage.locator('.plot17>div>div').count(),0);
+            assert.equal(await usage.locator('.plot17 .future17').count(),27);
+            responses['traffic.cgi']={...old,days:{'2026-09-10':{down:9,up:0},'2026-12-27':{down:1,up:0}}};
+            await page.evaluate(()=>window.refreshTrafficNow());
+            await checkPeriod('total',10,'10.09.2026',4);
+            assert.equal(await usage.locator('.no-sample17').count(),2);
+            assert.deepEqual(await usage.locator('.usage-axis17 span').allTextContents(),['09.2026','10.2026','11.2026','12.2026']);
             const history={'2026-12-28':{down:90,up:0},'2026-12-29':{down:1,up:1},'2027-01-04':{down:2,up:1}};
             responses['traffic.cgi']={...old,date:'2027-01-04',weekStart:'2027-01-04',last7Start:'2026-12-29',days:history,
                 profiles:{A:{...profiles.A,days:history,week:{down:2,up:1},last7:{down:3,up:2}}}};
             await page.evaluate(()=>window.refreshTrafficNow());
-            await checkPeriod('week',3,'04.01.2027',1);
+            await checkPeriod('week',3,'04.01.2027',7);
             await checkPeriod('last7',5,'29.12.2026',7);
             await usage.getByRole('button',{name:/Статистика/}).click();
             const daily=page.locator('.days17');
             await daily.locator('table').waitFor();
             for(const profile of ['', 'A']){
                 await daily.locator('select').first().selectOption(profile);
+                await daily.locator('select').last().selectOption('week');
+                assert.equal(await daily.locator('.plot17>div').count(),7);
+                assert.equal(await daily.locator('.plot17 .future17').count(),6);
+                await daily.locator('select').last().selectOption('last7');
                 const rows=await daily.locator('table').innerText();
                 assert.match(rows,/2026-12-29/);
                 assert.doesNotMatch(rows,/2026-12-28/);
@@ -797,7 +837,8 @@ async function run(browser) {
                 await daily.locator('.period-link17').last().click();
                 assert.match(await daily.locator('table').innerText(),/2026-12-28/);
                 assert.doesNotMatch(await daily.locator('table').innerText(),/2027-01-04/);
-                assert.equal(await daily.locator('.plot17>div').count(),4);
+                assert.equal(await daily.locator('.plot17>div').count(),31);
+                assert.equal(await daily.locator('.plot17>div>div').count(),2);
                 await daily.locator('select').last().selectOption('last7');
             }
             await page.keyboard.press('Escape');
@@ -1075,7 +1116,9 @@ async function run(browser) {
 
     const updatePage=origin+'index.html?xkm-language=ru';
     const notice=page.locator('section.release17').first();
-    const testRelease={tag_name:'v2.2.2',digest:'sha256:'+'a'.repeat(64),body:'## Изменения\n\n- **VPN**\n- <img> Исправления'};
+    const currentTag=fs.readFileSync(path.join(www,'index.html'),'utf8').match(/class="manager-version">v(\d+)\./)[1];
+    const futureTag=patch=>'v'+(Number(currentTag)+1)+'.0.'+patch;
+    const testRelease={tag_name:futureTag(0),digest:'sha256:'+'a'.repeat(64),body:'## Изменения\n\n- **VPN**\n- <img> Исправления'};
     responses['update.cgi?daily']=testRelease;
     await page.goto(updatePage);
     await notice.waitFor();
@@ -1090,21 +1133,21 @@ async function run(browser) {
     await page.reload();
     await page.waitForTimeout(300);
     assert.equal(await notice.isVisible(),false);
-    testRelease.tag_name='v2.2.3';
+    testRelease.tag_name=futureTag(1);
     await page.reload();
     await notice.getByText('Пропустить версию').click();
     await page.reload();
     await page.waitForTimeout(300);
     assert.equal(await notice.isVisible(),false);
     assert.equal(sent.filter(([file])=>file==='update.cgi').length,0);
-    testRelease.tag_name='v2.2.4';
+    testRelease.tag_name=futureTag(2);
     responses['update.cgi']={job:'test-id'};
     responses['update.cgi?status']={job:'test-id',stage:'rolledback'};
     await page.reload();
     await notice.locator('.primary').click();
     await page.locator('dialog[open] button.primary').last().click();
     await notice.getByText(/Предыдущая версия восстановлена/).waitFor();
-    assert.deepEqual(sent.filter(([file])=>file==='update.cgi'),[['update.cgi',{tag:'v2.2.4',digest:'a'.repeat(64),confirmed:true}]]);
+    assert.deepEqual(sent.filter(([file])=>file==='update.cgi'),[['update.cgi',{tag:futureTag(2),digest:'a'.repeat(64),confirmed:true}]]);
     responses['update.cgi?daily']={tag_name:'v1.7.0'};
     console.log('PASS release notes, defer, skip, explicit consent and rollback');
 

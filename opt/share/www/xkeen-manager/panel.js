@@ -37,71 +37,84 @@ const chartBox=node('div','history17');
 const usageLine=node('div','usage-line17'),spanDates=node('div','usage-dates17');
 usageLine.append(stats,spanDates);
 flow.append(meter,usageLine,ratio,breakdown,chartBox);
-function periodStart(data,range){
- if(range==='today')return data.date;
- if(range==='week')return data.weekStart;
- if(range==='last7')return data.last7Start;
- if(range==='last30')return data.last30Start;
- if(range==='archive')return data.archiveStart;
- if(range==='month')return data.date.slice(0,8)+'01';
- return Object.keys(data.days||{}).sort()[0];
+// Use calendar days from the router, independently of browser timezone and DST.
+const dayMs=86400000;
+const dayKey=ms=>new Date(ms).toISOString().slice(0,10);
+function calendarPeriod(date,weekly){
+ const at=new Date(date);
+ const first=weekly?+at-((at.getUTCDay()+6)%7)*dayMs:Date.UTC(at.getUTCFullYear(),at.getUTCMonth(),1);
+ const next=weekly?first+7*dayMs:Date.UTC(at.getUTCFullYear(),at.getUTCMonth()+1,1);
+ return {start:dayKey(first),end:dayKey(next-dayMs),length:(next-first)/dayMs};
+}
+function usageRange(data,range,source=data){
+ const end=data.date;
+ if(range==='week'||range==='month')return calendarPeriod(end,range==='week');
+ if(range==='today')return {start:end,end};
+ if(range==='last7')return {start:data.last7Start,end};
+ if(range==='last30')return {start:data.last30Start,end};
+ return {start:Object.keys(source?.days||{}).sort()[0],end};
 }
 function periodCaption(data,range){
  spanDates.replaceChildren();
  if(!data?.date)return;
  const format=d=>d.split('-').reverse().join('.');
- const start=periodStart(data,range),end=data.date;
- const first=Object.keys(data.days||{}).sort()[0];
+ const {start,end}=usageRange(data,range);
  if(!start)return;
  const dates=start===end?format(end):format(start)+' – '+format(end);
  spanDates.append(node('span','',dates));
+ const first=Object.keys(data.days||{}).sort()[0];
  if(first && first>start && first<=end)
   spanDates.append(node('small','',text('Данные с ','Data since ')+format(first)));
 }
-function drawUsage(box,data,source,range){
+function drawUsage(box,data,source,range,bounds){
  box.replaceChildren();
  if(!data?.date)return;
- const hourly=range==='today',values=(hourly?source?.hours:source?.days)||{};
- let dates;
- if(hourly)dates=Array.from({length:24},(_,i)=>String(i).padStart(2,'0'));
- else if(range==='total')dates=Object.keys(values).sort();
- else {
-  const start=Date.parse(periodStart(data,range)),end=Date.parse(data.date);
-  dates=[];
-  for(let d=start;d<=end && dates.length<31;d+=86400000)
-   dates.push(new Date(d).toISOString().slice(0,10));
+ const {start,end}=bounds||usageRange(data,range,source);
+ const hourly=range==='today',monthly=range==='total'&&Date.parse(end)-Date.parse(start)>=62*dayMs;
+ const dates=[],empty=text('Нет данных за период','No samples for this period');
+ let values=(hourly?source?.hours:source?.days)||{};
+ if(hourly){
+  for(let i=0;i<24;i++)dates.push(String(i).padStart(2,'0'));
+ }else if(monthly){
+  // Keep long histories legible without collapsing gaps between recorded months.
+  values=Object.fromEntries(usagePeriods(values,end,false).map(g=>[g.start,g]));
+  const month=new Date(start.slice(0,8)+'01');
+  for(;month<=Date.parse(end);month.setUTCMonth(month.getUTCMonth()+1))dates.push(dayKey(month));
+ }else{
+  const until=Date.parse(end);
+  for(let d=Date.parse(start);d<=until;d+=dayMs)dates.push(dayKey(d));
  }
- // Keep calendar gaps between samples, but do not reserve columns before recording began.
- const first=dates.findIndex(k=>values[k]!=null);
- if(first>0)dates=dates.slice(first);
+ if(!dates.length){box.textContent=empty;return}
  const sums=dates.map(k=>(values[k]?.down||0)+(values[k]?.up||0));
  const max=sums.reduce((a,b)=>Math.max(a,b),0);
- if(!max){box.textContent=text('Нет данных за период','No samples for this period');return}
- const plot=node('div','plot17'),axis=node('div','between17');
- const label=k=>hourly?k+':00':k.split('-').reverse().join('.');
+ const plot=node('div','plot17'),axis=node('div','usage-axis17');
+ const label=k=>hourly?k+':00':(monthly?k.slice(0,7):k).split('-').reverse().join('.');
  const bytes=n=>{let i=0;while(n>=1000&&i<4){i++;n/=1000}return n.toLocaleString(xkmLocale(),{maximumFractionDigits:2})+' '+xkmT(['b','kb','mb','gb','tb'][i])};
+ const last=dates.length-1,steps=monthly?2:4;
+ const ticks=new Set(Array.from({length:steps+1},(_,i)=>Math.round(i*last/steps)));
+ const compact=dates.length<=(monthly?4:7);
  dates.forEach((k,i)=>{
-  const col=node('div'),bar=node('div');
-  col.title=label(k)+(values[k]?'  ↓ '+bytes(values[k].down)+'  ↑ '+bytes(values[k].up):' —');
-  if(!hourly&&!values[k]){
-   col.className='no-sample17';
-   col.title=label(k)+text(' · Нет данных',' · No data');
-  }
-  if(sums[i]){
+  const future=!hourly&&k>data.date;
+  const col=node('div',future?'future17':values[k]?'':'no-sample17');
+  col.title=label(k)+(future?text(' · Предстоящий день',' · Upcoming day'):values[k]?
+   '  ↓ '+bytes(values[k].down)+'  ↑ '+bytes(values[k].up):text(' · Нет данных',' · No data'));
+  if(!future&&sums[i]){
+   const bar=node('div');
    bar.style.height=Math.max(3,100*sums[i]/max)+'%';
    bar.style.background='linear-gradient(to top,#64dec0 '+100*values[k].down/sums[i]+'%,#93bcff 0)';
    col.append(bar);
   }
   plot.append(col);
+  const tick=node('span',future?'future17':'');
+  if(compact||ticks.has(i)){
+   tick.textContent=monthly?label(k):label(k).slice(0,5);
+   if(!compact&&i===0)tick.classList.add('first17');
+   if(!compact&&i===last)tick.classList.add('last17');
+  }
+  axis.append(tick);
  });
- if(dates.length<=4){
-  // Align each short label with its bar, starting in the leftmost slot.
-  axis.className='short-axis17';
-  plot.style.width=axis.style.width=dates.length*25+'%';
-  for(const k of dates)axis.append(node('span','',hourly?label(k):label(k).slice(0,5)));
- }else{
-  for(const k of [dates[0],dates[Math.floor(dates.length/2)],dates.at(-1)])axis.append(node('span','',label(k)));
- }
+ if(monthly)box.append(node('small','',text('По месяцам','Monthly totals')));
+ if(!dates.some(k=>values[k]))plot.dataset.empty=empty;
  box.append(plot,axis);
 }
 dashboard.append(connection,flow);
@@ -1117,16 +1130,12 @@ async function sample17(){
 active17();sample17();setInterval(time17,1000);setInterval(sample17,5000);
 document.addEventListener('xkm:tab',e=>{if(e.detail==='vpn')sample17()});
 document.addEventListener('visibilitychange',()=>{if(document.hidden){last=null}else sample17()});
-// Calendar arithmetic uses the router's date, independent of browser timezone.
 function usagePeriods(days,today,weekly){
- const groups=new Map(),day=86400000;
+ const groups=new Map();
  for(const [date,value] of Object.entries(days)){
   if(date>today||!/^\d{4}-\d{2}-\d{2}$/.test(date))continue;
-  const at=new Date(date);
-  const first=weekly?+at-((at.getUTCDay()+6)%7)*day:Date.UTC(at.getUTCFullYear(),at.getUTCMonth(),1);
-  const next=weekly?first+7*day:Date.UTC(at.getUTCFullYear(),at.getUTCMonth()+1,1);
-  const start=new Date(first).toISOString().slice(0,10),end=new Date(next-day).toISOString().slice(0,10);
-  if(!groups.has(start))groups.set(start,{start,end,down:0,up:0,count:0,length:(next-first)/day});
+  const period=calendarPeriod(date,weekly),start=period.start;
+  if(!groups.has(start))groups.set(start,{...period,down:0,up:0,count:0});
   const group=groups.get(start);
   group.down+=value.down||0;group.up+=value.up||0;group.count++;
  }
@@ -1185,12 +1194,11 @@ const statistics=action(T('Статистика','Statistics'),async()=>{
   }
   const hourly=range.value==='today',archive=range.value==='archive';
   const days={...(hourly?source?.hours:source?.days)};
-  const start=archive?selected.start:periodStart(data,range.value);
-  const end=archive&&selected.end<data.date?selected.end:data.date;
+  const bounds=archive?selected:usageRange(data,range.value,source);
   const plot=node('div','history17');
-  drawUsage(plot,archive?{...data,date:end,archiveStart:start}:data,source,range.value);body.append(plot);
+  drawUsage(plot,data,source,range.value,bounds);body.append(plot);
   header(hourly?T('Час','Hour'):T('Дата','Date'));
-  const dates=Object.keys(days).filter(d=>hourly||range.value==='total'||(d>=start&&d<=end)).sort().reverse();
+  const dates=Object.keys(days).filter(d=>hourly||(d>=bounds.start&&d<=bounds.end&&d<=data.date)).sort().reverse();
   const total=dates.reduce((s,d)=>[s[0]+days[d].down,s[1]+days[d].up],[0,0]);
   if(hourly){
    const today=source?.days?.[data.date]||source?.today;

@@ -1,6 +1,6 @@
-# XKeen Manager v2.2.1-rc.1
+# XKeen Manager v2.3.1-rc.1
 
-[Установка](#установка-и-обновление) · [Скриншоты](#скриншоты) · [Инструкция](INSTALL.md) · [Релиз 2.2.1-rc.1](RELEASE_NOTES.md) · [Форум Keenetic](https://forum.keenetic.ru/topic/31891-xkeen-manager-%E2%80%94-%D0%BF%D1%80%D0%BE%D1%81%D1%82%D0%BE%D0%B9-%D0%B2%D0%B5%D0%B1-%D0%B8%D0%BD%D1%82%D0%B5%D1%80%D1%84%D0%B5%D0%B9%D1%81-%D0%B4%D0%BB%D1%8F-%D1%83%D0%BF%D1%80%D0%B0%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D1%8F-xkeen-%D0%BD%D0%B0-keenetic-netcraze/) · [English](README.en.md)
+[Установка](#установка-и-обновление) · [Скриншоты](#скриншоты) · [Инструкция](INSTALL.md) · [Релиз 2.3.1-rc.1](RELEASE_NOTES.md) · [Форум Keenetic](https://forum.keenetic.ru/topic/31891-xkeen-manager-%E2%80%94-%D0%BF%D1%80%D0%BE%D1%81%D1%82%D0%BE%D0%B9-%D0%B2%D0%B5%D0%B1-%D0%B8%D0%BD%D1%82%D0%B5%D1%80%D1%84%D0%B5%D0%B9%D1%81-%D0%B4%D0%BB%D1%8F-%D1%83%D0%BF%D1%80%D0%B0%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D1%8F-xkeen-%D0%BD%D0%B0-keenetic-netcraze/) · [English](README.en.md)
 
 **XKeen Manager** — веб-панель для управления XKeen и Xray на роутерах Keenetic и Netcraze. В браузере можно добавить VPN-профиль, проверить соединение и выбрать, какие сайты открывать через VPN. Для повседневной настройки не нужно править JSON вручную.
 
@@ -12,7 +12,7 @@
 
 **Понадобятся** Entware, установленный XKeen с ядром Xray и SSH-доступ к Entware под `root`. Подойдёт и свежая установка XKeen со штатными заготовками конфигурации. Сначала [сохраните настройки роутера и XKeen](INSTALL.md#перед-запуском) и [проверьте свободное место](INSTALL.md#базы-при-установке-и-обновлении).
 
-Для проверки **2.2.1-rc.1** используйте комплект файлов этой сборки. Если архив уже на роутере, [сверьте SHA-256 и распакуйте его](INSTALL.md#установка-из-архива). В каталоге с `install.sh` выполните
+Для проверки **2.3.1-rc.1** используйте комплект файлов этой сборки. Если архив уже на роутере, [сверьте SHA-256 и распакуйте его](INSTALL.md#установка-из-архива). В каталоге с `install.sh` выполните
 
 ```sh
 sh install.sh auto
@@ -113,7 +113,7 @@ sh install.sh auto
 
 Если попробовали панель на другом роутере, поделитесь результатом [на форуме Keenetic](https://forum.keenetic.ru/topic/31891-xkeen-manager-%E2%80%94-%D0%BF%D1%80%D0%BE%D1%81%D1%82%D0%BE%D0%B9-%D0%B2%D0%B5%D0%B1-%D0%B8%D0%BD%D1%82%D0%B5%D1%80%D1%84%D0%B5%D0%B9%D1%81-%D0%B4%D0%BB%D1%8F-%D1%83%D0%BF%D1%80%D0%B0%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D1%8F-xkeen-%D0%BD%D0%B0-keenetic-netcraze/) или [в GitHub Issues](https://github.com/iRelict/XKeen-Manager/issues). Укажите модель, версии ПО, шаги и текст ошибки. Удалите из сообщения адреса, ключи и токены. Не прикладывайте файл экспорта.
 
-[Новое в 2.2.1-rc.1](RELEASE_NOTES.md) · [История изменений](CHANGELOG.md) · [Локальные проверки](INSTALL.md#локальные-проверки)
+[Новое в 2.3.1-rc.1](RELEASE_NOTES.md) · [История изменений](CHANGELOG.md) · [Локальные проверки](INSTALL.md#локальные-проверки)
 
 ## Лицензия
 

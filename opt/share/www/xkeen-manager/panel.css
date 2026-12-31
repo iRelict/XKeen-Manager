@@ -40,7 +40,6 @@ body.x17{--bg:#0d1015;--surface:#161a21;--line:#282e38;--mint:#68e4c1;--muted:#a
 .usage-line17 .number17{margin:0}
 .usage-dates17{display:grid;gap:2px;font-size:14px;color:#c2d3e4;font-variant-numeric:tabular-nums}
 .usage-dates17 small{color:#a6bad1;font-size:12px}
-.plot17 .no-sample17{background:repeating-linear-gradient(135deg,transparent 0 5px,#a6bad110 5px 6px)}
 .number17{font-size:32px;font-weight:600;letter-spacing:-1px;line-height:1.3;margin:16px 0;overflow-wrap:anywhere}
 .hero17 .muted17{color:#bdd1d3;flex-wrap:wrap;font-size:14px;overflow-wrap:anywhere}
 .pill17,.count17,.diff17{border-radius:6px;padding:3px 8px;font-size:12px;background:#223d39;color:var(--mint);font-weight:500;letter-spacing:0}
@@ -331,14 +330,20 @@ body.x17{--bg:#0d1015;--surface:#161a21;--line:#282e38;--mint:#68e4c1;--muted:#a
 .foreign17{opacity:.48;pointer-events:none}
 #routingDialog .routing-save:disabled{opacity:.44!important;background:#313843!important;color:#bdc8d6!important;cursor:default}
 .xkm-ad-stats:not([hidden]){display:flex}
-.history17{min-width:0;color:#a6bad1;font-size:12px;width:100%}
-.short-axis17{display:flex;text-align:center;margin-top:3px}
-.short-axis17>span{flex:1}
-.plot17{display:flex;height:58px;align-items:stretch;border-bottom:1px solid #495568}
-.plot17>div{flex:1;display:flex;align-items:end;justify-content:center}
+.history17{min-width:0;color:#a6bad1;font-size:12px;width:100%;font-variant-numeric:tabular-nums;container-type:inline-size}
+.plot17,.usage-axis17{display:flex}
+.plot17{position:relative;height:58px;align-items:stretch;border-bottom:1px solid #495568;margin-top:6px}
+.plot17>div,.usage-axis17>span{flex:1 1 0;min-width:0;display:flex;justify-content:center;align-items:end}
 .plot17>div:hover{background:#ffffff14}
 .plot17>div>div{width:85%;max-width:38px;border-radius:3px 3px 0 0}
-.history17 .between17{display:flex;justify-content:space-between;margin-top:3px}
+.plot17[data-empty]:after{content:attr(data-empty);position:absolute;inset:0;display:grid;place-items:center;pointer-events:none}
+.usage-axis17{margin-top:7px;white-space:nowrap}
+.usage-axis17>span{position:relative}
+.usage-axis17>span:before{content:"";position:absolute;left:50%;top:-7px;height:4px;width:1px;background:#495568}
+.usage-axis17 .first17{justify-content:flex-start}
+.usage-axis17 .last17{justify-content:flex-end}
+.usage-axis17 .future17{color:#8896aa}
+@container(max-width:290px){.usage-axis17{font-size:10px}}
 dialog .plot17{height:115px}
 
 /* HTTPS certificate instructions share the settings drawer's theme. */

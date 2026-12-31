@@ -66,6 +66,9 @@ function checker(locale) {
         assert.match(await check('v2.2.1','v1.7.2'),newer);
         assert.match(await check('v2.2.1','v2.2.1-rc.1'),newer);
         assert.match(await check('v2.2.1','v2.2.1'),none);
+        assert.match(await check('v2.2.1','v2.3.1-rc.1'),none);
+        assert.match(await check('v2.3.1','v2.3.1-rc.1'),newer);
+        assert.match(await check('v2.3.1','v2.3.1'),none);
         const invalid=locale==='en'?/determine the version/:/определить версию/;
         for (const data of [{},'v1.8.0-rc.2','v2.0.0/../','v1.2','v1.01.4',{tag_name:'v2.0.0',draft:true},
                 {tag_name:'v3.0.0',prerelease:true}, {tag_name:'v1.7.9007199254740992'}]) {
