@@ -137,7 +137,12 @@ drawer.addEventListener('click',e=>{
  if(outsideDown&&onBackdrop(e))drawer.close();
  outsideDown=false;
 });
-drawer.addEventListener('close',()=>{if(!drawer.open&&opened?.tagName==='DETAILS')opened.open=false});
+drawer.addEventListener('close',()=>{
+ if(drawer.open)return;
+ if(opened?.tagName==='DETAILS')opened.open=false;
+ // A direct close from the outage log also ends the parent editing session.
+ if(fail.open)fail.open=false;
+});
 function tile(i,label,content,subtitle){
  const b=action('',()=>openDrawer(label,content),'tile17'),t=node('span','',label);
  t.append(subtitle);b.append(icon(glyphs[i]),t,icon('M9 6l6 6-6 6'));return b;
@@ -188,6 +193,17 @@ function showChannels(){
 new MutationObserver(showChannels).observe(notify,{attributes:true,attributeFilter:['data-channels']});
 showChannels();
 notify.remove();fail.remove();
+const outageTitle=text('Журнал сбоев VPN','VPN outage log');
+const outageButton=action('',()=>{
+ // Leave the detached form open so Back preserves the unsaved VPN selection.
+ log17(fail.dataset.primary||'',()=>{
+  openDrawer(xkmT('failover_title'),fail);
+  outageButton.focus({preventScroll:true});
+ });
+},'profileOption17 outageButton17');
+outageButton.append(icon('M3 12a9 9 0 1 1 2.64 6.36M3 5v7h7M12 7v5l3 2'),
+ node('strong','',outageTitle),icon('M9 6l6 6-6 6'));
+q('form',fail).before(outageButton);
 const restartTitle=text('Перезапуск Xray при сбое','Xray restart on failure');
 function restartSettings17(){
  const recoveryPane=node('div','actions17 profileForm17 recoveryPane17');
@@ -740,7 +756,7 @@ function editRow(row,p){
   '3 rounds of 3 requests. Test sites and downloads without switching VPNs. About 1.6 MiB.')),info);
  history.append(table);
  history.prepend(
-  option(action('',()=>log17(p.name,()=>show(2)),'historyButton17'),text('Сбои и восстановление','Outages and recovery'),
+  option(action('',()=>log17(p.name,()=>show(2),true),'historyButton17'),text('Сбои и восстановление','Outages and recovery'),
   text('Что происходило при обрывах этого VPN, пока он был подключён.','What happened when this VPN lost its connection.')));
  show(0);
 }
@@ -1191,7 +1207,7 @@ const statistics=action(T('Статистика','Statistics'),async()=>{
 },'plain17');
 flow.append(statistics);
 
-function log17(selected='',back){
+function log17(selected,back,single=false){
  const host=node('div','prefs17'),panel=node('div','recoverLog17'),tools=node('div'),pick=node('select'),list=node('div');
  const updated=node('small','muted17 logRefresh17');
  updated.role='status';
@@ -1199,7 +1215,7 @@ function log17(selected='',back){
  const reload=T('Обновить','Refresh'),refresh=action(reload,load);
  tools.append(pick,refresh);panel.append(tools,updated,list);
  host.append(panel);
- openDrawer(T('Журнал сбоев VPN','VPN outage log'),host,back||settings);
+ openDrawer(outageTitle,host,back);
  const stamp=s=>new Date(s*1000).toLocaleString(lang,{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false});
  const titleOf=id=>profiles.find(p=>p.name===id)?.title||data.profiles?.find(p=>p.name===id)?.title||id;
  const span=(a,b)=>a!=null&&b!=null&&b>=a?duration(b-a):'—';
@@ -1290,12 +1306,12 @@ function log17(selected='',back){
    const [history,rows]=await Promise.all([request17('recovery-log.cgi',undefined,AbortSignal.timeout(15000)),readProfiles()]);
    if(!panel.isConnected)return;
    const known=new Set(history.events.map(e=>e.name));
-   profiles=rows.filter(p=>back?p.name===selected:known.has(p.name)||['normal','persistent'].includes(p.reconnect)||p.active);
-   for(const p of history.profiles||[])if(known.has(p.name)&&!profiles.some(r=>r.name===p.name)&&(!back||selected===p.name))profiles.push(p);
+   profiles=rows.filter(p=>p.name===selected||(!single&&(p.name===fail.dataset.primary||known.has(p.name)||['normal','persistent'].includes(p.reconnect)||p.active)));
+   for(const p of history.profiles||[])if(known.has(p.name)&&!profiles.some(r=>r.name===p.name)&&(!single||selected===p.name))profiles.push(p);
    data=history;
    if(!profiles.some(p=>p.name===selected))selected=(profiles.find(p=>p.active)||profiles[0])?.name||'';
    pick.replaceChildren(...profiles.map(p=>new Option(p.title||p.name,p.name)));
-   pick.hidden=!!back||!profiles.length;
+   pick.hidden=single||!profiles.length;
    pick.value=selected;
    render();
    const current=signature();
@@ -1651,8 +1667,7 @@ function settings(){
  ])details.append(node('p','',T(ru,en)));
  panel.append(details);
  const tools=node('div','tools17');
- tools.append(action(T('Журнал сбоев VPN','VPN outage log'),()=>log17()),
-  action(restartTitle,restartSettings17),action(T('Перезагрузить панель','Reload panel'),reload17,'reloadPanel17'));
+ tools.append(action(restartTitle,restartSettings17),action(T('Перезагрузить панель','Reload panel'),reload17));
  panel.append(tools);
  openDrawer(pref.title,panel);
 }

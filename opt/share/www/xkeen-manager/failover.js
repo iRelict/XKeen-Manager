@@ -123,6 +123,7 @@
 
     function showStatus({config, status}) {
         saved = config;
+        panel.dataset.primary = config.primary || '';
         panel.dataset.strategy = config.strategy || 'fixed';
         publishStatus(status);
         panel.dataset.enabled = String(config.enabled);

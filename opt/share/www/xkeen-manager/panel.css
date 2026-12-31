@@ -425,7 +425,9 @@ dialog .plot17{height:115px}
 .profileForm17 .muted17{margin:0;line-height:1.45}
 .x17 .drawer17 .recoveryPane17{grid-template-columns:minmax(0,1fr)}
 .recoveryPane17 [role=status]:empty{display:none}
-.x17 .tools17 .reloadPanel17{grid-column:1/-1}
+.x17 .drawer17 button.outageButton17{gap:10px;background:#1a302f;border-color:#30534b}
+.x17 .drawer17 button.outageButton17:hover{background:#203d39}
+.outageButton17 strong{flex:1;min-width:0}
 .x17 .drawer17 .xkm-failover-fields .failOption17{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0}
 .x17 .drawer17 .failOption17 .xkm-failover-toggle{flex:0 0 auto;min-width:106px;padding:8px 10px}
 .x17 .drawer17 .failOption17 .xkm-failover-toggle:disabled{opacity:.55}
