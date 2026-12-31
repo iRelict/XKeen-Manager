@@ -139,7 +139,7 @@ drawer.addEventListener('click',e=>{
 });
 drawer.addEventListener('close',()=>{if(!drawer.open&&opened?.tagName==='DETAILS')opened.open=false});
 function tile(i,label,content,subtitle){
- const b=action('',()=>openDrawer(label,content),'tile17'),t=node('span','',label);
+ const b=action('',()=>content===fail?openFailover17():openDrawer(label,content),'tile17'),t=node('span','',label);
  t.append(subtitle);b.append(icon(glyphs[i]),t,icon('M9 6l6 6-6 6'));return b;
 }
 const failText=node('small'),noteText=node('small');
@@ -188,6 +188,90 @@ function showChannels(){
 new MutationObserver(showChannels).observe(notify,{attributes:true,attributeFilter:['data-channels']});
 showChannels();
 notify.remove();fail.remove();
+const switching=node('div','switching17'),failTabs=node('div','profileTabs17 failTabs17');
+const recoveryPane=node('div','actions17 profileForm17 recoveryPane17');
+switching.append(...all(':scope > :not(summary)',fail));
+fail.append(failTabs,switching,recoveryPane);
+function selectFailover17(index){
+ switching.hidden=index!==0;
+ recoveryPane.hidden=index!==1;
+ all('button',failTabs).forEach((button,i)=>button.setAttribute('aria-pressed',String(i===index)));
+ drawer.scrollTop=0;
+}
+failTabs.append(action(text('Переключение','Failover'),()=>selectFailover17(0)),
+ action(text('Восстановление','Recovery'),()=>{
+  selectFailover17(1);
+  if(!recoveryPane.childElementCount)loadRecovery17();
+ }));
+function openFailover17(){
+ selectFailover17(0);
+ recoveryPane.replaceChildren();
+ openDrawer(xkmT('failover_title'),fail,()=>{
+  if(!recoveryPane.hidden)selectFailover17(0);
+  else drawer.close();
+ });
+}
+async function loadRecovery17(){
+ const loading=node('small','muted17',text('Загрузка…','Loading…'));
+ recoveryPane.replaceChildren(loading);
+ let profiles;
+ try{profiles=await request17('profiles.cgi')}
+ catch(e){
+  if(loading.isConnected)recoveryPane.replaceChildren(node('small','muted17',e.message),
+   action(text('Повторить','Retry'),loadRecovery17));
+  return;
+ }
+ if(!loading.isConnected)return;
+ if(!profiles.length){
+  recoveryPane.textContent=text('Сначала добавьте VPN-профиль.','Add a VPN profile first.');
+  return;
+ }
+ const profile=node('select'),mode=node('select'),help=node('small','muted17'),result=node('small','muted17');
+ profile.name='recoveryProfile';
+ mode.name='reconnect';
+ result.setAttribute('role','status');
+ const options=[
+  ['off',text('Выключено','Off'),text('Менеджер не перезапускает Xray для восстановления этого VPN.','Manager will not restart Xray to restore this profile.')],
+  ['normal',text('До 5 проверок','Up to 5 checks'),text('После пяти неудачных проверок за один сбой менеджер прекращает перезапуски Xray и продолжает наблюдение. Успешная проверка или новое подключение обнуляет счётчик.','After five failed checks in one outage, Xray restarts stop and monitoring continues. A successful check or new connection resets the count.')],
+  ['persistent',text('До восстановления','Until restored'),text('Менеджер продолжает попытки, пока связь не вернётся, вы не отключите VPN или не сменится профиль.','Manager keeps trying until the connection recovers, you disconnect or the profile changes.')]
+ ];
+ for(const [key,title] of options)mode.add(new Option(title,key));
+ for(const p of profiles)profile.add(new Option((p.title||p.name)+(p.active?text(' · активен',' · active'):''),p.name));
+ profile.value=profiles.find(p=>p.active)?.name||profiles.find(p=>p.name===q('select[name=primary]',switching).value)?.name||profiles[0].name;
+ const selected=()=>profiles[profile.selectedIndex];
+ const save=action(text('Сохранить режим','Save recovery mode'),async()=>{
+  const target=selected(),value=mode.value;
+  save.disabled=profile.disabled=mode.disabled=true;
+  result.textContent='';
+  try{
+   if(value!=='off'&&!await setupLive17(result))return;
+   if(!fail.open||!save.isConnected)return;
+   await metadataRequest({action:'set',name:target.name,field:'reconnect',value});
+   target.reconnect=value;
+   result.textContent=text('Режим сохранён','Recovery mode saved');
+   await loadProfiles();
+  }catch(e){result.textContent=xkmT('save_error')+e.message}
+  finally{profile.disabled=mode.disabled=false;save.disabled=mode.value===(selected().reconnect||'off')}
+ },'primary');
+ function describe(){
+  result.textContent='';
+  save.disabled=mode.value===(selected().reconnect||'off');
+  help.textContent=options[mode.selectedIndex][2];
+  if(mode.value!=='off')help.textContent+=text(' Перезапуск Xray может ненадолго прервать связь.',' Restarting Xray may briefly interrupt traffic.');
+ }
+ profile.onchange=()=>{mode.value=selected().reconnect||'off';describe()};
+ mode.onchange=describe;
+ profile.onchange();
+ const who=node('label','',text('VPN-профиль','VPN profile')),how=node('label','',text('Автовосстановление VPN','VPN auto-recovery'));
+ who.append(profile);
+ how.append(mode,help);
+ recoveryPane.replaceChildren(node('small','muted17',text(
+  'При обрыве менеджер может перезапустить Xray, чтобы вернуть связь через тот же VPN. У каждого профиля свой режим. Он действует только при подключении этого профиля.',
+  'Manager can restart Xray to restore a dropped connection through the same VPN. Each profile has its own mode, used only while connected.')),
+  who,how,save,result,node('small','muted17',text(
+  'Если резервирование включено, после трёх неудач менеджер сначала проверит резерв. Лимит в пять проверок не ограничивает переход на резерв и автовозврат.',
+  'With failover enabled, Manager checks the backup first after three failures. The five-check limit does not affect failover or auto-return.')));
+}
 const notifyNav=node('div','tabs17');q('.notification-channels',notify).before(notifyNav);
 let channel=0;
 function selectChannel(i){
@@ -633,39 +717,16 @@ function editRow(row,p){
  const label=node('label','',k),el=original.cloneNode();el.value=original.value;el.readOnly=false;
  label.append(el);box.append(label);return el};
  const a=q('.name',row),b=q('input',row.cells[6]),name=field(xkmT('profile_name'),a),comment=field(xkmT('comment'),b);
- const recoveryLabel=node('label','',text('Автовосстановление VPN','VPN auto-recovery'));
- const recovery=node('select'),help=node('small','muted17');
- recovery.name='reconnect';
- const choices=[
-  ['off',text('Выключено','Off'),text('Менеджер не переподключает этот VPN. Если настроен резерв, переключение на него продолжит работать.','Only monitors the connection. Configured failover still works.')],
-  ['normal',text('До 5 попыток','Up to 5 attempts'),text('После пяти неудачных попыток останется наблюдение до восстановления связи или нового подключения.','After five failed attempts only monitoring continues until recovery or reconnection.')],
-  ['persistent',text('До восстановления','Until restored'),text('Повторять, пока связь не вернётся, вы не смените профиль или не отключите VPN.','Retry until the connection returns, you switch profiles or disconnect.')]
- ];
- for(const [key,label] of choices)recovery.add(new Option(label,key));
- recovery.value=p.reconnect||'off';
- recovery.onchange=()=>{
-  help.textContent=choices[recovery.selectedIndex][2];
-  if(recovery.value!=='off')help.textContent+=text(' Возможен краткий перерыв при перезапуске Xray.',' Restarting Xray may briefly interrupt traffic.');
- };
- recovery.onchange();
- recoveryLabel.append(node('small','muted17',text('Помогает вернуть связь через тот же VPN при обрыве. Действует только для подключённого профиля.',
-  'Tries to restore a dropped connection through the same VPN. Only applies while connected.')),recovery,help);
- if(p.active)box.append(recoveryLabel);
  const save=action(xkmT('save'),async()=>{
  if(!name.value.trim())return name.focus();
- save.disabled=name.disabled=comment.disabled=recovery.disabled=true;
+ save.disabled=name.disabled=comment.disabled=true;
  try{
- if(p.active&&latest().active&&recovery.value!=='off'){
-  try{if(!await setupLive17(help))return}
-  catch(e){help.textContent=e.message;return}
- }
  for(const [input,orig,field] of [[name,a,'title'],[comment,b,'comment']]){
  if(input.value!==orig.value)await metadataRequest({action:'set',name:p.name,field,value:input.value});
  }
- if(p.active&&latest().active&&recovery.value!==(p.reconnect||'off'))await metadataRequest({action:'set',name:p.name,field:'reconnect',value:recovery.value});
  drawer.close();await loadProfiles();
  }catch(e){drawer.close();await xkmDialog.alert(xkmT('save_error')+e.message);await loadProfiles()}
- finally{save.disabled=name.disabled=comment.disabled=recovery.disabled=false}
+ finally{save.disabled=name.disabled=comment.disabled=false}
  },'primary');
  const footer=node('div','profileFooter17');
  footer.append(action(p.active?text('Просмотр JSON','View JSON'):text('Изменить JSON','Edit JSON'),()=>{
@@ -1166,7 +1227,7 @@ function log17(selected='',back){
   retrying:T('Идёт восстановление','Recovery in progress'),
   protected:T('Перезапуск отложен','Restart deferred'),
   switched:T('Профиль переключён автоматически','Automatic profile switch'),
-  exhausted:T('Лимит попыток исчерпан','Attempt limit reached'),
+  exhausted:T('Лимит проверок исчерпан','Check limit reached'),
   interrupted:T('Попытки прекращены. Возврат связи не подтверждён','Attempts stopped. Recovery was not confirmed')
  };
  let data,profiles=[],previous,updatedAt='';

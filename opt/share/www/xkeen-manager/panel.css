@@ -423,6 +423,10 @@ dialog .plot17{height:115px}
 .x17 .drawer17 .profileForm17 label{display:grid;gap:5px;margin:0}
 .x17 .drawer17 .profileForm17 input{margin:0}
 .profileForm17 .muted17{margin:0;line-height:1.45}
+.x17 .drawer17 .recoveryPane17{grid-template-columns:minmax(0,1fr)}
+.recoveryPane17 [role=status]:empty{display:none}
+.x17 .failTabs17 button{min-width:0;white-space:normal;overflow-wrap:anywhere}
+@media(max-width:420px){.x17 .drawer17:has(.failTabs17){padding:16px}}
 .profileFooter17{display:grid;grid-template-columns:1fr;gap:12px}
 .x17 .profileFooter17 button{width:100%;min-height:40px}
 .x17 .profileFooter17 button.delete{background:#302127;border:1px solid #663a45;color:#ffabb2}

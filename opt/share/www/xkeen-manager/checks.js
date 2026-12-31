@@ -285,13 +285,13 @@ function paintCheck(row, profile) {
         const messages = ru ? {
             checking:'Повторная проверка', waiting:'Повтор', restarting:'Переподключение',
             protected:'Перезапуск отложен', deferred:'Условия изменились', restored:'Связь восстановлена',
-            retry:'Повтор через минуту', exhausted:'Лимит попыток исчерпан', unsupported:'Нужна проверка рабочего Xray'
+            retry:'Повтор через минуту', exhausted:'Только наблюдение', unsupported:'Нужна проверка рабочего Xray'
         } : {
             checking:'Checking again', waiting:'Retry', restarting:'Reconnecting',
             protected:'Restart deferred', deferred:'Conditions changed', restored:'Connection restored',
-            retry:'Retry in a minute', exhausted:'Attempt limit reached', unsupported:'Live Xray checks required'
+            retry:'Retry in a minute', exhausted:'Monitoring only', unsupported:'Live Xray checks required'
         };
-        label.textContent = '↻ ' + (mode === 'persistent' ? (ru?'До восстановления':'Until restored') : (ru?'До 5 попыток':'Up to 5 attempts'));
+        label.textContent = '↻ ' + (mode === 'persistent' ? (ru?'До восстановления':'Until restored') : (ru?'До 5 проверок':'Up to 5 checks'));
         if (recovery && !retry && messages[recovery.status]) {
             if (recovery.status !== 'restored') label.style.color='#ffc86b';
             label.textContent += ' · ' + messages[recovery.status];
