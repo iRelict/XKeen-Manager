@@ -34,15 +34,16 @@
                     </select>
                 </label>
                 <label class="reserve-choice">${xkmT('failover_reserve')} <select name="reserve"></select></label>
-                <button type="button" class="xkm-failover-toggle" aria-pressed="false">${xkmT('failover_turn_on')}</button>
-                <label>${xkmT('failover_auto_return')}
-                    <button type="button" class="xkm-failover-toggle" name="autoReturn" aria-pressed="false" disabled>${xkmT('failover_turn_on')}</button>
+                <label class="failOption17">${xkmT('failover_switch')}
+                    <button type="button" class="xkm-failover-toggle" aria-label="${xkmT('failover_switch')}" aria-pressed="false">${xkmT('failover_turn_on')}</button>
                 </label>
-                <button type="submit" class="primary">${xkmT('save')}</button>
+                <label class="failOption17">${xkmT('failover_auto_return')}
+                    <button type="button" class="xkm-failover-toggle" name="autoReturn" aria-label="${xkmT('failover_auto_return')}" aria-pressed="false" disabled>${xkmT('failover_turn_on')}</button>
+                </label>
+                <p class="failover-help" hidden>${xkmT('failover_return_help')}</p>
+                <button type="submit" class="primary">${xkmT('failover_save_choice')}</button>
             </fieldset>
         </form>
-        <p class="failover-help">${xkmT('failover_help')}</p>
-        <p>${xkmT('failover_return_help')}</p>
         <p role="status"></p>
         <p class="failover-state"></p>
     `;
@@ -59,7 +60,6 @@
         const fastest = strategy.value === 'fastest';
         panel.querySelector('.reserve-choice').hidden = fastest;
         reserve.disabled = fastest;
-        panel.querySelector('.failover-help').textContent = xkmT(fastest ? 'failover_fast_help' : 'failover_help');
     }
     strategy.onchange = updateStrategy;
     function selectedPair() {
@@ -130,10 +130,11 @@
         toggle.setAttribute('aria-pressed', String(config.enabled));
         toggle.textContent = xkmT(config.enabled ? 'failover_turn_off' : 'failover_turn_on');
         autoReturn.disabled = !config.enabled;
+        panel.querySelector('.failover-help').hidden = !(config.enabled && config.autoReturn);
         autoReturn.setAttribute('aria-pressed', String(config.autoReturn === true));
         autoReturn.textContent = xkmT(config.autoReturn ? 'failover_turn_off' : 'failover_turn_on');
         window.xkmPaintFailoverRoles();
-        if (!config.enabled) state.textContent = xkmT('failover_disabled');
+        if (!config.enabled) state.textContent = '';
         else if (!status) state.textContent = xkmT('failover_waiting_job');
         else {
             state.textContent = xkmT('failover_status_' + status.code);

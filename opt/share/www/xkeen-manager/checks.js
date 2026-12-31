@@ -279,28 +279,26 @@ function paintCheck(row, profile) {
     }
     cell.removeAttribute('title');
     const mode = profile.reconnect;
-    if (profile.active && (mode === 'normal' || mode === 'persistent')) {
+    if (recovery && !retry && (mode === 'normal' || mode === 'persistent')) {
         const label = document.createElement('small');
         label.style.cssText = 'display:block;margin:4px 0 0 18px;font-size:12px;color:#75dec9';
         const messages = ru ? {
             checking:'Повторная проверка', waiting:'Повтор', restarting:'Переподключение',
             protected:'Перезапуск отложен', deferred:'Условия изменились', restored:'Связь восстановлена',
-            retry:'Повтор через минуту', exhausted:'Только наблюдение', unsupported:'Нужна проверка рабочего Xray'
+            retry:'Повтор через минуту', exhausted:'Повторный перезапуск не запланирован', unsupported:'Нужна проверка рабочего Xray'
         } : {
             checking:'Checking again', waiting:'Retry', restarting:'Reconnecting',
             protected:'Restart deferred', deferred:'Conditions changed', restored:'Connection restored',
-            retry:'Retry in a minute', exhausted:'Monitoring only', unsupported:'Live Xray checks required'
+            retry:'Retry in a minute', exhausted:'No further restart scheduled', unsupported:'Live Xray checks required'
         };
-        label.textContent = '↻ ' + (mode === 'persistent' ? (ru?'До восстановления':'Until restored') : (ru?'До 5 проверок':'Up to 5 checks'));
-        if (recovery && !retry && messages[recovery.status]) {
+        if (messages[recovery.status]) {
             if (recovery.status !== 'restored') label.style.color='#ffc86b';
-            label.textContent += ' · ' + messages[recovery.status];
-            if (recovery.attempt) label.textContent += ' · ' + recovery.attempt + (mode==='normal'?'/5':'');
+            label.textContent = '↻ ' + messages[recovery.status];
             if (recovery.status === 'waiting' && recovery.next > routerNow(profile))
                 label.textContent += ' · ' + Math.ceil(recovery.next-routerNow(profile)) + (ru?' с':' s');
+            label.className = 'recovery-status';
+            cell.appendChild(label);
         }
-        label.className = 'recovery-status';
-        cell.appendChild(label);
     }
     delay.removeAttribute('title');
     delay.textContent = '—';

@@ -425,8 +425,11 @@ dialog .plot17{height:115px}
 .profileForm17 .muted17{margin:0;line-height:1.45}
 .x17 .drawer17 .recoveryPane17{grid-template-columns:minmax(0,1fr)}
 .recoveryPane17 [role=status]:empty{display:none}
-.x17 .failTabs17 button{min-width:0;white-space:normal;overflow-wrap:anywhere}
-@media(max-width:420px){.x17 .drawer17:has(.failTabs17){padding:16px}}
+.x17 .tools17 .reloadPanel17{grid-column:1/-1}
+.x17 .drawer17 .xkm-failover-fields .failOption17{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0}
+.x17 .drawer17 .failOption17 .xkm-failover-toggle{flex:0 0 auto;min-width:106px;padding:8px 10px}
+.x17 .drawer17 .failOption17 .xkm-failover-toggle:disabled{opacity:.55}
+.x17 .drawer17 .xkm-failover-fields .failover-help{margin:0;font-size:13px;line-height:1.45}
 .profileFooter17{display:grid;grid-template-columns:1fr;gap:12px}
 .x17 .profileFooter17 button{width:100%;min-height:40px}
 .x17 .profileFooter17 button.delete{background:#302127;border:1px solid #663a45;color:#ffabb2}
