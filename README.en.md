@@ -1,10 +1,21 @@
 # XKeen Manager v2.3.1
 
-[Русский](README.md) · [Setup](#one-command-setup) · [Screenshots](#screenshots) · [Release 2.3.1](RELEASE_NOTES.md) · [Keenetic forum (Russian)](https://forum.keenetic.ru/topic/31891-xkeen-manager-%E2%80%94-%D0%BF%D1%80%D0%BE%D1%81%D1%82%D0%BE%D0%B9-%D0%B2%D0%B5%D0%B1-%D0%B8%D0%BD%D1%82%D0%B5%D1%80%D1%84%D0%B5%D0%B9%D1%81-%D0%B4%D0%BB%D1%8F-%D1%83%D0%BF%D1%80%D0%B0%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D1%8F-xkeen-%D0%BD%D0%B0-keenetic-netcraze/) · [Changelog](CHANGELOG.md)
+[Русский](README.md) · [Setup](#one-command-setup) · [Screenshots](#screenshots) · [Release 2.3.1](RELEASE_NOTES.md) · [Keenetic forum (Russian)](https://forum.keenetic.ru/topic/31891-xkeen-manager-%E2%80%94-%D1%86%D0%B5%D0%BD%D1%82%D1%80-%D1%83%D0%BF%D1%80%D0%B0%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D1%8F-vpn-%D0%B8-%D0%BC%D0%B0%D1%80%D1%88%D1%80%D1%83%D1%82%D0%B8%D0%B7%D0%B0%D1%86%D0%B8%D0%B5%D0%B9-%D0%BD%D0%B0-keenetic-netcraze/) · [Changelog](CHANGELOG.md)
 
-**XKeen Manager** runs on Keenetic and Netcraze routers with Entware, XKeen and Xray. Use a browser on your home network to add VPN profiles, check connections and route individual sites without editing JSON by hand. The interface supports English and Russian. Your browser remembers the language you choose.
+**Manage VPN connections and routing on Keenetic and Netcraze routers.** XKeen Manager runs on the router. Open the panel in a browser on your phone or computer to switch servers or route a single site without editing JSON by hand.
 
-![Dashboard showing the active VPN, latency, monthly traffic and failover status](docs/screenshots/en/vpn-profiles.png)
+**Version 2.3.1 adds [Hysteria 2 support](docs/hysteria2.md).** You can use Hysteria 2 as your primary connection and keep VLESS as a backup, or swap their roles. Hysteria 2 requires UDP connectivity to the server and a compatible Xray build.
+
+- **Connections.** Paste a `hysteria2://`, `hy2://` or `vless://` link or load Xray JSON. Test another profile while the current VPN stays connected.
+- **Failover.** If the primary stops responding, the manager checks the backup and switches to it if available. Enable automatic return to switch back once the primary is stable.
+- **Routing.** Choose which sites go through the VPN, connect directly or get blocked. Save different rule sets as routing profiles.
+- **Protection.** [KillSwitch](docs/killswitch.md) prevents selected traffic from going directly to the internet if the VPN drops. You can also block ads and trackers in Routing.
+- **Traffic and outages.** Compare data usage by profile. See how long the primary was unreachable and how long the router stayed on backup.
+- **Notifications and migration.** Get switch alerts via Telegram or email. Transfer profiles, rules and traffic history to another router over HTTPS.
+
+![XKeen Manager 2.3.1 with an active Hysteria 2 connection, VLESS backup and seven days of traffic](docs/screenshots/en/vpn-profiles.png)
+
+The panel supports English and Russian. Your browser remembers your choice.
 
 ## One-command setup
 
@@ -78,52 +89,63 @@ The offline suite covers fresh installation, upgrades from 1.6.17 with existing 
 
 ## Screenshots
 
-The dashboard and VPN dialogs use sample profiles. Some older screenshots are in Russian.
+Expand a section to see version 2.3.1 with sample data.
 
 <details>
-<summary>VPN failover and automatic checks</summary>
+<summary><strong>Hysteria 2 and VLESS · adding a profile</strong></summary>
 
-![Primary and backup VPN](docs/screenshots/en/vpn-failover.png)
+Open **VPN profiles → Add profile** and choose an import method.
 
-![Outage timeline and event filter](docs/screenshots/en/vpn-log.png)
+<img src="docs/screenshots/en/vpn-add.png" width="500" alt="Import a VLESS, hysteria2 or hy2 link">
 
-![Check schedule](docs/screenshots/en/vpn-checks.png)
+<img src="docs/screenshots/en/vpn-json.png" width="600" alt="Upload a file, format Xray JSON or check its structure">
 
 </details>
 
 <details>
-<summary>Routing, ad blocking and category assignments</summary>
+<summary><strong>Failover · automatic checks and outage log</strong></summary>
 
-![Routing profiles, routing modes and ad blocking counter](docs/screenshots/ru/routing.png)
+In this example, the primary uses Hysteria 2 and the backup uses VLESS. If you select the backup manually, it stays active.
 
-![Separate actions for GeoSite domains and GeoIP networks](docs/screenshots/ru/routing-categories.png)
-
-</details>
-
-<details>
-<summary>Sources, database installation and category search</summary>
-
-![Blue direct routes for private and ru, green VPN routes for Re:filter](docs/screenshots/ru/sources.png)
-
-![Database catalog with V2Fly and Loyalsoldier downloads](docs/screenshots/ru/sources-repository.png)
-
-![GeoIP services with country entries hidden](docs/screenshots/ru/sources-category.png)
-
-</details>
-
-<details>
-<summary>Panel settings, export and import</summary>
-
-<img src="docs/screenshots/en/panel-settings.png" width="420" alt="Device name and settings transfer">
-
-</details>
-
-<details>
-<summary>VPN failover notifications via Telegram and email (SMTP)</summary>
-
-| Telegram | SMTP |
+| Primary and backup | Check schedule |
 | --- | --- |
-| ![Telegram settings with router name, bot token, chat ID and test message](docs/screenshots/ru/notifications-telegram.png) | ![Email settings with SMTP server, port, network interface and STARTTLS](docs/screenshots/ru/notifications-smtp.png) |
+| ![Backup selection and automatic return](docs/screenshots/en/vpn-failover.png) | ![When the manager checks profiles, the backup and the primary](docs/screenshots/en/vpn-checks.png) |
+
+**Why did the router stay on backup longer than the outage lasted?** The primary responded 3 minutes after the outage began. The manager waited for six consecutive successful checks before switching back. The router spent 12 minutes and 5 seconds on backup.
+
+<img src="docs/screenshots/en/vpn-log.png" width="430" alt="Outage log with event filter, switch, first response and return times">
+
+</details>
+
+<details>
+<summary><strong>Routing · ad blocking, GeoSite and GeoIP</strong></summary>
+
+![Saved routing profile, routing modes and ad blocking count](docs/screenshots/en/routing.png)
+
+![Routes for GeoSite domains and GeoIP networks](docs/screenshots/en/routing-categories.png)
+
+**Sources.** Green means VPN, blue means direct, red means blocked and grey means disabled. A yellow diamond marks a system category.
+
+![Installed databases and active category routes](docs/screenshots/en/sources.png)
+
+Install a database from the catalog, [a local file](docs/screenshots/en/sources-file.png) or [an HTTPS URL](docs/screenshots/en/sources-url.png).
+
+![V2Fly and Loyalsoldier database catalog](docs/screenshots/en/sources-repository.png)
+
+![GeoIP category search with countries hidden](docs/screenshots/en/sources-category.png)
+
+</details>
+
+<details>
+<summary><strong>Panel settings · migration, Telegram and email</strong></summary>
+
+The device name identifies the router in the panel and in notifications.
+
+<img src="docs/screenshots/en/panel-settings.png" width="420" alt="Device name, version and settings transfer">
+
+| Telegram | Email (SMTP) |
+| --- | --- |
+| ![Telegram bot and chat selection](docs/screenshots/en/notifications-telegram.png) | ![SMTP settings, network interface and STARTTLS](docs/screenshots/en/notifications-smtp.png) |
 
 </details>
 

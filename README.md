@@ -1,12 +1,21 @@
 # XKeen Manager v2.3.1
 
-[Установка](#установка-и-обновление) · [Скриншоты](#скриншоты) · [Инструкция](INSTALL.md) · [Релиз 2.3.1](RELEASE_NOTES.md) · [Форум Keenetic](https://forum.keenetic.ru/topic/31891-xkeen-manager-%E2%80%94-%D0%BF%D1%80%D0%BE%D1%81%D1%82%D0%BE%D0%B9-%D0%B2%D0%B5%D0%B1-%D0%B8%D0%BD%D1%82%D0%B5%D1%80%D1%84%D0%B5%D0%B9%D1%81-%D0%B4%D0%BB%D1%8F-%D1%83%D0%BF%D1%80%D0%B0%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D1%8F-xkeen-%D0%BD%D0%B0-keenetic-netcraze/) · [English](README.en.md)
+[Установка](#установка-и-обновление) · [Скриншоты](#скриншоты) · [Инструкция](INSTALL.md) · [Релиз 2.3.1](RELEASE_NOTES.md) · [Форум Keenetic](https://forum.keenetic.ru/topic/31891-xkeen-manager-%E2%80%94-%D1%86%D0%B5%D0%BD%D1%82%D1%80-%D1%83%D0%BF%D1%80%D0%B0%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D1%8F-vpn-%D0%B8-%D0%BC%D0%B0%D1%80%D1%88%D1%80%D1%83%D1%82%D0%B8%D0%B7%D0%B0%D1%86%D0%B8%D0%B5%D0%B9-%D0%BD%D0%B0-keenetic-netcraze/) · [English](README.en.md)
 
-**XKeen Manager** — веб-панель для управления XKeen и Xray на роутерах Keenetic и Netcraze. В браузере можно добавить VPN-профиль, проверить соединение и выбрать, какие сайты открывать через VPN. Для повседневной настройки не нужно править JSON вручную.
+**XKeen Manager — центр управления VPN и маршрутизацией на Keenetic и Netcraze.** Панель работает на самом роутере. Откройте её в браузере на компьютере или телефоне, чтобы сменить сервер или настроить маршрут для одного сайта без ручной правки JSON.
 
-Панель работает на самом роутере в Entware. Откройте её с компьютера или телефона в домашней сети. Интерфейс доступен на русском и английском, браузер запоминает выбор.
+**В версии 2.3.1 появилась [поддержка Hysteria 2](docs/hysteria2.md).** Например, можно сделать Hysteria 2 основным подключением, а VLESS оставить в резерве. Для Hysteria 2 нужны доступ к серверу по UDP и совместимое ядро Xray.
 
-![Главная страница с активным VPN, задержкой, трафиком за месяц и состоянием резерва](docs/screenshots/ru/vpn-profiles.png)
+- **Подключение.** Вставьте ссылку `hysteria2://`, `hy2://` или `vless://` либо загрузите JSON Xray. Проверить другой профиль можно без отключения текущего.
+- **Резервирование.** Если основной сервер перестанет отвечать, менеджер проверит резерв и переключится на него, если он доступен. Включите автовозврат, чтобы вернуться на основной сервер, когда связь станет стабильной.
+- **Маршрутизация.** Выберите, какие сайты открывать через VPN, какие напрямую, а какие блокировать. Правила можно сохранить в отдельный профиль.
+- **Защита.** [KillSwitch](docs/killswitch.md) блокирует прямой выход для выбранного трафика при обрыве VPN. В разделе маршрутизации можно включить блокировку рекламы и трекеров.
+- **Статистика и журнал сбоев.** Сравнивайте расход трафика по профилям. Проверяйте, сколько времени основной сервер не отвечал и сколько роутер работал на резерве.
+- **Уведомления и перенос настроек.** Получайте сообщения о переключениях в Telegram или по почте. Переносите профили, правила и историю трафика на другой роутер через HTTPS.
+
+![Панель XKeen Manager 2.3.1 с активным Hysteria 2, резервным VLESS и трафиком за последние семь дней](docs/screenshots/ru/vpn-profiles.png)
+
+Панель на базе XKeen и Xray доступна на русском и английском языках. Браузер запоминает выбор.
 
 ## Установка и обновление
 
@@ -56,59 +65,63 @@ sh -c 'set -eu;umask 077;export PATH=/opt/bin:/opt/sbin:$PATH;f=$(mktemp /opt/tm
 
 ## Скриншоты
 
-Профили, счётчики и события на снимках демонстрационные.
+На снимках показана версия 2.3.1 с демонстрационными данными. Раскройте нужный раздел.
 
 <details>
-<summary>Резервирование, журнал сбоев и расписание проверок</summary>
+<summary><strong>Hysteria 2 и VLESS · добавление профиля</strong></summary>
 
-![Выбор основного и резервного VPN](docs/screenshots/ru/vpn-failover.png)
+В разделе **«VPN-профили» → «Добавить профиль»** выберите способ импорта.
 
-![Журнал сбоев с фильтром и временем возврата на основной VPN](docs/screenshots/ru/vpn-log.png)
+<img src="docs/screenshots/ru/vpn-add.png" width="500" alt="Поле для ссылки VLESS, hysteria2 или hy2">
 
-![Расписание автоматических проверок](docs/screenshots/ru/vpn-checks.png)
+<img src="docs/screenshots/ru/vpn-json.png" width="600" alt="Загрузка файла, форматирование и проверка структуры JSON Xray">
 
 </details>
 
 <details>
-<summary>Маршрутизация и блокировка рекламы</summary>
+<summary><strong>Резервирование · автопроверка и журнал сбоев</strong></summary>
 
-![Сохранённый профиль, два режима маршрутизации, списки рекламы и счётчик срабатываний](docs/screenshots/ru/routing.png)
+В этом примере основной профиль использует Hysteria 2, а резервный — VLESS. При ручном выборе резерва менеджер оставит его активным.
 
-![Выбор маршрута отдельно для доменных категорий GeoSite и сетей GeoIP](docs/screenshots/ru/routing-categories.png)
-
-</details>
-
-<details>
-<summary>Источники и цвета категорий</summary>
-
-Цвет учитывает порядок действующих правил Xray. Зелёный означает VPN, синий — прямое подключение, красный — блокировку, серый — отключённую категорию. Жёлтый ромб отмечает системные категории. На снимке `private` и `ru` идут напрямую, а обе категории Re:filter — через VPN.
-
-![Установленные базы, даты, размеры и цветовые метки маршрутов для категорий](docs/screenshots/ru/sources.png)
-
-</details>
-
-<details>
-<summary>Установка базы и поиск категории</summary>
-
-![Добавление баз V2Fly и Loyalsoldier из репозитория](docs/screenshots/ru/sources-repository.png)
-
-![Список сервисов GeoIP и кнопка «Показать страны»](docs/screenshots/ru/sources-category.png)
-
-</details>
-
-<details>
-<summary>Настройки панели, журнал, экспорт и импорт</summary>
-
-<img src="docs/screenshots/ru/panel-settings.png" width="420" alt="Имя устройства, версия и перенос настроек">
-
-</details>
-
-<details>
-<summary>Уведомления о переключении VPN через Telegram и почту (SMTP)</summary>
-
-| Telegram | SMTP |
+| Основной VPN и резерв | Расписание проверок |
 | --- | --- |
-| ![Telegram — имя роутера, токен бота, получение ID чата и тестовое сообщение](docs/screenshots/ru/notifications-telegram.png) | ![Почта — сервер SMTP, порт, выбор сетевого интерфейса и шифрование STARTTLS](docs/screenshots/ru/notifications-smtp.png) |
+| ![Выбор резерва и автовозврат](docs/screenshots/ru/vpn-failover.png) | ![Частота проверок профилей, резерва и основного VPN](docs/screenshots/ru/vpn-checks.png) |
+
+**Почему время на резерве больше времени сбоя?** Основной VPN ответил через 3 минуты после начала сбоя. Менеджер дождался шести успешных проверок подряд и вернул трафик на основной VPN. Всего на резерве роутер провёл 12 минут 5 секунд.
+
+<img src="docs/screenshots/ru/vpn-log.png" width="430" alt="Журнал сбоев с фильтром и временем переключения, первого ответа и возврата">
+
+</details>
+
+<details>
+<summary><strong>Маршрутизация · блокировка рекламы, GeoSite и GeoIP</strong></summary>
+
+![Профиль маршрутизации, выбор режима и счётчик блокировки рекламы](docs/screenshots/ru/routing.png)
+
+![Маршруты для доменов GeoSite и сетей GeoIP](docs/screenshots/ru/routing-categories.png)
+
+**Источники.** Зелёный цвет означает VPN, синий — прямое подключение, красный — блокировку, серый — отключённую категорию. Жёлтый ромб отмечает системные категории.
+
+![Установленные базы и действующие маршруты категорий](docs/screenshots/ru/sources.png)
+
+Добавьте базу из каталога, [из файла](docs/screenshots/ru/sources-file.png) или [по HTTPS](docs/screenshots/ru/sources-url.png).
+
+![Каталог баз V2Fly и Loyalsoldier](docs/screenshots/ru/sources-repository.png)
+
+![Поиск категорий GeoIP со скрытыми странами](docs/screenshots/ru/sources-category.png)
+
+</details>
+
+<details>
+<summary><strong>Настройки панели · перенос настроек, Telegram и почта</strong></summary>
+
+Имя устройства помогает различать роутеры в панели и в уведомлениях.
+
+<img src="docs/screenshots/ru/panel-settings.png" width="420" alt="Имя устройства, версия, экспорт и импорт настроек">
+
+| Telegram | Электронная почта (SMTP) |
+| --- | --- |
+| ![Бот Telegram и выбор чата](docs/screenshots/ru/notifications-telegram.png) | ![Настройки SMTP, сетевой интерфейс и STARTTLS](docs/screenshots/ru/notifications-smtp.png) |
 
 </details>
 
@@ -116,7 +129,7 @@ sh -c 'set -eu;umask 077;export PATH=/opt/bin:/opt/sbin:$PATH;f=$(mktemp /opt/tm
 
 Работу панели проверили на **Keenetic Giga KN-1011** и **Netcraze NC-1012**. Для других моделей пока мало данных.
 
-Если попробовали панель на другом роутере, поделитесь результатом [на форуме Keenetic](https://forum.keenetic.ru/topic/31891-xkeen-manager-%E2%80%94-%D0%BF%D1%80%D0%BE%D1%81%D1%82%D0%BE%D0%B9-%D0%B2%D0%B5%D0%B1-%D0%B8%D0%BD%D1%82%D0%B5%D1%80%D1%84%D0%B5%D0%B9%D1%81-%D0%B4%D0%BB%D1%8F-%D1%83%D0%BF%D1%80%D0%B0%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D1%8F-xkeen-%D0%BD%D0%B0-keenetic-netcraze/) или [в GitHub Issues](https://github.com/iRelict/XKeen-Manager/issues). Укажите модель, версии ПО, шаги и текст ошибки. Удалите из сообщения адреса, ключи и токены. Не прикладывайте файл экспорта.
+Если попробовали панель на другом роутере, поделитесь результатом [на форуме Keenetic](https://forum.keenetic.ru/topic/31891-xkeen-manager-%E2%80%94-%D1%86%D0%B5%D0%BD%D1%82%D1%80-%D1%83%D0%BF%D1%80%D0%B0%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D1%8F-vpn-%D0%B8-%D0%BC%D0%B0%D1%80%D1%88%D1%80%D1%83%D1%82%D0%B8%D0%B7%D0%B0%D1%86%D0%B8%D0%B5%D0%B9-%D0%BD%D0%B0-keenetic-netcraze/) или [в GitHub Issues](https://github.com/iRelict/XKeen-Manager/issues). Укажите модель, версии ПО, шаги и текст ошибки. Удалите из сообщения адреса, ключи и токены. Не прикладывайте файл экспорта.
 
 [Новое в 2.3.1](RELEASE_NOTES.md) · [История изменений](CHANGELOG.md) · [Локальные проверки](INSTALL.md#локальные-проверки)
 
