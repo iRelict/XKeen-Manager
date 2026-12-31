@@ -1208,7 +1208,7 @@ const statistics=action(T('Статистика','Statistics'),async()=>{
 flow.append(statistics);
 
 function log17(selected,back,single=false){
- const host=node('div','prefs17'),panel=node('div','recoverLog17'),tools=node('div'),pick=node('select'),list=node('div');
+ const host=node('div','prefs17'),panel=node('div','recoverLog17'),tools=node('div'),pick=node('select','logProfile17'),list=node('div');
  const updated=node('small','muted17 logRefresh17');
  updated.role='status';
  pick.setAttribute('aria-label',xkmT('profile'));
@@ -1225,15 +1225,28 @@ function log17(selected,back,single=false){
   if(seconds<0)return '—';
   return Math.floor(seconds/60)+T(' мин ',' min ')+seconds%60+T(' с',' s');
  };
+ const outcomes={
+  restored:T('Связь восстановлена','Connection restored'),
+  returned:T('Возврат на основной VPN','Back on primary VPN'),
+  legacy:T('Резерв подключён · нет данных о возврате','Backup connected · no return data'),
+  watching:T('Работает резерв','On backup'),
+  manual:T('Резерв подключён · автовозврат выключен','Backup connected · auto-return off'),
+  stopped:T('Резерв подключён · наблюдение завершено','Backup connected · monitoring ended'),
+  pending:T('Сбой продолжается','Outage in progress'),
+  unknown:T('Наблюдение завершено без результата','Monitoring ended without a result')
+ };
+ function outcome(e){
+  if(e.status==='restored')return 'restored';
+  if(e.status!=='switched')return active(e)?'pending':'unknown';
+  if(e.returnedAt)return 'returned';
+  return ['watching','manual','stopped'].includes(e.follow)?e.follow:'legacy';
+ }
  function incident(e,expanded){
   const row=node('article'),body=node('div','incidentSteps17');
-  const same=e.status==='restored',switched=e.status==='switched',returned=!!e.returnedAt;
-  const title=same?T('Связь восстановлена','Connection restored'):
-   returned?T('Возврат на основной VPN','Back on primary VPN'):
-   switched?e.follow==='watching'?T('Работает резерв','On backup'):T('Переход на резерв','Switched to backup'):
-   active(e)?T('Сбой продолжается','Outage in progress'):T('Исход неизвестен','Outcome unknown');
+  const kind=outcome(e),same=kind==='restored',switched=e.status==='switched',returned=kind==='returned';
+  const color=same||returned?'mint17':kind==='pending'||kind==='watching'?'warn17':switched?'blue17':'muted17';
   const toggle=action('',()=>{body.hidden=!body.hidden;toggle.setAttribute('aria-expanded',String(!body.hidden))},'incidentToggle17');
-  toggle.append(node('b',same||returned?'mint17':'warn17',title),
+  toggle.append(node('b',color,outcomes[kind]),
    node('small','muted17',e.start?stamp(e.start):T('Начало неизвестно','Start unknown')));
   body.hidden=!expanded;
   toggle.setAttribute('aria-expanded',String(expanded));
@@ -1272,7 +1285,7 @@ function log17(selected,back,single=false){
    at(T('Возврат на основной VPN','Primary reconnected'),e.returnedAt);
    if(e.follow==='manual')note(T('Автовозврат выключен.','Auto-return is off.'));
    else if(e.follow==='stopped')at(T('Наблюдение прервано','Monitoring stopped'),e.stoppedAt);
-   else if(!e.follow)note(T('В старой записи нет данных о проверках и возврате.','This older entry has no probe or return times.'));
+   else if(kind==='legacy')note(T('Переход на резерв подтверждён. В старой записи не видно, вернулся ли роутер на основной VPN.','The switch succeeded. This older entry does not show whether the router returned to the primary VPN.'));
    if(returned){
      if(e.stableFrom)line(T('От начала успешной серии до возврата','From stable streak to return'),span(e.stableFrom,e.returnedAt));
      line(T('На резерве','On backup'),span(backupAt,e.returnedAt));
@@ -1290,10 +1303,45 @@ function log17(selected,back,single=false){
   }else if(active(e))note(T('Ожидаем результат проверки.','Awaiting probe result.'));
   else{
    at(T('Наблюдение завершено','Monitoring ended'),e.end);
-   note(T('Возврат связи не подтверждён.','Recovery was not confirmed.'));
+   note(T('Журнал не зафиксировал ни восстановление связи, ни переход на резерв. Время окончания наблюдения не говорит о том, сколько длился сбой.','Neither recovery nor a switch to backup was recorded. The end of monitoring does not tell us how long the outage lasted.'));
   }
   row.append(toggle,body);
   return row;
+ }
+ let filter='all';
+ function eventList(entries){
+  const box=node('div','incidentFilter17'),select=node('select'),count=node('small','muted17'),rows=node('div');
+  const label=T('Тип события','Event type');
+  select.setAttribute('aria-label',label);
+  count.role='status';
+  box.append(node('span','',label),count,select);
+  const groups=[
+   ['all',T('Все события','All events'),entries],
+   ['restored',T('Без перехода на резерв','Recovered without backup'),entries.filter(e=>outcome(e)==='restored')],
+   ['switched',T('Все переходы на резерв','All switches to backup'),entries.filter(e=>e.status==='switched')],
+   ...Object.entries({
+    returned:outcomes.returned,legacy:T('Нет данных о возврате','No return data'),
+    watching:outcomes.watching,manual:T('Автовозврат выключен','Auto-return off'),
+    stopped:T('Наблюдение на резерве завершено','Backup monitoring ended'),
+    pending:outcomes.pending,unknown:T('Нет данных об исходе','Outcome not recorded')
+   }).map(([id,title])=>[id,title,entries.filter(e=>outcome(e)===id)]),
+   ['reserveFailed',T('Проблемы с резервом','Backup issues'),entries.filter(e=>e.reserveFailedAt)],
+   ['returnFailed',T('Ошибка автовозврата','Auto-return failed'),entries.filter(e=>e.returnFailedAt)],
+   ['restart',T('С перезапуском Xray','With Xray restart'),entries.filter(e=>e.restarts>0)]
+  ];
+  for(const [id,title,events] of groups){
+   if(events.length||id===filter)select.add(new Option(title+' ('+events.length+')',id));
+  }
+  select.value=filter;
+  select.onchange=()=>{
+   filter=select.value;
+   const events=groups.find(([id])=>id===filter)[2];
+   count.textContent=T('Показано ','Showing ')+events.length+T(' из ',' of ')+entries.length;
+   rows.replaceChildren(...events.map((e,i)=>incident(e,i===0)));
+   if(!events.length)rows.append(node('p','muted17',T('Для этого фильтра событий нет.','No events match this filter.')));
+  };
+  list.append(box,rows);
+  select.onchange();
  }
  let data,profiles=[],previous,updatedAt='';
  const signature=()=>JSON.stringify([selected,data.totals[selected],data.events.filter(e=>e.name===selected)]);
@@ -1336,32 +1384,33 @@ function log17(selected,back,single=false){
   const switched=entries.filter(e=>e.status==='switched');
   const restored=entries.filter(e=>e.status==='restored').length;
   const waiting=entries.filter(active).length;
-  const unknown=entries.length-restored-switched.length-waiting;
+  const unknown=entries.filter(e=>outcome(e)==='unknown').length;
   const returns=switched.filter(e=>e.returnedAt);
   const onBackup=returns.reduce((n,e)=>n+Math.max(0,e.returnedAt-(e.backupAt||e.end)),0);
-  scope.append(node('b','',profile.title||profile.name));
+  scope.append(node('b','',T('Сводка по профилю · ','Profile summary · ')+(profile.title||profile.name)));
   const total=data.totals[selected]?.incidents||0;
   if(total>entries.length)scope.append(node('small','muted17',T('Показано последних событий ','Latest events shown ')+entries.length+T(' из ',' of ')+total));
   else if(data.since)scope.append(node('small','muted17',T('С ','Since ')+stamp(data.since)));
   list.replaceChildren(scope);
   if(!entries.length){list.append(node('p','',T('Сбоев в журнале нет','No incidents recorded')));return}
   for(const [count,label] of [[entries.length,T('Всего сбоев','Incidents')],[restored,T('Восстановлено без резерва','Recovered without backup')],
-   [switched.length,T('Перешли на резерв','Switched to backup')],[unknown,T('Исход неизвестен','Outcome unknown')],[waiting,T('В процессе','In progress')]]){
+   [switched.length,T('Перешли на резерв','Switched to backup')],[unknown,T('Нет данных об исходе','Outcome not recorded')],[waiting,T('В процессе','In progress')]]){
    if(!count)continue;
    const cell=node('div');cell.append(node('strong','',String(count)),node('small','',label));stats.append(cell);
   }
   list.append(stats);
   if(switched.length){
-   const older=switched.filter(e=>!e.follow).length;
+   const older=switched.filter(e=>outcome(e)==='legacy').length;
    list.append(node('small','muted17',T('Подтверждённых возвратов с резерва · ','Confirmed returns from backup · ')+returns.length));
    if(returns.length)list.append(node('small','muted17',T('На резерве до этих возвратов · ','Time on backup before those returns · ')+duration(onBackup)));
    if(older)list.append(node('small','muted17',T('Старые записи без данных о возврате · ','Older entries without return data · ')+older));
   }
   list.append(node('small','muted17',T('Время местное. Длительность оценена по проверкам.','Local time. Durations are estimated from probes.')));
-  entries.forEach((e,i)=>list.append(incident(e,i===0)));
+  eventList(entries);
  }
  pick.onchange=()=>{
   selected=pick.value;
+  filter='all';
   if(!data)return;
   previous=signature();
   if(!updated.classList.contains('warn17'))updated.textContent=updatedAt;

@@ -470,7 +470,10 @@ dialog .plot17{height:115px}
 .x17 .checkHistory17{display:grid;gap:16px;grid-template-columns:minmax(0,1fr);overflow-wrap:anywhere}
 .x17 .checkHistory17 small{display:block;font-size:12px}
 .x17 .recoverLog17>div:first-child{display:flex;gap:8px}
-.x17 .recoverLog17 select{flex:1;min-width:0;width:0}
+.x17 .recoverLog17 .logProfile17{flex:1;min-width:0;width:0}
+.incidentFilter17{display:grid;grid-template-columns:1fr auto;align-items:center;gap:6px;margin-top:16px;font-size:14px}
+.x17 .incidentFilter17 select{grid-column:1/-1;width:100%;min-width:0;text-overflow:ellipsis}
+.recoverLog17 .incidentToggle17 .muted17{color:var(--muted)}
 .recoveryTotals17{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;margin:16px 0 10px}
 .recoveryTotals17>div{background:#202833;border-radius:10px;padding:10px 6px;text-align:center;overflow-wrap:anywhere}
 .recoveryTotals17 strong{font-size:22px}
