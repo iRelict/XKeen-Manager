@@ -10,7 +10,11 @@
 
 Сначала [сделайте резервную копию](#перед-запуском). Команда проверяет SHA-256 загрузчика, а загрузчик проверяет архив версии 2.4.1.
 
-[Скачайте команду установки 2.4.1](https://github.com/iRelict/XKeen-Manager/releases/download/v2.4.1/xkeen-manager-v2.4.1-command.txt), откройте файл и вставьте всю строку в терминал Entware под `root`.
+Скопируйте команду целиком или [скачайте её отдельным файлом](https://github.com/iRelict/XKeen-Manager/releases/download/v2.4.1/xkeen-manager-v2.4.1-command.txt). Выполните в Entware под `root` одной строкой.
+
+```sh
+sh -c 'set -eu;umask 077;export PATH=/opt/bin:/opt/sbin:$PATH;f=$(mktemp /opt/tmp/xkm.XXXXXX);trap "rm -f \"$f\"" EXIT;u=https://github.com/iRelict/XKeen-Manager/releases/download/v2.4.1/xkeen-manager-v2.4.1-setup.sh;if command -v curl >/dev/null;then curl -q -fSL --max-time 120 --proto =https --proto-redir =https -o "$f" "$u";else wget -O "$f" "$u";fi;echo "a23b862eee900e0c1f51c4ed2b7b42ee861bacafc894843991491ae6c73952e9  $f"|sha256sum -c - && sh "$f"'
+```
 
 Можно также [скачать и распаковать архив вручную](#установка-из-архива) и выполнить `sh install.sh auto` в каталоге с `install.sh`.
 
