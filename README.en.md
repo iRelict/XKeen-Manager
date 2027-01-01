@@ -1,10 +1,10 @@
 # XKeen Manager
 
-[Русский](README.md) · [Setup](#one-command-setup) · [VPN failover](#vpn-failover) · [Event log](#event-log) · [VPN checks](#vpn-status-and-checks) · [Screenshots](#screenshots) · [Release 2.3.1](RELEASE_NOTES.md#xkeen-manager-231) · [Keenetic forum (Russian)](https://forum.keenetic.ru/topic/31891-xkeen-manager-%E2%80%94-%D1%86%D0%B5%D0%BD%D1%82%D1%80-%D1%83%D0%BF%D1%80%D0%B0%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D1%8F-vpn-%D0%B8-%D0%BC%D0%B0%D1%80%D1%88%D1%80%D1%83%D1%82%D0%B8%D0%B7%D0%B0%D1%86%D0%B8%D0%B5%D0%B9-%D0%BD%D0%B0-keenetic-netcraze/) · [Changelog](CHANGELOG.md)
+[Русский](README.md) · [Setup](#one-command-setup) · [VPN failover](#vpn-failover) · [Event log](#event-log) · [VPN checks](#vpn-status-and-checks) · [Screenshots](#screenshots) · [Release 2.4.0](RELEASE_NOTES.md#xkeen-manager-240) · [Keenetic forum (Russian)](https://forum.keenetic.ru/topic/31891-xkeen-manager-%E2%80%94-%D1%86%D0%B5%D0%BD%D1%82%D1%80-%D1%83%D0%BF%D1%80%D0%B0%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D1%8F-vpn-%D0%B8-%D0%BC%D0%B0%D1%80%D1%88%D1%80%D1%83%D1%82%D0%B8%D0%B7%D0%B0%D1%86%D0%B8%D0%B5%D0%B9-%D0%BD%D0%B0-keenetic-netcraze/) · [Changelog](CHANGELOG.md)
 
 **Manage VPN connections and routing on Keenetic and Netcraze routers.** XKeen Manager runs on the router. Open the panel in a browser on your phone or computer to switch servers or route a single site without editing JSON by hand.
 
-> **Development branch `work/2.4.0-wan`** · These changes have not been released yet. The screenshots show this branch. The setup command still installs the published **2.3.1** release.
+> **[XKeen Manager 2.4.0](https://github.com/iRelict/XKeen-Manager/releases/tag/v2.4.0)** · If a backup also fails, automatic selection keeps looking for a working VPN. Follow each switch in the [event log](#event-log).
 
 - **Connections.** Paste a `hysteria2://`, `hy2://` or `vless://` link or load Xray JSON. Test another profile while the current VPN stays connected.
 - **[VPN failover](#vpn-failover).** Choose a backup or let Manager find a reachable VPN with the lowest recent latency. If a temporary backup fails, Manager keeps looking.
@@ -19,18 +19,18 @@ The panel supports English and Russian. Your browser remembers your choice. [Hys
 
 ## One-command setup
 
-**Installing version 2.3.1.** Install Entware and XKeen with the Xray core first. A fresh XKeen install with both stock configuration templates also works. [Back up the router and XKeen](INSTALL.md#перед-запуском), check the available space on `/opt` and open an interactive Entware SSH session as `root`. To upgrade from 1.7.2, open **Panel settings → Check for updates** and confirm the update. To install or upgrade over SSH, run the entire command below. It checks the SHA-256 digest of the setup script, which then verifies the 2.3.1 archive.
+**Before you install.** Install Entware and XKeen with the Xray core. A fresh XKeen installation with both stock configuration templates also works. [Back up the router and XKeen](INSTALL.md#перед-запуском) and check the available space on `/opt`.
 
-```sh
-sh -c 'set -eu;umask 077;export PATH=/opt/bin:/opt/sbin:$PATH;f=$(mktemp /opt/tmp/xkm.XXXXXX);trap "rm -f \"$f\"" EXIT;u=https://github.com/iRelict/XKeen-Manager/releases/download/v2.3.1/xkeen-manager-v2.3.1-setup.sh;if command -v curl >/dev/null;then curl -q -fSL --max-time 120 --proto =https --proto-redir =https -o "$f" "$u";else wget -O "$f" "$u";fi;echo "dcaa652497efa4ed31a44a0b4b4a2117f2a8e14a19d025c504120a64b46dd73c  $f"|sha256sum -c - && sh "$f"'
-```
+**Upgrade from 2.3.1.** Open the panel over HTTPS, go to **Panel settings → Check for updates** and confirm the upgrade to 2.4.0.
+
+**Install or upgrade over SSH.** [Download the 2.4.0 setup command](https://github.com/iRelict/XKeen-Manager/releases/download/v2.4.0/xkeen-manager-v2.4.0-command.txt). Open the file and paste the entire line into an interactive Entware SSH session as `root`. The command verifies the setup script’s SHA-256 digest. The script then verifies the 2.4.0 archive.
 
 - **First install.** Enter the router's LAN IPv4 address, choose an available HTTPS port (default `8443`) and set a password for the panel's `admin` account. Open the URL printed by the wizard. [Verify the certificate fingerprint](HTTPS.md) before signing in.
 - **First connection.** If the wizard prints a first-run link, open it, select a saved profile or paste a `vless://`, `hysteria2://` or `hy2://` link or load a single VLESS or Hysteria 2 outbound in Xray JSON. Choose a routing mode and run the connection test to start XKeen.
-- **Upgrade to 2.3.1.** Run the same command, type **1** and press Enter. Pressing Enter alone exits. Refresh with **Ctrl+F5** and check the version in the footer, VPN profiles and routes. The wizard preserves existing HTTPS credentials and custom cron intervals.
-- **Manual download.** Verify the release archive with `sha256sum -c xkeen-manager-v2.3.1.tar.gz.sha256` and extract it to an empty directory. Run `sh install.sh auto` there for the same wizard. See [manual setup](#install-update-and-remove) for existing web servers.
+- **Upgrade over SSH.** Type **1** in the wizard and press Enter. Pressing Enter alone exits. Reload the page and check for version 2.4.0 in the footer. Verify your active VPN and routes. The wizard preserves HTTPS credentials and custom cron intervals.
+- **Manual download.** Verify the release archive with `sha256sum -c xkeen-manager-v2.4.0.tar.gz.sha256` and extract it to an empty directory. Run `sh install.sh auto` there for the same wizard. See [manual setup](#install-update-and-remove) for existing web servers.
 
-**Development branch updates.** During packaging and installation, Manager adds the first 16 characters of each file’s SHA-256 hash to the script and stylesheet URLs for the panel and the first-run wizard. A normal page reload picks up changed files even when the version number stays the same.
+**Panel updates.** During packaging and installation, Manager adds the first 16 characters of each file’s SHA-256 hash to the script and stylesheet URLs for the panel and the first-run wizard. A normal page reload picks up changed files even when the version number stays the same.
 
 ## VPN failover
 
@@ -138,7 +138,7 @@ The offline suite covers fresh installation, upgrades from 1.6.17 with existing 
 
 ## Screenshots
 
-Expand a section to see the panel with sample profiles, addresses and statistics. The settings and footer still show the last release number, **2.3.1**.
+Expand a section to see the 2.4.0 panel with sample profiles, addresses and statistics.
 
 <details>
 <summary><strong>Hysteria 2 and VLESS · adding a profile</strong></summary>

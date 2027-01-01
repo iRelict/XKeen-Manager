@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>XKeen Manager</title>
-<link rel="stylesheet" href="dialogs.css?v=2.3.1">
+<link rel="stylesheet" href="dialogs.css?v=2.4.0">
 <style>
 *{box-sizing:border-box}
 body{margin:0;padding:24px;background:#090909;color:#e5e9f0;font:15px Arial,sans-serif}
@@ -64,14 +64,14 @@ input{width:100%;min-width:110px;background:#151515;color:#e5e9f0;border:1px sol
 .xkm-asn li.routing-draft-change select{border-color:#a98b43}
 @media(max-width:480px){.xkm-asn li{grid-template-columns:minmax(0,1fr) auto}.xkm-asn li select{grid-row:2;grid-column:1/-1}}
 </style>
-<link rel="stylesheet" href="panel.css?v=2.3.1">
+<link rel="stylesheet" href="panel.css?v=2.4.0">
 </head>
 <body>
 
 <header>
 <button type="button" id="ca-open" aria-haspopup="dialog" hidden></button>
 <div>
-<h1>XKeen Manager <span class="manager-version">v2.3.1</span></h1>
+<h1>XKeen Manager <span class="manager-version">v2.4.0</span></h1>
 <div id="status" data-i18n="loading">Загрузка...</div>
 </div>
 <label class="language-picker" for="xkm-language"><span data-i18n="language">Язык</span> <select id="xkm-language"><option value="ru">RU</option><option value="en">EN</option></select></label>
@@ -102,17 +102,17 @@ input{width:100%;min-width:110px;background:#151515;color:#e5e9f0;border:1px sol
 </table>
 </div>
 
-<script src="locale-ru.js?v=2.3.1"></script>
-<script src="locale-en.js?v=2.3.1"></script>
-<script src="dialogs.js?v=2.3.1"></script>
-<script src="locale-v140.js?v=2.3.1"></script>
-<script src="control.js?v=2.3.1"></script>
-<script src="metadata.js?v=2.3.1"></script>
-<script src="configs.js?v=2.3.1"></script>
-<script src="import.js?v=2.3.1"></script>
-<script src="checks.js?v=2.3.1"></script>
-<script src="highlight.js?v=2.3.1"></script>
-<script src="traffic.js?v=2.3.1"></script>
+<script src="locale-ru.js?v=2.4.0"></script>
+<script src="locale-en.js?v=2.4.0"></script>
+<script src="dialogs.js?v=2.4.0"></script>
+<script src="locale-v140.js?v=2.4.0"></script>
+<script src="control.js?v=2.4.0"></script>
+<script src="metadata.js?v=2.4.0"></script>
+<script src="configs.js?v=2.4.0"></script>
+<script src="import.js?v=2.4.0"></script>
+<script src="checks.js?v=2.4.0"></script>
+<script src="highlight.js?v=2.4.0"></script>
+<script src="traffic.js?v=2.4.0"></script>
 <script>
 const tbody = document.getElementById('profiles');
 const status = document.getElementById('status');
@@ -191,13 +191,13 @@ async function loadProfiles(){
 
 loadProfiles();
 </script>
-<script src="navigation-v140.js?v=2.3.1"></script>
-<script src="failover.js?v=2.3.1"></script>
-<script src="failover-notifications.js?v=2.3.1"></script>
-<script src="category-status-v140.js?v=2.3.1"></script>
-<script src="dat-reference-v140.js?v=2.3.1"></script>
-<script src="routing-v140.js?v=2.3.1"></script>
-<script src="sources-v140.js?v=2.3.1"></script>
+<script src="navigation-v140.js?v=2.4.0"></script>
+<script src="failover.js?v=2.4.0"></script>
+<script src="failover-notifications.js?v=2.4.0"></script>
+<script src="category-status-v140.js?v=2.4.0"></script>
+<script src="dat-reference-v140.js?v=2.4.0"></script>
+<script src="routing-v140.js?v=2.4.0"></script>
+<script src="sources-v140.js?v=2.4.0"></script>
 <dialog class="xkm-modal" id="ca-info" aria-labelledby="ca-title">
 <h2 id="ca-title"></h2>
 <p id="ca-intro"></p>
@@ -210,8 +210,8 @@ loadProfiles();
 <button id="ca-close"></button>
 </form>
 </dialog>
-<script src="certificate.js?v=2.3.1"></script>
-<script src="updates.js?v=2.3.1"></script>
-<script src="panel.js?v=2.3.1"></script>
+<script src="certificate.js?v=2.4.0"></script>
+<script src="updates.js?v=2.4.0"></script>
+<script src="panel.js?v=2.4.0"></script>
 </body>
 </html>
