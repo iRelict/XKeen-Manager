@@ -46,13 +46,13 @@ def build(tmp, change=None):
             info.size, info.mtime = len(data), 1800000000
             archive.addfile(info, io.BytesIO(data))
     with patch.object(release, 'git', side_effect=[b'f'*40, buf.getvalue(), b'zip']):
-        release.build('v2.4.0', tmp)
-    with tarfile.open(tmp/'xkeen-manager-v2.4.0.tar.gz') as archive:
+        release.build('v2.4.1', tmp)
+    with tarfile.open(tmp/'xkeen-manager-v2.4.1.tar.gz') as archive:
         for item in archive:
             if item.name.startswith(release.WEB) and item.name.endswith(('.html','.js','.css')):
                 (tmp/Path(item.name).name).write_bytes(archive.extractfile(item).read())
                 assert item.mtime == 1800000000
-    assert b'class="manager-version">v2.4.0<' in (tmp/'index.html').read_bytes()
+    assert b'class="manager-version">v2.4.1<' in (tmp/'index.html').read_bytes()
     return {p:check(tmp,p) for p in PAGES}
 
 

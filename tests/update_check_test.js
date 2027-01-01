@@ -45,8 +45,46 @@ function checker(locale) {
     };
 }
 
+// Resume a pending install after a reload and advance the polling clock locally.
+async function followUpdate(locale, timeout) {
+    let now=0, progress, reloaded=false, job='test';
+    const messages=[];
+    const context={
+        AbortSignal, Date:{now:()=>now},
+        setTimeout(resolve,ms){now+=ms;resolve()},
+        localStorage:{
+            getItem:key=>key==='xkm.release.job'?job:null,
+            setItem(key,value){assert.equal(key,'xkm.release.job');job=value}
+        },
+        location:{reload(){reloaded=true}},
+        document:{createElement:()=>({
+            replaceChildren(child){progress=child},
+            scrollIntoView(){}
+        })},
+        fetch:async url=>{
+            assert.equal(url,'update.cgi?status');
+            assert.equal(job,'test');
+            messages.push(progress.textContent);
+            const stage=timeout ? (now<=120000?'waiting':'busy') :
+                now<=120000?'downloading':now<=240000?'waiting':now<=315000?'installing':'done';
+            return {json:async()=>({job,stage})};
+        }
+    };
+    vm.createContext(context);
+    vm.runInContext(script,context);
+    context.xkmUpdates('v2.4.0',(ru,en)=>locale==='en'?en:ru,{after(){}});
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(job,'');
+    assert.equal(reloaded,!timeout);
+    assert(messages.some(s=>s.includes(locale==='en'?'Manager busy':'Менеджер занят')));
+    if(timeout)assert.match(progress.textContent,locale==='en'?/two minutes/:/две минуты/);
+    else assert.match(progress.textContent,locale==='en'?/Updated/:/Обновление установлено/);
+}
+
 (async()=>{
     for (const locale of ['ru','en']) {
+        await followUpdate(locale,false);
+        await followUpdate(locale,true);
         const check=checker(locale);
         const newer=locale==='en'?/Update available/:/Доступно обновление/;
         const none=locale==='en'?/No newer release/:/Новых версий нет/;
@@ -63,6 +101,8 @@ function checker(locale) {
             assert.match(await check('v1.9.9',local),none);
         }
         assert.match(await check('v2.0.0','v2.0.0'),none);
+        assert.match(await check('v2.4.1','v2.4.0'),newer);
+        assert.match(await check('v2.4.1','v2.4.1'),none);
         assert.match(await check('v2.2.1','v1.7.2'),newer);
         assert.match(await check('v2.2.1','v2.2.1-rc.1'),newer);
         assert.match(await check('v2.2.1','v2.2.1'),none);

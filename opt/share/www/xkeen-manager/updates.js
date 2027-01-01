@@ -128,7 +128,9 @@ function xkmUpdates(installed,T,anchor,request) {
         const stages={
             checking:T('Проверяем выпуск…','Verifying release…'),
             downloading:T('Скачиваем пакет и проверяем SHA-256…','Downloading and checking SHA-256…'),
+            waiting:T('Менеджер занят. Установка продолжится автоматически, как только он освободится…','Manager busy. Installation will continue automatically when it is free…'),
             installing:T('Создаём копию и устанавливаем обновление…','Backing up and installing…'),
+            busy:T('Менеджер занят уже две минуты. Обновление не началось. Повторите попытку позже.','The manager has been busy for two minutes. Installation did not start. Try again later.'),
             integrity:T('Проверка пакета не пройдена. Установка отменена.','Package verification failed. Installation cancelled.'),
             rolledback:T('Ошибка установки. Предыдущая версия восстановлена.','Installation failed. Previous version restored.'),
             recovery:T('Откат не завершён. Проверьте /opt/var/log/xkm-update.log через SSH.','Rollback incomplete. Check /opt/var/log/xkm-update.log over SSH.'),
@@ -140,7 +142,8 @@ function xkmUpdates(installed,T,anchor,request) {
         settingsBox?.closest('dialog[open]')?.close();
         box.replaceChildren(progress);box.hidden=false;
         box.scrollIntoView({block:'nearest'});
-        const deadline=Date.now()+300000;
+        // Allow two extra minutes for the installer to acquire both locks.
+        const deadline=Date.now()+420000;
         while(Date.now()<deadline){
             await new Promise(resolve=>setTimeout(resolve,1500));
             let state;
@@ -150,7 +153,7 @@ function xkmUpdates(installed,T,anchor,request) {
             }catch{continue}
             if(state.job!==job||!Object.hasOwn(stages,state.stage))continue;
             progress.textContent=stages[state.stage];
-            if(['checking','downloading','installing'].includes(state.stage))continue;
+            if(['checking','downloading','waiting','installing'].includes(state.stage))continue;
             save('job','');
             if(state.stage==='done')location.reload();
             return;

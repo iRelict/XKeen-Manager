@@ -1,10 +1,10 @@
 # XKeen Manager
 
-[Русский](README.md) · [Setup](#one-command-setup) · [VPN failover](#vpn-failover) · [Event log](#event-log) · [VPN checks](#vpn-status-and-checks) · [Screenshots](#screenshots) · [Release 2.4.0](RELEASE_NOTES.md#xkeen-manager-240) · [Keenetic forum (Russian)](https://forum.keenetic.ru/topic/31891-xkeen-manager-%E2%80%94-%D1%86%D0%B5%D0%BD%D1%82%D1%80-%D1%83%D0%BF%D1%80%D0%B0%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D1%8F-vpn-%D0%B8-%D0%BC%D0%B0%D1%80%D1%88%D1%80%D1%83%D1%82%D0%B8%D0%B7%D0%B0%D1%86%D0%B8%D0%B5%D0%B9-%D0%BD%D0%B0-keenetic-netcraze/) · [Changelog](CHANGELOG.md)
+[Русский](README.md) · [Setup](#one-command-setup) · [VPN failover](#vpn-failover) · [Event log](#event-log) · [VPN checks](#vpn-status-and-checks) · [Screenshots](#screenshots) · [Release 2.4.1](RELEASE_NOTES.md#xkeen-manager-241) · [Keenetic forum (Russian)](https://forum.keenetic.ru/topic/31891-xkeen-manager-%E2%80%94-%D1%86%D0%B5%D0%BD%D1%82%D1%80-%D1%83%D0%BF%D1%80%D0%B0%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D1%8F-vpn-%D0%B8-%D0%BC%D0%B0%D1%80%D1%88%D1%80%D1%83%D1%82%D0%B8%D0%B7%D0%B0%D1%86%D0%B8%D0%B5%D0%B9-%D0%BD%D0%B0-keenetic-netcraze/) · [Changelog](CHANGELOG.md)
 
 **Manage VPN connections and routing on Keenetic and Netcraze routers.** XKeen Manager runs on the router. Open the panel in a browser on your phone or computer to switch servers or route a single site without editing JSON by hand.
 
-> **[XKeen Manager 2.4.0](https://github.com/iRelict/XKeen-Manager/releases/tag/v2.4.0)** · If a backup also fails, automatic selection keeps looking for a working VPN. Follow each switch in the [event log](#event-log).
+> **[XKeen Manager 2.4.1](https://github.com/iRelict/XKeen-Manager/releases/tag/v2.4.1)** · If a VPN check or switch is in progress, the panel waits up to two minutes and resumes the update automatically when the manager is free.
 
 - **Connections.** Paste a `hysteria2://`, `hy2://` or `vless://` link or load Xray JSON. Test another profile while the current VPN stays connected.
 - **[VPN failover](#vpn-failover).** Choose a backup or let Manager find a reachable VPN with the lowest recent latency. If a temporary backup fails, Manager keeps looking.
@@ -21,18 +21,14 @@ The panel supports English and Russian. Your browser remembers your choice. [Hys
 
 **Before you install.** Install Entware and XKeen with the Xray core. A fresh XKeen installation with both stock configuration templates also works. [Back up the router and XKeen](INSTALL.md#перед-запуском) and check the available space on `/opt`.
 
-**Upgrade from 2.3.1.** Open the panel over HTTPS, go to **Panel settings → Check for updates** and confirm the upgrade to 2.4.0.
+**Update through the panel.** Open the panel over HTTPS, choose **Panel settings → Check for updates** and confirm the upgrade to 2.4.1. When upgrading from 2.4.0, the installer already waits even though the old panel shows the usual installation message. Check the version in the footer after the page reloads.
 
-**Install or upgrade over SSH.** Paste the entire command into an interactive Entware SSH session as `root`. The command verifies the setup script’s SHA-256 digest. The script then verifies the 2.4.0 archive.
-
-```sh
-sh -c 'set -eu;umask 077;export PATH=/opt/bin:/opt/sbin:$PATH;f=$(mktemp /opt/tmp/xkm.XXXXXX);trap "rm -f \"$f\"" EXIT;u=https://github.com/iRelict/XKeen-Manager/releases/download/v2.4.0/xkeen-manager-v2.4.0-setup.sh;if command -v curl >/dev/null;then curl -q -fSL --max-time 120 --proto =https --proto-redir =https -o "$f" "$u";else wget -O "$f" "$u";fi;echo "5f3bf22b48d6fa723e37f0eba09c771d5b1620f3e5a0d4e44c03495a22d73e45  $f"|sha256sum -c - && sh "$f"'
-```
+**Install or upgrade over SSH.** [Download the 2.4.1 command](https://github.com/iRelict/XKeen-Manager/releases/download/v2.4.1/xkeen-manager-v2.4.1-command.txt), open the file and paste the entire line into an interactive Entware SSH session as `root`. The command verifies the setup script’s SHA-256 digest. The script then verifies the 2.4.1 archive.
 
 - **First install.** Enter the router's LAN IPv4 address, choose an available HTTPS port (default `8443`) and set a password for the panel's `admin` account. Open the URL printed by the wizard. [Verify the certificate fingerprint](HTTPS.md) before signing in.
 - **First connection.** If the wizard prints a first-run link, open it, select a saved profile or paste a `vless://`, `hysteria2://` or `hy2://` link or load a single VLESS or Hysteria 2 outbound in Xray JSON. Choose a routing mode and run the connection test to start XKeen.
-- **Upgrade over SSH.** Type **1** in the wizard and press Enter. Pressing Enter alone exits. Reload the page and check for version 2.4.0 in the footer. Verify your active VPN and routes. The wizard preserves HTTPS credentials and custom cron intervals.
-- **Manual download.** Verify the release archive with `sha256sum -c xkeen-manager-v2.4.0.tar.gz.sha256` and extract it to an empty directory. Run `sh install.sh auto` there for the same wizard. See [manual setup](#install-update-and-remove) for existing web servers.
+- **Upgrade over SSH.** Type **1** in the wizard and press Enter. Pressing Enter alone exits. Reload the page and check for version 2.4.1 in the footer. Verify your active VPN and routes. The wizard preserves HTTPS credentials and custom cron intervals.
+- **Manual download.** Verify the release archive with `sha256sum -c xkeen-manager-v2.4.1.tar.gz.sha256` and extract it to an empty directory. Run `sh install.sh auto` there for the same wizard. See [manual setup](#install-update-and-remove) for existing web servers.
 
 **Panel updates.** During packaging and installation, Manager adds the first 16 characters of each file’s SHA-256 hash to the script and stylesheet URLs for the panel and the first-run wizard. A normal page reload picks up changed files even when the version number stays the same.
 
@@ -99,7 +95,7 @@ Save routing profiles to switch between rule sets. Applying changes and updating
 - **VPN traffic.** Compare weekly and monthly totals in Statistics, inspect individual days, or view the last 7 or 30 days per profile.
 - **Saving changes.** In VPN failover, Telegram and SMTP settings, the save button stays gray until you change a value. It turns gray again when you save successfully or restore the original values.
 - **GeoSite and GeoIP.** Add a DAT file from disk, the repository catalog or an HTTPS URL with an optional SHA-256 digest. Search by name or country code and hide country entries to find services. Category colors follow Xray rule order and the default route.
-- **Panel settings.** View the certificate and session log. When opened, the panel checks for stable releases once a day and shows release notes. Installation requires clicking “Install update” and confirming. Use “Check for updates” to check immediately. Find release candidates on [GitHub](https://github.com/iRelict/XKeen-Manager/releases).
+- **Panel settings.** View the certificate and session log. When opened, the panel checks for stable releases once a day and shows release notes. Installation requires clicking “Install update” and confirming. Use “Check for updates” to check immediately. Starting with 2.4.1, the panel shows when the installer is waiting. If the manager stays busy for two minutes, the installer leaves the current files intact. Try again once the other operation finishes. Find release candidates on [GitHub](https://github.com/iRelict/XKeen-Manager/releases).
 
 ## Export and import settings
 

@@ -96,10 +96,17 @@ progress installing
 mkdir -p /opt/var/backups
 saved=$(mktemp -d /opt/var/backups/xkm-panel.XXXXXX)
 echo "$saved"
-if XKM_PANEL_BACKUP="$saved" XKM_PANEL_VERSION="$tag" sh install.sh update </dev/null; then
+if XKM_PANEL_BACKUP="$saved" XKM_PANEL_VERSION="$tag" XKM_PANEL_STATE="$state" \
+    sh install.sh update </dev/null; then
     progress done
 else
     rc=$?
-    if [ "$rc" = 2 ]; then failure=recovery; elif [ -f "$saved/rolled-back" ]; then failure=rolledback; fi
+    if [ "$rc" = 2 ]; then
+        failure=recovery
+    elif [ -f "$saved/rolled-back" ]; then
+        failure=rolledback
+    elif [ "$rc" = 3 ] && jq -e '.stage=="waiting"' "$state" >/dev/null; then
+        failure=busy
+    fi
     exit 1
 fi

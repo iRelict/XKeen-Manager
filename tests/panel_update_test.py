@@ -1,5 +1,6 @@
 """Offline panel update and rollback test on Linux, using the installer fixture."""
 import argparse
+import fcntl
 import hashlib
 import io
 import json
@@ -47,7 +48,7 @@ esac
 """)
     tag = 'v1.7.2'
 
-    def package(broken=False):
+    def package(broken=False, short_wait=False):
         with tarfile.open('package', 'w:gz', format=tarfile.USTAR_FORMAT) as tar:
             paths = [Path('install.sh'), Path('install.manifest')]
             paths.extend(p for p in (ROOT / 'opt').rglob('*') if p.is_file())
@@ -55,6 +56,9 @@ esac
                 file = ROOT / path
                 rel = file.relative_to(ROOT)
                 data = (work / rel if rel in scripts else file).read_bytes()
+                if short_wait and rel.name == 'install.sh':
+                    assert b'lock_wait=120' in data
+                    data = data.replace(b'lock_wait=120', b'lock_wait=2')
                 if rel.name in ('index.html', 'index-v140.html'):
                     data = re.sub(b'class="manager-version">[^<]+', b'class="manager-version">v1.7.2', data)
                 if broken and rel == WEB / 'profiles.cgi':
@@ -76,18 +80,21 @@ esac
         assert out.startswith(f'Status: {code} '), out
         return json.loads(out.split('\n\n')[1])
 
-    def run(body, expected):
-        job = call(body=body, code=202)['job']
+    def wait(job, expected):
         for _ in range(800):
             time.sleep(.25)
             state = opt / 'var/run/xkm-update.json'
             if not state.exists():
                 continue
             result = json.loads(state.read_text())
-            if result['job'] == job and result['stage'] not in ('checking','downloading','installing'):
+            if result['job'] == job and (result['stage'] == expected or
+                    result['stage'] not in ('checking','downloading','waiting','installing')):
                 break
         assert call('status') == dict(job=job, stage=expected, tag=tag), (opt/'var/log/xkm-update.log').read_text()
         print(expected, flush=True)
+
+    def run(body, expected):
+        wait(call(body=body, code=202)['job'], expected)
 
     # Local opt-in state and a private consumer live outside the manifest.
     outbox = opt / "var/xkeen-manager-switches"
@@ -109,7 +116,29 @@ esac
     run(package(True), 'rolledback')
     assert before == snapshot(before)
     assert local_files == snapshot(local_files)
-    run(package(), 'done')
+    manager = opt / 'var/run/xkeen-manager.flock'
+    failover = opt / 'var/run/xkeen-manager-failover.flock'
+    with manager.open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        stand.run('update', error='Another manager operation is running')
+        run(package(short_wait=True), 'busy')
+        assert before == snapshot(before)
+        assert not list((opt / 'tmp').glob('xkm-install.*'))
+
+    # Failover needs the manager lock to finish. A waiting installer must
+    # release it and continue the same job without a second package download.
+    body = package()
+    downloads = Path('calls').read_text().count('/download/')
+    with failover.open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        job = call(body=body, code=202)['job']
+        wait(job, 'waiting')
+        call(body=body, code=409)
+        assert before == snapshot(before)
+        with manager.open('a') as other:
+            fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    wait(job, 'done')
+    assert Path('calls').read_text().count('/download/') == downloads + 1
     assert tag in (work / WEB / 'index.html').read_text()
     for local in (tag, 'v1.7.3-dev1', 'v1.7.2-beta', 'v1.07.2-rc.1'):
         installed(local)

@@ -63,9 +63,40 @@ done
     [ -d "$assets" ] && [ -f "$live" ] || fail 'An existing XKeen/Xray installation is required'
 
 mkdir -p "$prefix/tmp" "$prefix/var/run" "$prefix/var/log"
-exec 9>>"$prefix/var/run/xkeen-manager.flock"
-exec 7>>"$prefix/var/run/xkeen-manager-failover.flock"
-flock -n 9 && flock -n 7 || fail 'Another manager operation is running'
+# Older panel workers also pass XKM_PANEL_BACKUP, but do not expose waiting.
+panel_stage() {
+    [ -n "${XKM_PANEL_STATE:-}" ] || return 0
+    jq -ce --arg stage "$1" '.stage=$stage' "$XKM_PANEL_STATE" >"$XKM_PANEL_STATE.next"
+    mv -f "$XKM_PANEL_STATE.next" "$XKM_PANEL_STATE"
+}
+
+lock_wait=0
+if [ "$action" = update ] && [ -n "${XKM_PANEL_BACKUP:-}" ]; then
+    lock_wait=120
+fi
+waited=0
+while :; do
+    exec 9>>"$prefix/var/run/xkeen-manager.flock"
+    exec 7>>"$prefix/var/run/xkeen-manager-failover.flock"
+    if flock -n 9 && flock -n 7; then break; fi
+    # Failover can hold 7 while requesting 9. Never sleep with either lock.
+    exec 9>&- 7>&-
+    [ "$lock_wait" -gt 0 ] || fail 'Another manager operation is running'
+    if [ "$waited" -ge "$lock_wait" ]; then
+        echo "Manager still busy after $waited seconds" >&2
+        exit 3
+    fi
+    if [ "$waited" = 0 ]; then
+        echo 'Waiting for manager and failover locks' >&2
+        panel_stage waiting
+    fi
+    sleep 1
+    waited=$((waited + 1))
+done
+if [ "$waited" -gt 0 ]; then
+    echo "Manager locks acquired after $waited seconds" >&2
+    panel_stage installing
+fi
 
 work=$(mktemp -d "$prefix/tmp/xkm-install.XXXXXX")
 pending=''
