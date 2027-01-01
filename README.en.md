@@ -126,7 +126,9 @@ Removal keeps the live Xray configuration and DAT files in place. It keeps `99_x
 
 ## VPN failover notifications
 
-Open **VPN profiles → Notifications** over HTTPS. Choose a device name to identify this router. Save Telegram and SMTP separately and use **Send test message** for each channel. The SMTP interface is specific to the device. Leave it on automatic routing unless you need a particular connection. To route outgoing Telegram messages through the active VLESS Reality VPN, run `touch /opt/etc/xkeen-manager/telegram-via-vpn.enabled` via SSH. This mode requires a free loopback port 18082 and stops delivery if the VPN is unavailable. Remove the flag to restore ordinary routing.
+Open **VPN profiles → Notifications** over HTTPS. Give each router a distinct device name. Save Telegram and SMTP settings separately. The save button turns gray when there are no pending changes. Use **Send test message** to verify each saved channel. Automatic switches between backups also trigger notifications. The SMTP interface is specific to the device. Leave it on automatic routing unless you need a particular connection.
+
+To send Telegram messages through the active VLESS or Hysteria 2 profile, run `touch /opt/etc/xkeen-manager/telegram-via-vpn.enabled` via SSH. This mode requires a single `vless-reality` outbound without proxy chaining and a free loopback port 18082. If the VPN is unavailable, delivery fails without falling back to a direct connection. Remove the flag to restore ordinary routing.
 
 ## Verification
 
