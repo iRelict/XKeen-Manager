@@ -1,25 +1,25 @@
-# XKeen Manager v2.3.1
+# XKeen Manager
 
-[Русский](README.md) · [Setup](#one-command-setup) · [Screenshots](#screenshots) · [Release 2.3.1](RELEASE_NOTES.md) · [Keenetic forum (Russian)](https://forum.keenetic.ru/topic/31891-xkeen-manager-%E2%80%94-%D1%86%D0%B5%D0%BD%D1%82%D1%80-%D1%83%D0%BF%D1%80%D0%B0%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D1%8F-vpn-%D0%B8-%D0%BC%D0%B0%D1%80%D1%88%D1%80%D1%83%D1%82%D0%B8%D0%B7%D0%B0%D1%86%D0%B8%D0%B5%D0%B9-%D0%BD%D0%B0-keenetic-netcraze/) · [Changelog](CHANGELOG.md)
+[Русский](README.md) · [Setup](#one-command-setup) · [VPN failover](#vpn-failover) · [Event log](#event-log) · [VPN checks](#vpn-status-and-checks) · [Screenshots](#screenshots) · [Release 2.3.1](RELEASE_NOTES.md) · [Keenetic forum (Russian)](https://forum.keenetic.ru/topic/31891-xkeen-manager-%E2%80%94-%D1%86%D0%B5%D0%BD%D1%82%D1%80-%D1%83%D0%BF%D1%80%D0%B0%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D1%8F-vpn-%D0%B8-%D0%BC%D0%B0%D1%80%D1%88%D1%80%D1%83%D1%82%D0%B8%D0%B7%D0%B0%D1%86%D0%B8%D0%B5%D0%B9-%D0%BD%D0%B0-keenetic-netcraze/) · [Changelog](CHANGELOG.md)
 
 **Manage VPN connections and routing on Keenetic and Netcraze routers.** XKeen Manager runs on the router. Open the panel in a browser on your phone or computer to switch servers or route a single site without editing JSON by hand.
 
-**Version 2.3.1 adds [Hysteria 2 support](docs/hysteria2.md).** You can use Hysteria 2 as your primary connection and keep VLESS as a backup, or swap their roles. Hysteria 2 requires UDP connectivity to the server and a compatible Xray build.
+> **Development branch `work/2.4.0-wan`** · These changes have not been released yet. This README describes the branch. The setup command and screenshots refer to the published **2.3.1** release.
 
 - **Connections.** Paste a `hysteria2://`, `hy2://` or `vless://` link or load Xray JSON. Test another profile while the current VPN stays connected.
-- **Failover.** If the primary stops responding, the manager checks the backup and switches to it if available. Enable automatic return to switch back once the primary is stable.
+- **[VPN failover](#vpn-failover).** Choose a backup or let Manager find a reachable VPN with the lowest recent latency. If a temporary backup fails, Manager keeps looking.
 - **Routing.** Choose which sites go through the VPN, connect directly or get blocked. Save different rule sets as routing profiles.
 - **Protection.** [KillSwitch](docs/killswitch.md) prevents selected traffic from going directly to the internet if the VPN drops. You can also block ads and trackers in Routing.
-- **Traffic and outages.** Compare data usage by profile. See how long the primary was unreachable and how long the router stayed on backup.
+- **[Event log](#event-log) and traffic.** Follow the full sequence of switches in one timeline and compare data usage by profile in Statistics.
 - **Notifications and migration.** Get switch alerts via Telegram or email. Transfer profiles, rules and traffic history to another router over HTTPS.
 
 ![XKeen Manager 2.3.1 with an active Hysteria 2 connection, VLESS backup and seven days of traffic](docs/screenshots/en/vpn-profiles.png)
 
-The panel supports English and Russian. Your browser remembers your choice.
+The panel supports English and Russian. Your browser remembers your choice. [Hysteria 2](docs/hysteria2.md) requires UDP connectivity to the server and a compatible Xray build. Manager supports TLS and Salamander.
 
 ## One-command setup
 
-Install Entware and XKeen with the Xray core first. A fresh XKeen install with both stock configuration templates also works. [Back up the router and XKeen](INSTALL.md#перед-запуском), check the available space on `/opt` and open an interactive Entware SSH session as `root`. To upgrade from 1.7.2, open **Panel settings → Check for updates** and confirm the update. To install or upgrade over SSH, run the entire command below. It checks the SHA-256 digest of the setup script, which then verifies the 2.3.1 archive.
+**Installing version 2.3.1.** Install Entware and XKeen with the Xray core first. A fresh XKeen install with both stock configuration templates also works. [Back up the router and XKeen](INSTALL.md#перед-запуском), check the available space on `/opt` and open an interactive Entware SSH session as `root`. To upgrade from 1.7.2, open **Panel settings → Check for updates** and confirm the update. To install or upgrade over SSH, run the entire command below. It checks the SHA-256 digest of the setup script, which then verifies the 2.3.1 archive.
 
 ```sh
 sh -c 'set -eu;umask 077;export PATH=/opt/bin:/opt/sbin:$PATH;f=$(mktemp /opt/tmp/xkm.XXXXXX);trap "rm -f \"$f\"" EXIT;u=https://github.com/iRelict/XKeen-Manager/releases/download/v2.3.1/xkeen-manager-v2.3.1-setup.sh;if command -v curl >/dev/null;then curl -q -fSL --max-time 120 --proto =https --proto-redir =https -o "$f" "$u";else wget -O "$f" "$u";fi;echo "dcaa652497efa4ed31a44a0b4b4a2117f2a8e14a19d025c504120a64b46dd73c  $f"|sha256sum -c - && sh "$f"'
@@ -27,16 +27,63 @@ sh -c 'set -eu;umask 077;export PATH=/opt/bin:/opt/sbin:$PATH;f=$(mktemp /opt/tm
 
 - **First install.** Enter the router's LAN IPv4 address, choose an available HTTPS port (default `8443`) and set a password for the panel's `admin` account. Open the URL printed by the wizard. [Verify the certificate fingerprint](HTTPS.md) before signing in.
 - **First connection.** If the wizard prints a first-run link, open it, select a saved profile or paste a `vless://`, `hysteria2://` or `hy2://` link or load a single VLESS or Hysteria 2 outbound in Xray JSON. Choose a routing mode and run the connection test to start XKeen.
-- **Upgrade.** Run the same command, type **1** and press Enter. Pressing Enter alone exits. Refresh with **Ctrl+F5** and check the version in the footer, VPN profiles and routes. The wizard preserves existing HTTPS credentials and custom cron intervals.
+- **Upgrade to 2.3.1.** Run the same command, type **1** and press Enter. Pressing Enter alone exits. Refresh with **Ctrl+F5** and check the version in the footer, VPN profiles and routes. The wizard preserves existing HTTPS credentials and custom cron intervals.
 - **Manual download.** Verify the release archive with `sha256sum -c xkeen-manager-v2.3.1.tar.gz.sha256` and extract it to an empty directory. Run `sh install.sh auto` there for the same wizard. See [manual setup](#install-update-and-remove) for existing web servers.
+
+**Development branch updates.** During packaging and installation, Manager adds the first 16 characters of each file’s SHA-256 hash to the script and stylesheet URLs for the panel and the first-run wizard. A normal page reload picks up changed files even when the version number stays the same.
+
+## VPN failover
+
+Open **VPN profiles → VPN failover**, select the primary profile and choose what happens after three consecutive failed checks.
+
+| Backup selection | Which profiles Manager checks |
+| --- | --- |
+| **Only the selected backup VPN** | Only the backup you picked. If it is unavailable, no other profile takes over. |
+| **Selected backup first, then lowest-latency VPN** | The selected backup takes priority even if another VPN has lower latency. If it fails to respond, Manager checks the remaining profiles. |
+| **Available VPN with the lowest latency** | Manager starts with the other profiles in latency order. You do not need to designate a backup. |
+
+**How the search works.** Manager starts with reachable VPNs in order of increasing latency, using measurements from the last 90 minutes. Profiles without recent measurements come next, followed by those that recently failed. Manager checks each candidate again in order and connects to the first one that responds. If that temporary backup also fails, the search repeats. A lower latency reading elsewhere does not displace a working backup.
+
+**Applying your choice.** Turn on **Switch to backup on failure**. Enabling failover or clicking **Save and connect primary VPN** moves the primary to the top of the list and the selected backup to second place. If the primary is already active, it stays connected. Otherwise, Manager connects to it.
+
+**Auto-return to primary VPN** applies after an automatic switch. While the backup works, Manager waits for six successful primary checks in a row, two minutes apart. If the backup also fails, one successful primary check is enough to switch back. A backup you select manually stays active.
+
+If no eligible VPN responds, Manager tests direct internet access over HTTPS. If those requests also fail or there is no default route, Manager defers the Xray restart until the next check. If Xray has already stopped, connect to a VPN manually.
+
+## Event log
+
+Open **VPN failover → Event log → All VPNs**. One timeline shows failures, profile switches, manual connections and disconnections, Xray restarts and returns to the primary VPN. The summary counts failures, switches and automatic returns for the selected period.
+
+For example, select **Oldest first** to follow a failure through to recovery.
+
+| Local time | What happened |
+| --- | --- |
+| 18:00:00 | Primary VPN A stopped responding. |
+| 18:00:20 | A → B. The selected backup took over. |
+| 18:04:10 | B → C. When B failed, Manager found temporary backup C. |
+| 18:07:30 | C → D. After another failure, temporary backup D took over. |
+| 18:20:20 | D → A. Manager returned to the primary VPN. |
+
+In this example, the first switch took **20 seconds**. The **Across all backups** figure is **20 minutes**. It runs from the switch to B until the return to A, including the time spent waiting for A to stabilize. Expand an entry to see the timestamp and profiles involved. Older entries may lack some details.
+
+- **Period.** Pick a preset or choose **Custom date and time**. The **Through** field includes the entire minute. Leave it blank to include new events each time you refresh. The browser remembers the period for this panel address.
+- **Single profile.** Select a VPN instead of **All VPNs** for its outage summary and event type filter. The timeline uses each event’s timestamp. The profile report uses the start time of each outage. Opening **History → Outages and recovery** from a profile shows only that VPN.
+
+## VPN status and checks
+
+The main card shows **Time since last connection** in hours, minutes and seconds, starting with the first successful check of the live connection. The timer starts over when connectivity returns after a failure. Latency appears above the graph. Open **Panel settings** to see Xray uptime.
+
+**Stability tests** run without switching the active VPN. When enabled, automatic checks run hourly by default. Adding a profile or clicking **Check all** runs the same test. For a single VPN, select **••• → Check → Check stability**.
+
+Each of the three rounds requests a short response from Google, downloads 512 KiB from Cloudflare and opens a new connection to GitHub. Nine requests use about 1.6 MiB per profile before retries. Manual tests take priority after the current round. Once the manual test finishes, the scheduled checks resume without retesting that profile.
+
+**What “9 of 9” means.** All requests succeeded during the test. This does not guarantee streaming speed on a service such as YouTube. Failover uses separate short checks. A newer failed check marks the profile as **Unreachable** even after a perfect test. You can still connect manually.
 
 ## Routing and profiles
 
-Hysteria 2 requires UDP and a compatible Xray build. TLS and Salamander are supported. Drag profiles to reorder them. The ⓘ button shows the schedule. When enabled, automatic checks test the stability of every profile hourly by default. Adding a profile in the panel, **Check all** and **Check** → **Check stability** use the same test. Nine HTTPS requests use about 1.6 MiB per profile before retries. Test results never prevent manual connections. After changing a bridge, select **Reconnect** in the active profile row. This briefly interrupts connectivity, restarts Xray with the same profile and checks the live connection. Select **Cancel** while connecting to restore the previous profile or return to VPN off. Once the same profile has restarted, cancelling stops its connection check. See **History** for results. Failover uses separate short checks.
-
-Open **VPN failover → VPN outage log** to filter events and see the time spent on backup. An older entry without a return time confirms the switch only.
-
-After three unsuccessful checks, Manager tests the backup before restarting the primary. Switching profiles restarts Xray once. With automatic return enabled, six consecutive successful checks two minutes apart bring the primary back.
+- **Profiles.** Drag profiles to reorder them. The ⓘ button shows the check schedule.
+- **Reconnect.** After changing a bridge, select **Reconnect** in the active profile row. This briefly interrupts connectivity, restarts Xray with the same profile and checks the live connection.
+- **Cancel.** Select **Cancel** while connecting to restore the previous profile or return to VPN off. Once the same profile has restarted, cancelling stops its connection check.
 
 | Mode | Through the VPN | Direct |
 | --- | --- | --- |
@@ -45,8 +92,8 @@ After three unsuccessful checks, Manager tests the backup before restarting the 
 
 Save routing profiles to switch between rule sets. Applying changes and updating a saved profile are separate actions. Manager preserves the `xkeen_full` policy. On first setup, selective mode enables available Re:filter categories. You can disable individual lists without losing entries, add exceptions and block ads and trackers.
 
-- **VPN and traffic.** Test a backup while the active VPN stays connected. Compare weekly and monthly totals in Statistics, inspect individual days, or view the last 7 or 30 days per profile.
-- **[Failover](INSTALL.md#резервирование-vpn).** After three consecutive failures, Manager tests the backup before switching. Optional automatic return requires six successful primary checks in a row at two-minute intervals. Selecting the backup manually keeps it active. Failover alone does not guarantee that traffic is blocked if Xray stops.
+- **VPN traffic.** Compare weekly and monthly totals in Statistics, inspect individual days, or view the last 7 or 30 days per profile.
+- **Saving changes.** In VPN failover, Telegram and SMTP settings, the save button stays gray until you change a value. It turns gray again when you save successfully or restore the original values.
 - **GeoSite and GeoIP.** Add a DAT file from disk, the repository catalog or an HTTPS URL with an optional SHA-256 digest. Search by name or country code and hide country entries to find services. Category colors follow Xray rule order and the default route.
 - **Panel settings.** View the certificate and session log. When opened, the panel checks for stable releases once a day and shows release notes. Installation requires clicking “Install update” and confirming. Use “Check for updates” to check immediately. Find release candidates on [GitHub](https://github.com/iRelict/XKeen-Manager/releases).
 
@@ -59,7 +106,7 @@ Install the required databases and categories on the destination router. Choose 
 ## Requirements for manual installation
 
 - A working Entware installation, existing `/opt/sbin/xkeen` and `/opt/sbin/xray`, a supported `/opt/etc/xray/configs/05_routing.json`, and the DAT files referenced by the routing rules and template in `/opt/etc/xray/dat`.
-- Administrator access to Entware and enough space under `/opt` for the installed files, temporary files, and backup copies. Install and update require `sh`, `jq`, `flock`, and standard filesystem utilities. Removal uses `sh`, `flock`, and filesystem utilities.
+- Administrator access to Entware and enough space under `/opt` for the installed files, temporary files, and backup copies. Install and update require `sh`, `jq`, `flock`, `awk`, `sha256sum`, and standard filesystem utilities. Removal uses `sh`, `flock`, and filesystem utilities.
 - The running manager also uses `awk`, `timeout`, `sha256sum`, `md5sum`, `base64`, `readlink -f`, and `date -r`. VPN checks require `curl` with SOCKS5 support, `netstat`, and free loopback ports `18081` and `18089` for separate checks. Remote DAT downloads use HTTPS and require `curl` with working certificate validation. Downloads by URL also use `nslookup`.
 - An authenticated lighttpd/CGI route for `/opt/share/www/xkeen-manager/`. CGI expects the authenticated user `admin` and compares the HTTP `Host` header with `XKM_ALLOWED_HOST` set by lighttpd for that route. Include a non-default port in the configured address. The CGI process needs access to manager state and XKeen configuration. Traffic statistics use the local Xray API at `127.0.0.1:10085`. Set up the web server and scheduled jobs separately.
 
@@ -67,7 +114,7 @@ Install the required databases and categories on the destination router. Choose 
 
 Keep `install.sh`, `uninstall.sh`, `install.manifest`, `defaults/`, `opt/` and `tools/` together. For a first install, use a complete routing template from this device. If the live routing has already been filtered, pass a full backup with `sh install.sh install /path/to/routing-original.json`. Updates require the existing routing template and catalog.
 
-Before updating or removing Manager, pause its CGI route and scheduled jobs. Back up Manager state, VPN profiles, Xray configuration and DAT files, lighttpd configuration and the wizard key directory `/opt/etc/xkeen-manager-https/` if present. Keep the backup private. Restore authenticated web access before running the wizard. When prompted during an interactive install or update, choose `n` if CGI is paused and run `sh install.sh https` separately afterwards. The optional wizard needs lighttpd with authentication; issuing certificates also requires the OpenSSL command-line tools. Use the same package version for removal. After enabling HTTPS, check the panel before using `sh install.sh https close-http` on a dedicated port.
+Before updating or removing Manager, pause its CGI route and scheduled jobs. Back up Manager state, VPN profiles, Xray configuration and DAT files, lighttpd configuration and the wizard key directory `/opt/etc/xkeen-manager-https/` if present. Keep the backup private. Restore authenticated web access before running the wizard. When prompted during an interactive install or update, choose `n` if CGI is paused and run `sh install.sh https` separately afterwards. The optional wizard needs lighttpd with authentication. Issuing certificates also requires the OpenSSL command-line tools. Use the same package version for removal. After enabling HTTPS, check the panel before using `sh install.sh https close-http` on a dedicated port.
 
 Missing default DAT files are fetched over HTTPS from [pinned sources](defaults/sources.txt) and verified with SHA-256. To install offline, place the matching files under `defaults/` in the unpacked package. See [third-party terms](THIRD_PARTY_NOTICES.md).
 
@@ -89,7 +136,7 @@ The offline suite covers fresh installation, upgrades from 1.6.17 with existing 
 
 ## Screenshots
 
-Expand a section to see version 2.3.1 with sample data.
+Expand a section to see **version 2.3.1** with sample data. This branch replaces the old outage log with a [unified event log](#event-log).
 
 <details>
 <summary><strong>Hysteria 2 and VLESS · adding a profile</strong></summary>
@@ -103,7 +150,7 @@ Open **VPN profiles → Add profile** and choose an import method.
 </details>
 
 <details>
-<summary><strong>Failover · automatic checks and outage log</strong></summary>
+<summary><strong>Failover and outage log in version 2.3.1</strong></summary>
 
 In this example, the primary uses Hysteria 2 and the backup uses VLESS. If you select the backup manually, it stays active.
 
@@ -151,6 +198,6 @@ The device name identifies the router in the panel and in notifications.
 
 ## License
 
-The source code and original materials in this release, including documentation, synthetic test data, screenshots, and the XKeen Manager icon, are available under the [MIT License](LICENSE). See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for the terms of third-party components and DAT databases, and the [provenance record](docs/licensing/PROVENANCE.md) for the origin of release materials.
+The source code and original materials in this project, including documentation, synthetic test data, screenshots, and the XKeen Manager icon, are available under the [MIT License](LICENSE). See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for the terms of third-party components and DAT databases, and the [provenance record](docs/licensing/PROVENANCE.md) for the origin of release materials.
 
 Relict conceived the project. ChatGPT and Codex assisted with development.
