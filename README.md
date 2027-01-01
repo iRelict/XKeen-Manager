@@ -23,7 +23,11 @@
 
 **Обновление через панель.** Откройте панель по HTTPS, выберите **«Настройки панели» → «Проверить обновления»** и подтвердите установку 2.4.3. Оставьте вкладку открытой. После перезагрузки страницы появится сообщение «XKeen Manager успешно обновлён до версии 2.4.3». Нажмите **OK**. При следующей перезагрузке сообщение не повторится.
 
-**Установка и обновление по SSH.** [Скачайте команду установки 2.4.3](https://github.com/iRelict/XKeen-Manager/releases/download/v2.4.3/xkeen-manager-v2.4.3-command.txt), откройте файл и вставьте всю строку в терминал Entware под `root`. Команда проверит SHA-256 загрузчика, а загрузчик проверит архив 2.4.3.
+**Установка и обновление по SSH.** Выполните команду целиком в Entware под `root`. Она проверит SHA-256 загрузчика, а загрузчик проверит архив 2.4.3.
+
+```sh
+sh -c 'set -eu;umask 077;export PATH=/opt/bin:/opt/sbin:$PATH;f=$(mktemp /opt/tmp/xkm.XXXXXX);trap "rm -f \"$f\"" EXIT;u=https://github.com/iRelict/XKeen-Manager/releases/download/v2.4.3/xkeen-manager-v2.4.3-setup.sh;if command -v curl >/dev/null;then curl -q -fSL --max-time 120 --proto =https --proto-redir =https -o "$f" "$u";else wget -O "$f" "$u";fi;echo "44f39d7f6a03b8cb11fe94ea8e6390c04cc72dd56ea9ee0822f4575c1e275af2  $f"|sha256sum -c - && sh "$f"'
+```
 
 Если удобнее скачать файлы вручную, следуйте [инструкции по установке из архива](INSTALL.md#установка-из-архива).
 
