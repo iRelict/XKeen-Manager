@@ -29,11 +29,14 @@
             <fieldset class="xkm-failover-fields" disabled>
                 <label>${xkmT('failover_primary')} <select name="primary"></select></label>
                 <label>${xkmT('failover_strategy')}
+                    <span class="strategy-choice">
                     <select name="strategy">
                         <option value="fixed">${xkmT('failover_fixed')}</option>
                         <option value="preferred">${xkmT('failover_preferred')}</option>
                         <option value="fastest">${xkmT('failover_fastest')}</option>
                     </select>
+                    <span aria-hidden="true"></span>
+                    </span>
                 </label>
                 <label class="reserve-choice">${xkmT('failover_reserve')} <select name="reserve"></select></label>
                 <p class="strategy-help"></p>
@@ -60,8 +63,23 @@
     const primary = form.elements.namedItem('primary');
     const reserve = form.elements.namedItem('reserve');
     const strategy = form.elements.namedItem('strategy');
+    const submit = form.querySelector('button[type=submit]');
+    let retryApply = false;
+    function pairChanged() {
+        const pair = selectedPair();
+        return pair.primary !== (saved.primary || '') || pair.reserve !== (saved.reserve || '') ||
+            pair.strategy !== (saved.strategy || 'fixed');
+    }
+    function updateSave() {
+        submit.disabled = !retryApply && !pairChanged();
+    }
+    form.addEventListener('change', () => {
+        feedback.textContent = '';
+        updateSave();
+    });
     function updateStrategy() {
         const fastest = strategy.value === 'fastest';
+        strategy.nextElementSibling.textContent = strategy.selectedOptions[0]?.text || '';
         panel.querySelector('.reserve-choice').hidden = fastest;
         reserve.disabled = fastest;
         panel.querySelector('.strategy-help').textContent = xkmT('failover_' + strategy.value + '_help');
@@ -128,6 +146,7 @@
 
     function showStatus({config, status}) {
         saved = config;
+        updateSave();
         panel.dataset.primary = config.primary || '';
         panel.dataset.strategy = config.strategy || 'fixed';
         publishStatus(status);
@@ -234,12 +253,15 @@
         feedback.textContent = '';
         try {
             const data = await request(config);
+            retryApply = false;
             fill(data.config);
             showStatus(data);
             if (apply) {
                 try {
                     await applySelection(data.config);
                 } catch (error) {
+                    retryApply = true;
+                    updateSave();
                     feedback.textContent = xkmT('failover_partial') + ' ' + error.message;
                     return;
                 }
@@ -257,8 +279,7 @@
         save({enabled: true, ...selectedPair()}, true);
 
     autoReturn.onclick = () => {
-        if (primary.value !== saved.primary || selectedPair().reserve !== saved.reserve ||
-            strategy.value !== (saved.strategy || 'fixed')) {
+        if (pairChanged()) {
             feedback.textContent = xkmT('failover_save_pair');
             return;
         }
@@ -267,6 +288,7 @@
 
     form.onsubmit = event => {
         event.preventDefault();
+        if (fields.disabled || submit.disabled) return;
         save({enabled: saved.enabled, ...selectedPair(), autoReturn: !!saved.autoReturn}, true);
     };
 

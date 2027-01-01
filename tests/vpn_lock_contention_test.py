@@ -239,6 +239,56 @@ def test_scheduled_priority(stand):
     print("PASS failover probes do not wait for an hourly transfer test")
 
 
+def manual_priority(stand, name):
+    work = stand.work
+    shutil.copyfile(work/BACKUP, work/'opt/etc/xray/04_outbounds_other.bak')
+    shell_script(work/'bin/curl', r"""
+while [ "$1" != -o ]; do shift; done
+echo "${XKM_HOURLY:-manual}" >> calls
+touch curl-ready
+while [ ! -f finish-probe ]; do sleep 0.05; done
+case "$*" in
+ *gstatic*) echo '204 0.125';;
+ *cloudflare*) dd if=/dev/zero of="$2" bs=1024 count=512 2>/dev/null; echo '200 0.300';;
+ *github*) echo 'User-agent: *' > "$2"; echo '200 0.200';;
+esac""")
+    with stand.background() as probe:
+        def request(n, run=''):
+            return stand.cgi('check.cgi',name=name,diagnostic='stability',round=n,run=run)
+        response(request(1),409)
+        (work/'finish-probe').touch()
+        lane=Path('opt/var/run/xkeen-manager-probe-stability.flock')
+        deadline=time.monotonic()+5
+        while not stand.lockable(lane):
+            assert time.monotonic()<deadline
+            time.sleep(0.05)
+        time.sleep(1.5)
+        assert probe.poll() is None and stand.lockable() and stand.lockable(PROBE_LOCK)
+        token=''
+        for n in (1,2,3):
+            result=request(n,token)
+            assert b'200 OK' in result.stdout, result.stdout
+            token=json.loads(result.stdout.split(b'\r\n\r\n')[1])['run']
+        output=stand.finish_check(probe)
+    same=name=='fixture'
+    assert ('проверено вручную' if same else 'fixture: OK') in output,output
+    assert (work/'calls').read_text().splitlines()==['1']*3+['manual']*9+['1']*(0 if same else 6)
+    cache=json.loads((work/'opt/var/run/xkm-stability.json').read_text())
+    assert len(cache[name]['history'])==1 and cache[name]['last']['hourly'] is False
+    assert cache[name]['last']['hits']==9
+    assert cache['fixture']['last']['hourly'] is (not same)
+    assert not (work/'manual.log').exists()
+    print('PASS manual priority, no duplicate transfers, same profile:',same)
+
+
+def test_same_profile_priority(stand):
+    manual_priority(stand,'fixture')
+
+
+def test_other_profile_priority(stand):
+    manual_priority(stand,'other')
+
+
 def test_scheduled_writer(stand):
     from concurrent.futures import ThreadPoolExecutor
 
@@ -277,7 +327,9 @@ def test_wait_success(stand):
         (stand.work / "release-lock").touch()
         response(request.result(timeout=5), 200)
     assert (stand.work / "manual.log").read_text().splitlines() == ["-stop"]
-    print("PASS a manual operation succeeds when a writer releases the lock in time")
+    last = json.loads((stand.work / HELPERS / "vpn-history.json").read_bytes())[-1]
+    assert last["kind"]=="disconnect" and last["from"]=="fixture" and last["to"]==""
+    print("PASS confirmed disconnection recorded after writer released the lock")
 
 
 def enable_autocheck(stand):
@@ -600,6 +652,10 @@ case "$*" in
         echo "200 0.500";;
     *github.com*)
         if [ -f truncated ]; then echo "000 8.000"; exit 28; fi
+        if [ -f pause-final ]; then
+            echo ready >> final-request
+            while [ ! -f finish-probe ]; do sleep 0.02; done
+        fi
         echo "User-agent: *" >"$2"
         echo "200 0.200";;
     *) exit 1;;
@@ -641,7 +697,22 @@ esac""")
     token = run(1)
     run(2,token)
     assert score()["hits"] == 3
-    run(3,token)
+    # Hold the configuration lock only after the last transfer has begun.
+    # A busy writer must not discard the round or repeat any HTTP request.
+    from concurrent.futures import ThreadPoolExecutor
+    (work/'pause-final').touch()
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        future = pool.submit(run,3,token)
+        deadline = time.monotonic()+5
+        while not (work/'final-request').exists():
+            assert time.monotonic()<deadline and not future.done()
+            time.sleep(0.02)
+        with stand.hold_main_lock():
+            (work/'finish-probe').touch()
+            time.sleep(0.4)
+        assert future.result()==token
+    assert (work/'final-request').read_text().splitlines()==['ready']
+    (work/'pause-final').unlink()
     assert score()["hits"] == 9
     assert [s["hits"] for s in score()["history"]] == [3, 9]
     assert score()["history"][-1]["rounds"] == [3, 3, 3]
@@ -694,6 +765,25 @@ esac""")
         assert not listing.stderr, listing.stderr
         return json.loads(listing.stdout.split(b"\r\n\r\n")[1])[0]["check"]
     assert current_check()["session"] == "123:100"
+    assert item["live_since"] == item["checked_at"]
+    def backdate():
+        saved = json.loads((work/RESULTS).read_bytes())
+        since = saved["fixture"]["checked_at"] - 3600
+        saved["fixture"]["live_since"] = since
+        (work/RESULTS).write_text(json.dumps(saved))
+        return since
+    since = backdate()
+    response(stand.cgi("check.cgi"),200)
+    assert current_check()["live_since"] == since
+    good = (work/'bin/curl').read_bytes()
+    shell_script(work/'bin/curl', "printf '000 8.000'; exit 28")
+    response(stand.cgi("check.cgi"),200)
+    assert current_check()["live_since"] is None
+    (work/'bin/curl').write_bytes(good)
+    response(stand.cgi("check.cgi"),200)
+    restored = current_check()
+    assert restored["live_since"] == restored["checked_at"] > since
+    since = backdate()
     (proc/'stat').write_text('123 ' + '0 '*20 + '101\n')
     assert current_check() is None
     ports = work/'bin/netstat'
@@ -707,6 +797,8 @@ esac""")
     ports.write_bytes(ready)
     response(stand.cgi('check.cgi',afterConnect=True),200)
     assert current_check()["session"] == "123:101"
+    assert current_check()["live_since"] > since
+    print("PASS VPN timer across checks, failure, recovery and session restart",flush=True)
     print("PASS delayed live ports and stale session filtering",flush=True)
     before = (work/RESULTS).read_bytes()
     shell_script(work/'bin/curl', """echo '123 stale' > proc/123/stat; echo '204 0.123'""")
@@ -730,7 +822,7 @@ def main():
         parser.error("Provide POSIX sh and jq in PATH or via --shell and --jq.")
     tools = (*map(Path, binaries), args.msys_tools, args.repo)
     tests = [test_baseline] if args.baseline else [
-        test_parallel_switch, test_scheduled_priority, test_scheduled_writer, test_wait_limit, test_wait_success,
+        test_same_profile_priority, test_other_profile_priority, test_parallel_switch, test_scheduled_priority, test_scheduled_writer, test_wait_limit, test_wait_success,
         test_autocheck_retry, test_profile_series, test_manual_series, test_interval, test_autocheck_slots, test_result_during_write,
         test_live_overlap, test_live, test_stability, test_stale_result,
     ]

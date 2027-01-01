@@ -73,6 +73,13 @@ const newFields = document.getElementById('new-profile-fields');
 const newName = document.getElementById('new-profile-name');
 const fileInput = document.getElementById('config-file');
 
+let savedEditorText = '';
+function updateEditorSave() {
+    editorSave.disabled = configBusy || editorText.readOnly ||
+        (editingProfile ? editorText.value === savedEditorText : !editorText.value.trim());
+}
+editorText.addEventListener('input', updateEditorSave);
+
 async function configRequest(data) {
     const response = await fetch('configs.cgi', {
         method:'POST',
@@ -101,7 +108,7 @@ function openAddProfile() {
     editorText.placeholder = xkmT("paste_json_or_a_vless_link");
     fileInput.value = '';
     editorMessage.textContent = '';
-    editorSave.disabled = false;
+    updateEditorSave();
     window.prepareImport17?.(true);
     dialog.showModal();
     editorText.focus();
@@ -127,9 +134,10 @@ async function openConfig(profile) {
         });
 
         editorText.value = JSON.stringify(result.config, null, 4);
-    if (typeof refreshJsonHighlight === "function") refreshJsonHighlight();
+        savedEditorText = editorText.value;
+        if (typeof refreshJsonHighlight === "function") refreshJsonHighlight();
         editorText.readOnly = profile.active;
-        editorSave.disabled = profile.active;
+        updateEditorSave();
 
         editorMessage.textContent = profile.active
             ? xkmT("this_profile_is_active_switch_to_another_profile_before")
@@ -150,6 +158,7 @@ fileInput.onchange = async () => {
     }
 
     editorText.value = await file.text();
+    updateEditorSave();
     if (typeof refreshJsonHighlight === "function") refreshJsonHighlight();
 
     if (!newName.value) {
@@ -158,7 +167,8 @@ fileInput.onchange = async () => {
 };
 
 editorSave.onclick = async () => {
-    if (configBusy) return;
+    updateEditorSave();
+    if (editorSave.disabled) return;
 
     let config;
     try {
@@ -213,7 +223,7 @@ editorSave.onclick = async () => {
         editorMessage.textContent = e.message;
     } finally {
         configBusy = false;
-        editorSave.disabled = false;
+        updateEditorSave();
     }
 };
 

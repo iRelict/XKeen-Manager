@@ -64,12 +64,13 @@ if [ -z "$diagnostic" ] && [ -z "${XKM_PROBE_PRIORITY:-}" ] &&
         reply "400 Bad Request" "Некорректная серия проверок"
 fi
 
-# Only scheduled work and continuations wait. An interactive first
-# request reports contention immediately.
+# Interactive starts fail fast. A completed stability round can wait for
+# a writer at publication, without repeating the network requests.
 acquire() {
     flock -n "$1" && return 0
     [ "${XKM_PROBE_PRIORITY:-}" = failover ] || [ "${XKM_HOURLY:-}" = 1 ] ||
-        { [ "$1" = 8 ] && [ -n "$token" ]; } || return 1
+        { [ "$1" = 8 ] && [ -n "$token" ]; } ||
+        { [ "${3:-}" = publish ] && [ "$diagnostic" = stability ]; } || return 1
     timeout "$2" flock "$1"
 }
 
@@ -97,7 +98,19 @@ if [ "$diagnostic" = stability ]; then
     probe_lock=stability
 fi
 exec 8>>"/opt/var/run/xkeen-manager-probe-$probe_lock.flock" || reply "500 Internal Server Error" "Ошибка блокировки проверки"
-acquire 8 30 || reply "409 Conflict" "Проверка VPN уже выполняется" probe_busy
+# Give the browser time for its 1.5 s retry between scheduled rounds.
+# A closed tab cannot leave a permanent reservation.
+manual=/opt/var/run/xkm-stability-manual
+interactive=false
+if [ "$diagnostic" = stability ] && [ "${XKM_HOURLY:-}" != 1 ] &&
+    printf '%s' "$body" | jq -e '.round==1 or .round==2 or .round==3' >/dev/null; then
+    interactive=true
+fi
+if ! acquire 8 30; then
+    [ "$interactive" = false ] || date +%s > "$manual"
+    reply "409 Conflict" "Проверка VPN уже выполняется" probe_busy
+fi
+[ "$interactive" = false ] || date +%s > "$manual"
 
 dir=""
 probe_pid=""
@@ -371,7 +384,7 @@ fi
 
 # Serialize the result update with profile changes and pruning.
 exec 9>"$LOCK" || reply "500 Internal Server Error" "Ошибка блокировки"
-acquire 9 10 ||
+acquire 9 10 publish ||
     reply "409 Conflict" "Другая операция уже выполняется, результат проверки пропущен"
 
 [ -f "$file" ] && [ ! -L "$file" ] &&
@@ -403,10 +416,12 @@ if [ "$diagnostic" = stability ] && printf '%s' "$body" | jq -e 'has("round")' >
         --arg hourly "${XKM_HOURLY:-0}" --argjson request "$body" --arg name "$name" --arg hash "$fingerprint" --arg run "$run" '
         ($prev[0] // {}) |
         $request.round as $round |
-        .[$name].pending as $p |
+        (if $hourly=="1" then "scheduledPending" else "pending" end) as $slot |
+        (if $hourly=="1" then 300 else 120 end) as $ttl |
+        .[$name][$slot] as $p |
         select(($targets|length)==3 and ($round==1 or
             (($round==2 or $round==3) and $p.round==($round-1) and $p.run==$run and
-             $p.hash==$hash and $p.until>=now and $p.until<=now+120))) |
+             $p.hash==$hash and $p.until>=now and $p.until<=now+$ttl))) |
         ([$targets[]|select(.ok)]|length) as $passed |
         ((if $round==1 then [] else $p.rounds end) + [$passed]) as $rounds |
         ((if $round==1 then 0 else $p.retries end) + ([$targets[]|select(.retried)]|length)) as $retries |
@@ -420,11 +435,18 @@ if [ "$diagnostic" = stability ] && printf '%s' "$body" | jq -e 'has("round")' >
              else [] end) as $history |
             {hits:($rounds|add),at:(now|floor),rounds:$rounds,retries:$retries,issues:$issues,
              hourly:($hourly=="1"),latency:($times|sort|.[length/2|floor])} as $score |
-            .[$name]={last:($score+{hash:$hash}),history:(($history+[$score])[-12:])}
-        else .[$name].pending={hash:$hash,run:$run,round:$round,rounds:$rounds,times:$times,retries:$retries,issues:$issues,until:(now+120)} end
+            .[$name] |= (. + {last:($score+{hash:$hash}),history:(($history+[$score])[-12:])} | del(.[$slot]))
+        else .[$name][$slot]={hash:$hash,run:$run,round:$round,rounds:$rounds,times:$times,retries:$retries,issues:$issues,until:(now+$ttl)} end
     ' > "$tmp" || reply "409 Conflict" "Серия проверок изменилась. Повторите проверку."
     mv -f "$tmp" "$cache" || reply "500 Internal Server Error" "Ошибка сохранения проверки"
     tmp=''
+    if [ "$interactive" = true ]; then
+        if printf '%s' "$body" | jq -e '.round==3' >/dev/null; then
+            : > "$manual"
+        else
+            date +%s > "$manual"
+        fi
+    fi
 fi
 if [ -n "$diagnostic" ]; then
     printf 'Status: 200 OK\r\nContent-Type: application/json\r\nCache-Control: no-store\r\n\r\n'
@@ -470,8 +492,16 @@ jq --arg name "$name" \
    --argjson checked_at "$checked_at" \
    --argjson attempts "$attempts" --argjson series "$series" \
    '(.[$name] | if .fingerprint==$fingerprint then (.history // []) else [] end) as $old |
+   # Only final live results establish the current profile’s working interval.
+   .[$name] as $prev |
    .[$name] = {
        scope:$scope,session:$session,
+       live_since:(if $scope!="live" or ($available|not) then null
+           elif $prev.scope=="live" and $prev.available==true and
+               $prev.session==$session and $prev.fingerprint==$fingerprint and
+               ($prev.live_since|type)=="number" and $prev.live_since>0 and
+               $prev.live_since<=$prev.checked_at and $prev.checked_at<=$checked_at
+           then $prev.live_since else $checked_at end),
        attempts:$attempts,
        history:(($old + [{at:$checked_at,ms:$latency,attempts:$attempts} +
            (if $series then {} else {single:true} end)])[-32:]),

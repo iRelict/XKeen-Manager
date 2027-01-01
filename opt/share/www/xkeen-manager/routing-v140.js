@@ -603,19 +603,24 @@
     renameForm.append(renameLabel, renameActions);
     renameDialog.append(renameForm);
     profilePanel.append(renameDialog);
-    let renameId;
+    let renameId, originalName;
+    renameInput.oninput = () => {
+        const name = renameInput.value.trim();
+        renameSubmit.disabled = !name || name === originalName;
+    };
     profileRename.onclick = () => {
         const p = selectedProfile();
         if (!p) return;
         renameId = p.id;
-        renameInput.value = p.name;
+        renameInput.value = originalName = p.name;
+        renameInput.oninput();
         renameDialog.showModal();
         renameInput.select();
     };
     renameForm.onsubmit = event => {
         event.preventDefault();
         const name = renameInput.value.trim();
-        if (!name) return;
+        if (!name || name === originalName) return;
         renameDialog.close();
         profileAction({action:'rename', id:renameId, name});
     };

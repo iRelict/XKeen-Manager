@@ -39,7 +39,7 @@ def stopwatch:
     del(.watch);
 def follow($reserve):
     watched as $i |
-    if $i==null or .watch.name!=$name or .events[$i].backup!=$reserve then stopwatch
+    if $i==null or .watch.name!=$name or (.watch.reserve // .events[$i].backup)!=$reserve then stopwatch
     elif $ts < .events[$i].backupAt then stopwatch
     else
         .events[$i] |= (
@@ -66,6 +66,12 @@ def follow($reserve):
 if $event=="init" then .
 elif $event=="stopwatch" then stopwatch |
     if .pending.mode=="off" then close("interrupted") else . end
+elif $event=="replacement" then
+    # Keep watching the original incident through multiple backup changes.
+    if .pending.name==$name then
+        close("switched") | .events[-1] += {backup:$reserve,backupAt:$ts,follow:"stopped",stoppedAt:$ts}
+    else . end |
+    if .watch then .watch.reserve=$reserve else . end
 elif $event=="backup" then
     stopwatch |
     if .pending.name!=$name then
@@ -83,7 +89,10 @@ elif $event=="reserveFail" or $event=="internetDown" then
         .pending.reserveFailedAt=$ts | .pending.reserveFailure=$ARGS.named.reason | .pending.reserveFailures+=1
     else . end
 elif ($event | IN("answer","miss","probeError","returned","paused","return_failed")) then
-    follow($reserve)
+    follow($reserve) |
+    if $event=="returned" and .pending.name==$reserve then
+        close("switched") | .events[-1] += {backup:$name,backupAt:$ts,follow:"stopped",stoppedAt:$ts}
+    else . end
 elif $event=="idle" then
     if .pending.mode=="off" then . else close("interrupted") end
 elif $event=="switched" then

@@ -7,6 +7,9 @@ body.x17{--bg:#0d1015;--surface:#161a21;--line:#282e38;--mint:#68e4c1;--muted:#a
 .x17 button{font-weight:500;transition:background .15s;border-color:#343b46;white-space:normal}
 .x17 button:hover:not(:disabled){background:#303845;color:white}
 .x17 button:disabled{opacity:.42;cursor:default}
+.x17 :is(button.primary,#xkm-sources button.primary):disabled{
+ background:#303843;color:#aeb9c8;border-color:#404a57;opacity:1;cursor:default
+}
 .x17 :is(button.primary,#routingDialog .routing-save,#xkm-sources button.primary){background:var(--mint);color:#08241f;border:1px solid transparent;font-weight:650}
 .x17 button.primary:hover:not(:disabled),.x17 #routingDialog .routing-save:hover:not(:disabled){background:#91f5d7;color:#09241e}
 .x17 button.delete{color:#ffa0ac}
@@ -153,6 +156,20 @@ body.x17{--bg:#0d1015;--surface:#161a21;--line:#282e38;--mint:#68e4c1;--muted:#a
 .x17 .drawer17 .xkm-failover-fields .strategy-help,.x17 .drawer17 .xkm-failover-fields .apply-help{margin:0;font-size:13px;line-height:1.45;overflow-wrap:anywhere}
 .x17 .drawer17 .xkm-failover-fields{grid-template-columns:minmax(0,1fr)}
 .x17 .drawer17 .xkm-failover-fields select{text-overflow:ellipsis}
+.strategy-choice{display:grid;min-width:0}
+.strategy-choice>span{display:none}
+@media(max-width:480px){
+ .x17 .drawer17 .strategy-choice{position:relative}
+ .x17 .drawer17 .strategy-choice select{position:absolute;inset:0;height:100%;margin:0;opacity:0}
+ .x17 .drawer17 .strategy-choice>span{
+  display:block;pointer-events:none;background:#202630;border:1px solid #343b46;border-radius:9px;
+  padding:9px 32px 9px 13px;font-size:14px;line-height:1.45;overflow-wrap:anywhere
+ }
+ .strategy-choice>span:after{content:"";position:absolute;right:13px;top:calc(50% - 5px);
+  width:6px;height:6px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(45deg)}
+ .strategy-choice select:focus-visible+span{outline:2px solid #91baff;outline-offset:3px}
+ .strategy-choice select:disabled+span{opacity:.55}
+}
 .x17 .drawer17 .xkm-failover-fields button.primary{white-space:normal}
 .x17 .drawer17,.x17 dialog.xkm-modal{background:#171c24;color:#edf3fa;border:1px solid #323a45;border-radius:15px}
 .x17 .drawer17{margin:0 0 0 auto;max-height:100dvh;height:100dvh;max-width:100%;width:min(480px,100%);border-radius:17px 0 0 17px;padding:24px;overflow:auto}
@@ -273,7 +290,12 @@ body.x17{--bg:#0d1015;--surface:#161a21;--line:#282e38;--mint:#68e4c1;--muted:#a
 .x17 .prefs17 input[type=checkbox],.x17 .prefs17 select{width:auto}
 .x17 .prefs17 small{display:block;line-height:1.55}
 .x17 .details17 .row17{flex-wrap:wrap}
-.x17 .details17 .between17{flex-wrap:wrap}
+.sessionTime17{display:flex;flex-wrap:wrap;align-items:baseline;gap:3px 8px}
+.vpnAge17{white-space:nowrap;font-variant-numeric:tabular-nums}
+.metrics17{display:flex;justify-content:space-between;align-items:center;gap:8px 12px;flex-wrap:wrap}
+.rates17,.latencyBox17{display:grid;min-width:0;gap:8px}
+.latencyBox17{justify-items:end}
+.latency17{white-space:nowrap}
 .x17 .hero17>.number17{font-size:28px}
 
 
@@ -492,6 +514,41 @@ dialog .plot17{height:115px}
 .recoveryTotals17>div{background:#202833;border-radius:10px;padding:10px 6px;text-align:center;overflow-wrap:anywhere}
 .recoveryTotals17 strong{font-size:22px}
 .recoveryTotals17>div:first-child strong{color:var(--mint)}
+.x17 .drawer17:has(.vpnStream17){width:min(590px,100vw)}
+.vpnNow17,.vpnCounts17{padding:12px 15px;border-radius:12px}
+.vpnNow17{background:#122c2a;border:1px solid #25514b;overflow-wrap:anywhere}
+.vpnNow17>div,.vpnHeading17{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}
+.vpnNow17>div{color:var(--mint);font-size:13px;font-variant-numeric:tabular-nums;margin-bottom:4px}
+.vpnNow17 strong{font-size:17px}
+.vpnCounts17{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));text-align:center;background:#202833;margin:9px 0 15px;padding-inline:0}
+.vpnCounts17>div+div{border-left:1px solid var(--line)}
+.vpnCounts17 strong{font-size:21px}
+.vpnHeading17{margin:8px 0}
+.x17 .drawer17 .vpnOrder17{background:none;color:var(--mint);border:0;font-size:13px;padding:7px 0}
+.vpnDay17{padding:12px 0 8px;color:#b5c3d3;font-size:13px;font-weight:600;border-top:1px solid var(--line)}
+.vpnEvent17{--dot:#a7bacd;display:grid;grid-template-columns:70px minmax(0,1fr)}
+.vpnEvent17.down{--dot:#ff8383}.vpnEvent17.up{--dot:var(--mint)}.vpnEvent17.reserve{--dot:#ffce80}
+.vpnEvent17 time{font-variant-numeric:tabular-nums;font-size:13px;color:#b5c3d3;padding-top:9px}
+.vpnEntry17{position:relative;padding:0 0 0 17px;border-left:1px solid #3c4855;overflow-wrap:anywhere;font-size:14px}
+.vpnEntry17:before{content:'';position:absolute;left:-5px;top:14px;width:9px;height:9px;border-radius:50%;background:var(--dot);box-shadow:0 0 0 4px #181e26}
+.x17 .drawer17 .vpnEntry17 summary{display:grid;gap:3px;grid-template-columns:minmax(0,1fr) 12px;line-height:1.45;list-style:none;padding:7px 0 13px;cursor:pointer}
+.vpnEntry17 summary::-webkit-details-marker{display:none}
+.vpnBefore17{margin:8px 0;overflow-wrap:anywhere}
+.vpnEntry17 summary>*{grid-column:1}
+.vpnEntry17 summary span{color:#e4edf6}
+.vpnCounts17 small{overflow-wrap:anywhere}
+.vpnEntry17 summary b{color:var(--dot)}
+.vpnEntry17 summary:after{content:'⌄';grid-column:2;grid-row:1;color:var(--muted)}
+.vpnEntry17 details[open] summary:after{transform:rotate(180deg)}
+.vpnEntry17 .incidentSteps17{padding:5px 12px;background:#202833;border-radius:8px;margin-bottom:12px}
+.vpnStream17{margin-bottom:14px}
+@media(max-width:480px){
+ .vpnEvent17{grid-template-columns:60px minmax(0,1fr)}
+ .vpnEvent17 time,.vpnCounts17 small{font-size:11px}
+ .vpnEntry17{padding-left:12px}
+ .vpnEntry17 .incidentSteps17{margin-left:-68px;position:relative}
+ .vpnEntry17 .incidentSteps17>div{flex-wrap:wrap;gap:3px 8px}
+}
 .deviceName17{padding:14px 0;border-bottom:1px solid var(--line);display:grid;gap:6px;grid-template-columns:minmax(0,1fr)}
 .deviceName17 strong{overflow-wrap:anywhere}
 .deviceName17 .row17{justify-content:flex-end}

@@ -27,6 +27,8 @@ class Element {
     removeAttribute(){}
     addEventListener(){}
     get options(){return this.children;}
+    get selectedOptions(){return this.children.filter(option=>option.value===this.value);}
+    get nextElementSibling(){return this.querySelector('sibling');}
 }
 (async () => {
     for (const [enabled,autoReturn,telegram,smtp] of [
@@ -45,6 +47,7 @@ class Element {
         const context = {
             document, xkmT:id=>id, xkmApiMessage:s=>s, xkmLocale:()=> 'ru-RU',
             location:{protocol:'https:'}, setInterval(){},
+            MutationObserver:class { observe(){} }, // The cards stay collapsed throughout this fixture.
             Option:function(label,value){this.text=label;this.value=value;},
             fetch:async (url, options) => {
                 calls.push(url);

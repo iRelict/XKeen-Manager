@@ -112,7 +112,12 @@ fi
 # conclusive negative reserve check can authorize a fallback restart.
 reserve_first() {
     [ -f "$dir/failover.json" ] || return 0
-    rev=$(jq -r --arg n "$name" 'if .enabled==true and .primary==$n then .revision else "" end' "$dir/failover.json") || exit 1
+    owned=false
+    if read -r owner_boot owner_pid origin_hash reserve_hash 2>/dev/null < /opt/var/run/xkeen-manager-auto-reserve &&
+       [ "$owner_boot $owner_pid $reserve_hash" = "$boot ${session%%:*} $hash" ]; then owned=true; fi
+    rev=$(jq -r --arg n "$name" --argjson owned "$owned" '
+        if .enabled==true and (.primary==$n or ($owned and (.autoReturn or (.strategy|IN("preferred","fastest")))))
+        then .revision else "" end' "$dir/failover.json") || exit 1
     [ -n "$rev" ] || return 0
     publish retry
     probe_start=$(date +%s)

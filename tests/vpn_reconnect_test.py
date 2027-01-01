@@ -242,6 +242,34 @@ else exec /bin/date "$@"; fi""")
     assert entry['status']=='switched' and entry['restarts']==0,entry
     assert saved()['lastSwitch']['direction']=='backup' and saved()['nextProbe']>0
     print('PASS incoming data vetoes switch; healthy reserve takes priority, only switch restarts Xray',flush=True)
+    # Reconnect enabled on an automatically selected preferred backup.
+    pair.update(strategy='preferred', autoReturn=False)
+    (root/HELPERS/'failover.json').write_text(json.dumps(pair))
+    meta.write_text(json.dumps({'profiles':{'other':{'reconnect':'persistent'}},'order':[]}))
+    sample.write_text(other.read_text()+' ')
+    (root/'down').write_text('123')  # resumed simulates an increase to 456
+    (root/'starting').unlink(missing_ok=True)
+    (root/'resumed').touch()
+    tick()
+    assert saved()['code']=='switch_skipped' and active()==other.read_bytes(),saved()
+    (root/'resumed').unlink()
+    tick()
+    # Payload observed between ticks resets the streak. Three fresh
+    # misses must accumulate before another switch is permitted.
+    assert status()=='protected' and active()==other.read_bytes()
+    for _ in range(3):
+        tick()
+        if saved()['activeReserve']=='sample': break
+    assert saved()['activeReserve']=='sample' and active()==sample.read_bytes(),saved()
+    assert (root/'actions').read_text().splitlines()==['restart','restart']
+    print('PASS confirmed backup failure, payload veto and replacement before restart',flush=True)
+    pair.update(autoReturn=True)
+    (root/HELPERS/'failover.json').write_text(json.dumps(pair))
+    meta.write_text(json.dumps({'profiles':{'sample':{'reconnect':'persistent'}},'order':[]}))
+    (root/'starting').unlink(missing_ok=True)
+    tick()
+    assert saved()['code']=='returned' and active()==(root/BACKUP).read_bytes(),saved()
+    print('PASS managed temporary backup yields to recovered primary',flush=True)
 
 with tempfile.TemporaryDirectory() as d:
     exercise(Path(d))

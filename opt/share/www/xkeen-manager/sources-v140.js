@@ -1972,7 +1972,16 @@
                 .filter(Boolean))];
         }
 
+        let savedList;
+        function draftList() {
+            return {name:name.value.trim(), description:description.value.trim(), kind:kind.value, entries:values()};
+        }
+        function updateSave() {
+            save.disabled = busy || JSON.stringify(draftList()) === savedList;
+        }
+        name.oninput = description.oninput = updateSave;
         function updateCount() {
+            updateSave();
             count.textContent = xkmT("unique_entries") +
                 xkmNumber(values().length) + xkmT("of_200");
 
@@ -1997,6 +2006,7 @@
             description.value = item ? item.description : '';
             entries.value = item ? item.entries.join('\n') : '';
 
+            savedList = JSON.stringify(draftList());
             tell('');
             updateCount();
 
@@ -2206,10 +2216,7 @@
                 await api({
                     action:'save',
                     id,
-                    name:name.value.trim(),
-                    description:description.value.trim(),
-                    kind:kind.value,
-                    entries:list
+                    ...draftList()
                 });
 
                 form.hidden = true;
@@ -2223,7 +2230,7 @@
 
             } finally {
                 busy = false;
-                save.disabled = false;
+                updateSave();
             }
         };
 

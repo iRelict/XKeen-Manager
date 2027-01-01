@@ -14,8 +14,9 @@ reply() {
     printf 'Status: %s\r\n' "$1"
     printf 'Content-Type: application/json\r\n'
     printf 'Cache-Control: no-store\r\n\r\n'
-    jq -n --arg message "$2" --arg undo "$undo_id" \
-        '{message:$message} + (if $undo=="" then {} else {undo:$undo} end)'
+    jq -n --arg message "$2" --arg undo "$undo_id" --arg code "${3:-}" \
+        '{message:$message} + (if $undo=="" then {} else {undo:$undo} end) +
+        (if $code=="" then {} else {code:$code} end)'
     exit
 }
 
@@ -128,26 +129,41 @@ fi
 
 # Failover uses the same transaction as manual switching. Its expectations are
 # passed by the local job, never read from HTTP request headers or JSON.
+failover_pid_matches() (
+    ids=$(xkm_service_pids 2>/dev/null) || exit 1
+    case "$ids" in *" "*) sleep 1; ids=$(xkm_service_pids 2>/dev/null) || exit 1 ;; esac
+    [ "$ids" = "$XKM_FAILOVER_PID" ]
+)
 failover_snapshot_matches() {
     source_file="$BASE/04_outbounds_${XKM_FAILOVER_FROM}.bak"
     [ "$action" = connect ] && [ -f "$source_file" ] && [ ! -L "$source_file" ] &&
         [ -f "$file" ] && [ ! -L "$file" ] && cmp -s "$source_file" "$ACTIVE" &&
-        [ "$(xkm_service_pids 2>/dev/null)" = "$XKM_FAILOVER_PID" ] &&
+        failover_pid_matches &&
         jq -e --arg revision "$XKM_FAILOVER_REVISION" --arg from "$XKM_FAILOVER_FROM" --arg to "$name" \
-            --arg direction "$XKM_FAILOVER_DIRECTION" '
+            --arg direction "$XKM_FAILOVER_DIRECTION" --arg primary "${XKM_FAILOVER_PRIMARY:-}" '
             def allowed($candidate):
                 if .strategy=="fastest" then .reserve=="" and $candidate!=.primary
                 elif .strategy=="preferred" then (.reserve|length)>0 and .reserve!=.primary and $candidate!=.primary
                 else (.strategy // "fixed")=="fixed" and .reserve==$candidate end;
             .enabled == true and .revision == $revision and
             (if $direction == "return" then .autoReturn == true and .primary == $to and allowed($from)
-             else $direction == "backup" and .primary == $from and allowed($to) end)' \
+             else $direction == "backup" and allowed($to) and
+                (.primary == $from or (.primary == $primary and (.strategy|IN("preferred","fastest")) and allowed($from))) end)' \
             /opt/etc/xkeen-manager/failover.json >/dev/null 2>&1 || return 1
     from_hash=$(md5sum "$source_file") && to_hash=$(md5sum "$file") &&
         [ "${from_hash%% *}" = "$XKM_FAILOVER_FROM_HASH" ] &&
         [ "${to_hash%% *}" = "$XKM_FAILOVER_TO_HASH" ] &&
         [ "$XKM_FAILOVER_FROM_HASH" != "$XKM_FAILOVER_TO_HASH" ] || return 1
-    if [ "$XKM_FAILOVER_DIRECTION" = return ]; then
+    if [ "$XKM_FAILOVER_DIRECTION" = backup ] && [ "${XKM_FAILOVER_PRIMARY:-$XKM_FAILOVER_FROM}" != "$XKM_FAILOVER_FROM" ]; then
+        # A replacement must still own the exact old backup and original primary.
+        case "$XKM_FAILOVER_PRIMARY" in ''|before_*|*[!a-zA-Z0-9_-]*) return 1 ;; esac
+        origin="$BASE/04_outbounds_${XKM_FAILOVER_PRIMARY}.bak"
+        [ -f "$origin" ] && [ ! -L "$origin" ] && origin_hash=$(md5sum "$origin") &&
+            [ "${origin_hash%% *}" = "$XKM_FAILOVER_PRIMARY_HASH" ] &&
+            [ "$XKM_FAILOVER_TO_HASH" != "$XKM_FAILOVER_PRIMARY_HASH" ] &&
+            boot=$(cat /proc/sys/kernel/random/boot_id) && [ -n "$boot" ] &&
+            [ "$(cat "$owner" 2>/dev/null)" = "$boot $XKM_FAILOVER_PID $XKM_FAILOVER_PRIMARY_HASH $XKM_FAILOVER_FROM_HASH" ]
+    elif [ "$XKM_FAILOVER_DIRECTION" = return ]; then
         boot=$(cat /proc/sys/kernel/random/boot_id) && [ -n "$boot" ] &&
             [ "$(cat "$owner" 2>/dev/null)" = "$boot $XKM_FAILOVER_PID $XKM_FAILOVER_TO_HASH $XKM_FAILOVER_FROM_HASH" ]
     fi
@@ -196,6 +212,68 @@ cleanup() {
 
 trap cleanup EXIT
 
+# Record confirmed manager actions under the existing configuration lock.
+# No periodic writes. Keep historical labels even after a profile is renamed.
+record_transition() (
+    base=/opt/etc/xkeen-manager
+    history=$base/vpn-history.json
+    config=$base/failover.json
+    meta=$base/meta.json
+    [ -s "$history" ] || history=/dev/null
+    [ -s "$config" ] || config=/dev/null
+    [ -s "$meta" ] || meta=/dev/null
+    from=''
+    target=$name
+    kind=$action
+    if [ "$action" = disconnect ]; then
+        from=$name
+        target=''
+    elif [ -n "${XKM_FAILOVER_REVISION:-}" ]; then
+        from=$XKM_FAILOVER_FROM
+        kind=$XKM_FAILOVER_DIRECTION
+    elif [ -n "$undo_pid" ]; then
+        from=$name
+        target=$prior
+        kind=undo
+    elif [ -n "${XKM_RECONNECT_SESSION:-}" ]; then
+        from=$name
+        kind=restart
+    elif [ "$action" = reconnect ]; then
+        from=$name
+    elif [ "$track" = true ]; then
+        from=$prior
+    elif [ -n "$old_pid" ] && [ -s "$original" ]; then
+        for f in "$BASE"/04_outbounds_*.bak; do
+            [ -f "$f" ] && [ ! -L "$f" ] || continue
+            key=${f##*/04_outbounds_}
+            key=${key%.bak}
+            case "$key" in ''|before_*|*[!a-zA-Z0-9_-]*) continue;; esac
+            cmp -s "$f" "$original" || continue
+            from=$key
+            break
+        done
+    fi
+    tmp=$(mktemp "$base/.vpn-history.XXXXXX") || exit 1
+    trap 'rm -f "$tmp"' EXIT
+    jq -ecn --slurpfile prev "$history" --slurpfile cfg "$config" --slurpfile meta "$meta" \
+        --arg from "$from" --arg to "$target" --arg kind "$kind" '
+        ($cfg[0] // {}) as $c |
+        def role($n):
+            if $n=="" then null
+            elif $n==$c.primary then "primary"
+            elif $n==$c.reserve then "reserve"
+            elif $kind=="backup" or $kind=="return" then "temporary"
+            else null end;
+        {at:(now|floor),from:$from,to:$to,kind:$kind,
+         fromTitle:$meta[0].profiles[$from].title,toTitle:$meta[0].profiles[$to].title,
+         fromRole:role($from),role:role($to)} | with_entries(select(.value!=null)) as $row |
+        (($prev[0] // []) + [$row])[-250:]
+    ' > "$tmp" && mv -f "$tmp" "$base/vpn-history.json"
+)
+log_transition() {
+    record_transition 2>/dev/null || logger -t xkm-control 'Cannot record VPN transition' || :
+}
+
 check_stop
 guard=off
 if [ -e /opt/etc/xkeen-manager/killswitch.json ]; then
@@ -216,6 +294,7 @@ if [ "$action" = disconnect ] && [ "$guard" = off ]; then
         [ "$(xkm_service_pids)" = "$undo_pid" ] && cmp -s "$file" "$ACTIVE" || rejected
     fi
     if XKEEN_FOREGROUND=1 /opt/sbin/xkeen -stop 9>&- >"$LOG" 2>&1 && ! xkm_service_pids >/dev/null 2>&1; then
+        log_transition
         reply "200 OK" "XKeen остановлен"
     else
         reply "500 Internal Server Error" "Не удалось остановить XKeen"
@@ -247,7 +326,7 @@ copy_xray_config_snapshot "$BASE/configs" "$dir" 04_outbounds.json "$original" &
             jq -e '(.outbounds|length)==2 and
                 any(.outbounds[];.tag=="direct" and .protocol=="freedom") and
                 any(.outbounds[];.tag=="vless-reality" and (.protocol | IN("vless","hysteria")))' "$file" >/dev/null ||
-                reply "409 Conflict" "KillSwitch: неподдерживаемые выходы профиля"
+                reply "409 Conflict" "KillSwitch: неподдерживаемые выходы профиля" candidate_rejected
         fi
         cp "$file" "$dir/04_outbounds.json"
     fi
@@ -256,7 +335,7 @@ copy_xray_config_snapshot "$BASE/configs" "$dir" 04_outbounds.json "$original" &
 
 if ! XRAY_LOCATION_ASSET="$BASE/dat" \
      /opt/sbin/xray run -test -confdir "$dir" >/dev/null 2>&1; then
-    reply "400 Bad Request" "Конфигурация Xray не прошла проверку"
+    reply "400 Bad Request" "Конфигурация Xray не прошла проверку" candidate_rejected
 fi
 
 /opt/etc/xkeen-manager/traffic.sh --locked >/opt/var/log/xkeen-manager-traffic.log 2>&1 || : # XKM_TRAFFIC_HOOK
@@ -361,13 +440,14 @@ if restart_xkeen "$old_pid"; then
     fi
     if [ -n "${XKM_FAILOVER_REVISION:-}" ] && [ "$XKM_FAILOVER_DIRECTION" = backup ]; then
         boot=$(cat /proc/sys/kernel/random/boot_id) && [ -n "$boot" ] &&
-            printf '%s\n' "$boot $new_pid $XKM_FAILOVER_FROM_HASH $XKM_FAILOVER_TO_HASH" > "$owner" ||
+            printf '%s\n' "$boot $new_pid ${XKM_FAILOVER_PRIMARY_HASH:-$XKM_FAILOVER_FROM_HASH} $XKM_FAILOVER_TO_HASH" > "$owner" ||
             echo 'Cannot record automatic backup session' >>"$LOG"
     fi
     if [ "$guard" != off ]; then
         /opt/etc/xkeen-manager/guard.sh prepare >/dev/null ||
             reply "503 Service Unavailable" "Xray перезапущен, но правила KillSwitch не подтверждены"
     fi
+    log_transition
     if [ "$action" = disconnect ]; then
         reply "200 OK" "VPN отключён. KillSwitch включён"
     fi

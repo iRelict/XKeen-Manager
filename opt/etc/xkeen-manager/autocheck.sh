@@ -36,6 +36,36 @@ flock -n 8 || exit 0
 # The isolated transfer test includes the primary even if its live probe just ran.
 names=$("$WEB/profiles.cgi" | sed '1,3d' | jq -er 'map(.name) | join("\n")') || exit 1
 
+started=$(date +%s) || exit 1
+manual=/opt/var/run/xkm-stability-manual
+
+# Wait outside all probe and configuration locks. The browser refreshes the
+# timestamp between rounds. During a long round the transfer lock suffices.
+yield_to_manual() {
+    remaining=190
+    while [ -s "$manual" ] && [ "$remaining" -gt 0 ]; do
+        read -r stamp < "$manual" || break
+        case "$stamp" in ''|*[!0-9]*) break;; esac
+        now=$(date +%s) || break
+        if [ "$stamp" -gt "$now" ] || [ "$((now - stamp))" -ge 4 ]; then
+            (exec 7>>/opt/var/run/xkeen-manager-probe-stability.flock && flock -n 7) && break
+        fi
+        [ -f "$DIR/autocheck.enabled" ] || exit 0
+        sleep 1 || exit 1
+        remaining=$((remaining - 1))
+    done
+}
+
+# A complete manual result during this sweep supersedes the scheduled test
+# of the same revision, including any rounds started before the interruption.
+manual_completed() {
+    [ -f "$manual" ] && [ -s /opt/var/run/xkm-stability.json ] || return 1
+    hash=$(md5sum "/opt/etc/xray/04_outbounds_${name}.bak" 2>/dev/null) || return 1
+    jq -e --arg name "$name" --arg hash "${hash%% *}" --argjson start "$started" '
+        .[$name].last | .hourly==false and .hash==$hash and .at>=$start and .at<=now
+    ' /opt/var/run/xkm-stability.json >/dev/null
+}
+
 check_profiles() {
     pass=$1
     shift
@@ -47,6 +77,13 @@ check_profiles() {
         [ -f /opt/etc/xkeen-manager/autocheck.enabled ] || exit 0
         run=''
         for round in 1 2 3; do
+            if [ "$round" = 1 ] || [ -s "$manual" ]; then
+                yield_to_manual
+                if manual_completed; then
+                    echo "$name: проверено вручную"
+                    break
+                fi
+            fi
             [ -f "$DIR/autocheck.enabled" ] || exit 0
             body=$(jq -cn --arg name "$name" --arg run "$run" --argjson round "$round" \
                 '{name:$name,diagnostic:"stability",run:$run,round:$round}') || exit 1

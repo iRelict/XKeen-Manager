@@ -9,6 +9,94 @@ const www = path.resolve(__dirname, '../opt/share/www/xkeen-manager');
 const origin = 'https://router.test/';
 const link = 'vless://12345678-1234-4234-8234-0123456789ab@vpn.invalid:443?security=tls&sni=vpn.invalid&type=tcp';
 
+async function assertSaved(button) {
+    assert(await button.isDisabled(),String(button));
+    const color=await button.evaluate(async el=>{
+        await Promise.allSettled(el.getAnimations().map(a=>a.finished));
+        return getComputedStyle(el).backgroundColor;
+    });
+    assert.equal(color,'rgb(48, 56, 67)',String(button));
+}
+
+async function testSaveButtons(page) {
+    const url=origin+'failover-notifications.cgi';
+    const settings={writable:true,routerName:'Home',interfaces:['eth1'],
+        telegram:{enabled:true,chat_id:'12345',hasSecret:true},
+        smtp:{enabled:true,host:'mail.test',port:587,interface:'',tls:'starttls',hasSecret:true,
+            username:'demo',from:'a@mail.test',to:'b@mail.test'}};
+    let reject=true, writes=0;
+    const intercept=async route=>{
+        if(route.request().method()==='POST'){
+            writes++;
+            if(reject)return route.fulfill({status:409,json:{code:'notification_busy'}});
+            const {channel,token,password,...body}=route.request().postDataJSON();
+            if(channel)Object.assign(settings[channel],body);
+            else settings.routerName=body.routerName;
+        }
+        await route.fulfill({json:settings});
+    };
+    await page.route(url,intercept);
+    await page.goto(origin+'index.html?xkm-language=ru');
+    await page.locator('.tile17').nth(1).click();
+    const box=page.locator('dialog[open] .xkm-notifications');
+    const forms=box.locator('form'), tg=forms.first(), smtp=forms.last();
+    const save=tg.locator('button[type=submit]'), mail=smtp.locator('button[type=submit]');
+    const chat=tg.locator('input[name=chat_id]');
+    await chat.waitFor();
+    await assertSaved(save);
+    await assertSaved(mail);
+    const device=box.locator('.device17 input'), name=box.locator('.device17+button');
+    await assertSaved(name);
+    await device.fill('Work');
+    assert(await name.isEnabled());
+    await device.fill('Home ');
+    await assertSaved(name);
+    await chat.fill('54321');
+    assert(await save.isEnabled());
+    assert(await tg.locator('.notification-test').isDisabled());
+    await chat.fill('12345');
+    await assertSaved(save);
+    await chat.fill('45678');
+    await save.click();
+    await tg.locator('[data-error]').waitFor();
+    assert(await save.isEnabled());
+    reject=false;
+    await save.click();
+    await tg.locator('.notification-test:enabled').waitFor();
+    await assertSaved(save);
+    await tg.locator('[name=token]').fill('new-test-value');
+    assert(await save.isEnabled());
+    await tg.locator('[name=token]').fill('');
+    await assertSaved(save);
+    await box.locator('.tabs17 button').last().click();
+    await assertSaved(mail);
+    await smtp.locator('[name=port]').fill('465');
+    assert(await mail.isEnabled());
+    await smtp.locator('[name=port]').fill('587');
+    await assertSaved(mail);
+    await smtp.locator('[name=tls]').selectOption('implicit');
+    assert(await mail.isEnabled());
+    await mail.click();
+    await smtp.locator('.notification-test:enabled').waitFor();
+    await assertSaved(mail);
+    await device.fill('Work');
+    await name.click();
+    await box.locator('.device17 input:enabled').waitFor();
+    await assertSaved(name);
+    assert.equal(writes,4);
+    await page.unroute(url,intercept);
+    await page.keyboard.press('Escape');
+    await page.evaluate(()=>document.querySelector('#ul-add').click());
+    const list=page.locator('#ul-save');
+    await assertSaved(list);
+    await page.evaluate(()=>{
+        const field=document.querySelector('#ul-name');
+        field.value='Test';field.dispatchEvent(new Event('input'));
+    });
+    assert(await list.isEnabled());
+    console.log('PASS save buttons, Telegram and SMTP, retry, revert, device name, list');
+}
+
 async function testOrder(page, responses, sent) {
     const original = responses['profiles.cgi'];
     responses['profiles.cgi'] = [...original,...Array.from({length:10},(_,i)=>({
@@ -381,6 +469,8 @@ async function testCheckAndReserve(page) {
     await page.waitForFunction(()=>document.querySelector('.xkm-failover').dataset.strategy==='fastest');
     assert.deepEqual(body,{enabled:true,autoReturn:true,primary:'A',reserve:'',strategy:'fastest'});
     assert.equal(await page.locator('#profiles [data-failover-role=reserve]').count(),0);
+    await fields.locator('select[name=strategy]:enabled').waitFor();
+    await assertSaved(fields.locator('button[type=submit]'));
     const backupSwitch=fields.locator('.xkm-failover-toggle').first();
     const returnSwitch=fields.locator('button[name=autoReturn]');
     const returnNote=fields.locator('.failover-help');
@@ -435,7 +525,15 @@ async function testPreferredPair(page,responses) {
     const strategy=form.locator('select[name=strategy]'), save=form.locator('button[type=submit]');
     await tile.click();
     await form.locator('select[name=strategy]:enabled').waitFor();
-    assert.equal(await strategy.locator('option').count(),3);
+    assert.deepEqual(await strategy.locator('option').allTextContents(),[
+        'Только выбранный резервный VPN','Сначала резерв, затем VPN с минимальной задержкой',
+        'Доступный VPN с минимальной задержкой'
+    ]);
+    await assertSaved(save);
+    await strategy.selectOption('fastest');
+    assert(await save.isEnabled());
+    await strategy.selectOption('fixed');
+    await assertSaved(save);
     await strategy.selectOption('preferred');
     await form.locator('select[name=primary]').selectOption('D');
     await form.locator('select[name=reserve]').selectOption('C');
@@ -444,6 +542,7 @@ async function testPreferredPair(page,responses) {
     await save.click();
     await form.getByText(/conflict/).waitFor();
     assert.deepEqual(actions.map(a=>a[0]),['failover.cgi']);
+    assert(await save.isEnabled());
     reject=false;
     await save.click();
     await page.locator('.vpn-notice[data-state=online]').waitFor();
@@ -460,10 +559,17 @@ async function testPreferredPair(page,responses) {
     assert(await main.locator('.xkm-failover-role').evaluate(el=>+getComputedStyle(el).fontWeight>=600));
     await tile.click();
     await form.locator('select[name=strategy]:enabled').waitFor();
-    await save.click();
-    await form.locator('button[type=submit]:enabled').waitFor();
-    assert.deepEqual(actions.slice(5).map(a=>a[0]),['failover.cgi']);
+    await assertSaved(save);
+    await save.evaluate(el=>el.form.requestSubmit());
+    assert.equal(actions.length,5);
     await page.setViewportSize({width:375,height:844});
+    const label=form.locator('.strategy-choice>span');
+    for(const mode of ['fixed','fastest','preferred']){
+        await strategy.selectOption(mode);
+        assert.equal(await label.innerText(),await strategy.locator('option:checked').innerText());
+        assert(await label.evaluate(el=>el.clientHeight>=el.scrollHeight && el.clientWidth>=el.scrollWidth));
+    }
+    await assertSaved(save);
     assert(await page.locator('dialog[open]').evaluate(el=>el.scrollWidth<=el.clientWidth));
     await page.keyboard.press('Escape');
     for(const f of files)await page.unroute(origin+f,intercept);
@@ -524,6 +630,7 @@ async function testLogPeriod(page,log,responses,calls) {
             await page.locator('dialog[open] .drawerHead17 .back17').click();
             await page.locator('dialog[open] .outageButton17').click();
             await log.locator('.logProfile17:enabled').waitFor();
+            await log.locator('.logProfile17').selectOption('A');
         };
         await reopen();
         assert.equal(await range.inputValue(),'custom');
@@ -661,6 +768,7 @@ async function run(browser) {
         return route.fulfill({json:responses[name]||responses[file]||{}});
     });
 
+    await testSaveButtons(page);
     await testOrder(page, responses, sent);
     await testSwitch(page, responses);
     await testCheckAndReserve(page);
@@ -753,7 +861,43 @@ async function run(browser) {
             return labels;
         });
         assert.deepEqual(statusTexts,en?['Stable','Unstable','Unreachable']:['Стабилен','Нестабилен','Недоступен']);
+        // The primary lost its live session, then failed separate return probes.
+        const outcomes=await rowB.evaluate(row=>{
+            const saved=row.profileData,now=Math.floor(Date.now()/1000);
+            const render=(scope,available,offset,hits=9)=>{
+                const check={scope,available,checked_at:now-5,latency:available?314:null};
+                const stability={at:check.checked_at+offset,hits,latency:1822};
+                paintCheck(row,{...saved,active:false,check,stability});
+                return [row.dataset.health,row.dataset.healthLabel,row.cells[5].textContent,
+                    row.cells[3].querySelector('small')?.textContent];
+            };
+            const list=[render('live',false,-3100),render('fresh',false,-3000),render('fresh',false,-1),
+                render('fresh',true,-3000,0),render('fresh',false,0),render('fresh',false,1)];
+            paintCheck(row,saved);
+            return list;
+        });
+        for(const [state,label,delay,stamp] of outcomes.slice(0,3)){
+            assert.deepEqual([state,label,delay],['offline',en?'Unreachable':'Недоступен','—']);
+            assert(stamp.startsWith(en?'Last check · ':'Последняя проверка · '));
+        }
+        assert.deepEqual(outcomes[3].slice(0,2),['online',en?'Reachable':'Доступен']);
+        assert.match(outcomes[3][2],/^314/);
+        for(const [state,label,delay] of outcomes.slice(4)){
+            assert.deepEqual([state,label],['online',en?'Stable':'Стабилен']);
+            assert.equal(delay.replace(/\D/g,''),'1822');
+        }
         const alpha=responses['profiles.cgi'][0],oldCheck=alpha.check;
+        const activeLabels=await page.locator('#profiles tr.active').evaluate(row=>{
+            const saved=row.profileData;
+            const now=Math.floor(Date.now()/1000);
+            paintCheck(row,{...saved,active:true,check:{available:true,checked_at:now,scope:'live',latency:340},
+                stability:{hits:0,rounds:[0,0,0],at:now-3100}});
+            const labels=Array.from(row.querySelectorAll('td small'),x=>x.textContent);
+            paintCheck(row,saved);
+            return labels;
+        });
+        assert(activeLabels.some(s=>s.includes(en?'Stability test · 0 of 9':'Тест стабильности · 0 из 9')));
+        assert(activeLabels.some(s=>s.startsWith(en?'Live VPN · ':'Рабочий VPN · ')));
         alpha.stability={at:1701000000,hits:9,history:[
             {at:1701000000,hits:4,rounds:[3,1,0],retries:5,hourly:true},
             {at:1701000100,hits:9,rounds:[3,3,3],retries:0,hourly:false}]};
@@ -789,10 +933,26 @@ async function run(browser) {
         await page.keyboard.press('Escape');
         await footer.locator('.config17').click();
         await page.locator('dialog[open] #editor-cancel').waitFor();
+        const json=page.locator('#config-text:not([readonly])');
+        await json.waitFor();
+        const originalJson=await json.inputValue();
+        await assertSaved(page.locator('#editor-save'));
+        await json.fill('{}');
+        assert(await page.locator('#editor-save').isEnabled());
+        await json.fill(originalJson);
+        await assertSaved(page.locator('#editor-save'));
         await page.locator('dialog[open].xkm-modal .back17').click();
         await footer.waitFor();
         const unchanged=sent.length;
-        await page.locator('.profileForm17 button.primary').click();
+        const metaSave=page.locator('.profileForm17 button.primary');
+        await assertSaved(metaSave);
+        const oldName=await editName.inputValue();
+        await editName.fill('Edited');
+        assert(await metaSave.isEnabled());
+        await editName.fill(oldName);
+        await assertSaved(metaSave);
+        await editName.fill('Edited');
+        await metaSave.click();
         await footer.waitFor({state:'hidden'});
         assert(!sent.slice(unchanged).some(([f,p])=>f==='live.cgi'||p?.field==='reconnect'));
         assert.equal(responses['profiles.cgi'][1].reconnect,'normal');
@@ -803,8 +963,10 @@ async function run(browser) {
         const beforeStability=sent.length;
         for(const [hits,label] of [[9,en?'Stable':'Стабилен'],[6,en?'Available':'Доступен'],[7,en?'Available':'Доступен'],[2,en?'Unstable':'Нестабилен'],[0,en?'Unavailable':'Недоступен'],[-1,en?'Test incomplete':'Проверка не завершена']]){
             stabilityStep=0;stabilityHits=hits;stabilityChange=hits<0;
+            const expectWait=busyOnce;
             if(hits===9)await page.locator('dialog[open] .stabilityButton17').click();
             else await stability.getByRole('button',{name:en?'Run again':'Повторить проверку'}).click();
+            if(expectWait)await stability.getByText('Идёт другая проверка. Серия 2/3 начнётся автоматически…').waitFor();
             await stability.getByRole('status').filter({hasText:label}).waitFor();
             assert.equal(stabilityStep,hits<0?2:3);
             if(hits===6||hits===7){
@@ -821,7 +983,8 @@ async function run(browser) {
         const form=page.locator('dialog[open] .profileForm17');
         assert.equal(await form.locator('select[name=reconnect]').count(),0);
         const initial=sent.length;
-        await form.locator('button.primary').click();
+        await assertSaved(form.locator('button.primary'));
+        await page.keyboard.press('Escape');
         await form.waitFor({state:'hidden'});
         assert(!sent.slice(initial).some(([f,p])=>f==='live.cgi'||p?.field==='reconnect'));
         await page.locator('.tile17').first().click();
@@ -1045,6 +1208,7 @@ async function run(browser) {
         await page.getByRole('button',{name:en?'Panel settings':'Настройки панели',exact:true}).click();
         const deviceName=page.locator('dialog[open] .deviceName17');
         await deviceName.locator('button').click();
+        await assertSaved(deviceName.locator('button.primary'));
         await deviceName.locator('input').fill('Дом <Giga>');
         await deviceName.locator('button.primary').click();
         await deviceName.locator('.deviceTitle17').filter({hasText:'Дом <Giga>'}).waitFor();
@@ -1054,17 +1218,52 @@ async function run(browser) {
         await deviceName.locator('input').fill('');
         await deviceName.locator('button.primary').click();
         await deviceName.locator('.deviceTitle17').filter({hasText:'KN-1011'}).waitFor();
-        const journalButton=page.getByRole('button',{name:en?'VPN outage log':'Журнал сбоев VPN',exact:true});
+        const journalButton=page.getByRole('button',{name:en?'Event log':'Журнал событий',exact:true});
         assert.equal(await journalButton.count(),0);
         await page.keyboard.press('Escape');
         await page.locator('.tile17').first().click();
         const primaryChoice=switching.locator('select[name=primary]');
         await primaryChoice.selectOption('B');
         const priorJournal=sent.length;
-        await journalButton.click();
         const log=page.locator('dialog[open] .recoverLog17');
+        {
+        const history=responses['recovery-log.cgi'],base=1701000000;
+        const change=(name,backup,sec)=>({name,backup,start:base+sec-20,backupAt:base+sec,end:base+sec,status:'switched',follow:'stopped',stoppedAt:base+sec});
+        responses['recovery-log.cgi']={...history,pair:{primary:'B',reserve:'A'},events:[
+            change('C','D',300),change('B','C',200),
+            {...change('A','B',100),follow:'returned',stoppedAt:null,returnedAt:base+500,answers:6,probes:8}],
+            transitions:[{from:'C',to:'D',fromTitle:'IT-GARAGE DE',toTitle:'HomeServer-H2',role:'temporary',kind:'backup',at:base+300},
+              {from:'D',fromTitle:'HomeServer-H2',to:'A',toTitle:'Alpha',role:'primary',kind:'return',at:base+500}]};
+        await journalButton.click();
+        await log.locator('.vpnStream17').waitFor();
+        const items=log.locator('.vpnEvent17');
+        assert.equal(await log.locator('.logProfile17').inputValue(),'');
+        assert.deepEqual(await log.locator('.vpnCounts17 strong').allTextContents(),['3','4','1']);
+        assert.deepEqual(await items.evaluateAll(rs=>rs.map(r=>r.dataset.kind)),['return','backup','failed','backup','failed','backup','failed']);
+        assert.match(await items.first().innerText(),/HomeServer-H2 → Alpha/);
+        assert.match(await items.first().innerText(),/00:06:40/);
+        assert.match(await items.nth(1).innerText(),/00:03:20/);
+        assert.match(await items.nth(2).innerText(),/IT-GARAGE DE/);
+        assert.match(await items.nth(2).innerText(),/00:01:20/);
+        assert.match(await items.nth(3).innerText(),/Временный резерв|Temporary backup/);
+        if(process.env.XKM_TIMELINE_PREVIEW&&!en)await page.locator('dialog[open]').screenshot({path:process.env.XKM_TIMELINE_PREVIEW+width+'.png'});
+        await items.first().locator('summary').click();
+        assert.match(await items.first().innerText(),/6 (из|of) 8/);
+        assert(await page.locator('dialog[open]').evaluate(e=>e.scrollWidth<=e.clientWidth));
+        await log.locator('.vpnOrder17').click();
+        assert.equal(await items.first().getAttribute('data-kind'),'failed');
+        responses['recovery-log.cgi']={...history,events:[change('B','A',500),{...change('A','B',100),follow:'returned',returnedAt:base+500}]};
+        await log.getByRole('button',{name:en?'Refresh':'Обновить',exact:true}).click();
+        await log.locator('.logProfile17:enabled').waitFor();
+        assert.equal(await items.count(),4);
+        assert.equal(await items.last().getAttribute('data-kind'),'return');
+        responses['recovery-log.cgi']=history;
+        }
+        await log.getByRole('button',{name:en?'Refresh':'Обновить',exact:true}).click();
+        await log.locator('.logProfile17:enabled').waitFor();
+        await log.locator('.logProfile17').selectOption('A');
         await log.locator('article').first().waitFor();
-        assert.deepEqual(await log.locator('.logProfile17 option').allTextContents(),['Alpha','Beta']);
+        assert.deepEqual(await log.locator('.logProfile17 option').allTextContents(),[en?'All VPNs':'Все VPN','Alpha','Beta']);
         assert.equal(await log.locator('.logProfile17').inputValue(),'A');
         const incidents=log.locator('article');
         assert.equal(await incidents.count(),4);
@@ -1132,7 +1331,7 @@ async function run(browser) {
         responses['profiles.cgi'][0].reconnect='off';
         await refreshLog.click();
         await log.locator('.logProfile17:enabled').waitFor();
-        assert.deepEqual(await log.locator('.logProfile17 option').allTextContents(),['Alpha','Beta']);
+        assert.deepEqual(await log.locator('.logProfile17 option').allTextContents(),[en?'All VPNs':'Все VPN','Alpha','Beta']);
         assert.equal(await log.locator('article').count(),1);
         await page.locator('dialog[open] .drawerHead17 .back17').click();
         await journalButton.waitFor();
@@ -1140,6 +1339,7 @@ async function run(browser) {
         assert.equal(sent.length,priorJournal);
         await journalButton.click();
         await log.locator('.logProfile17:enabled').waitFor();
+        await log.locator('.logProfile17').selectOption('A');
         await testLogPeriod(page,log,responses,calls);
         await page.keyboard.press('Escape');
         await page.locator('.tile17').first().click();
@@ -1158,6 +1358,8 @@ async function run(browser) {
         await page.locator('#ca-info').waitFor({state:'hidden'});
         assert(await page.locator('dialog[open]').evaluate(e=>e.scrollWidth<=e.clientWidth));
         assert.equal(await page.locator('.prefs17 .probeCard17').count(),0);
+        const xrayLine=page.locator('.prefs17 .between17').filter({hasText:en?'Xray uptime':'Сеанс Xray'});
+        await xrayLine.locator('b').filter({hasText:/^02:\d\d:\d\d$/}).waitFor();
         assert.doesNotMatch(await page.locator('.prefs17').innerText(),/Проверка рабочего Xray|Running Xray checks/i);
         assert(!calls.slice(beforeSettings).includes('live.cgi'));
         const check=page.getByRole('button',{name:en?'Check for updates':'Проверить обновления',exact:true});
@@ -1467,14 +1669,24 @@ async function run(browser) {
     await visibility(true);
     failover.enabled = true;
     active.dashboardProbeAllowed = false;
-    active.check = {available:true,latency:35,checked_at:active.serverTime};
+    active.check = {available:true,latency:35,checked_at:active.serverTime,scope:'live',
+        session:responses['monitor.cgi'].session,live_since:active.serverTime-3650};
     await visibility(false);
     await health('online');
     await page.getByText('VPN подключён',{exact:true}).waitFor();
     await page.waitForFunction(()=>!statusRefreshing);
+    const vpnTimer=page.locator('.vpnAge17');
+    await vpnTimer.filter({hasText:/^01:00:5[0-9]$/}).waitFor();
+    const card=page.locator('.hero17');
+    assert.match(await card.innerText(),/Время работы с последнего подключения/);
+    assert.doesNotMatch(await card.innerText(),/Xray|Проверка ·/);
+    assert.match(await card.locator('.latency17').innerText(),/Задержка · 35/);
+    await page.clock.fastForward(2000);
+    assert.match(await vpnTimer.innerText(),/01:00:5[2-9]/);
     active.serverTime += 120;
     await page.clock.fastForward(120000);
     await health('unknown');
+    assert.equal(await vpnTimer.innerText(),'—');
     await page.waitForFunction(()=>!statusRefreshing);
     assert.equal(probes,3);
 
@@ -1485,6 +1697,7 @@ async function run(browser) {
         check:{available:true,latency:25,checked_at:active.serverTime}});
     await page.evaluate(()=>loadProfiles());
     await health('online');
+    assert.equal(await vpnTimer.innerText(),'—');
     reserve.serverTime += 61;
     const reserveProbe = page.waitForRequest(origin+'check.cgi');
     await page.clock.fastForward(61000);

@@ -51,7 +51,11 @@ incident_write() (
     esac
     tmp=$(mktemp "$DIR/.recovery-log.XXXXXX") || exit 1
     trap 'rm -f "$tmp"' EXIT
-    jq -cen --slurpfile old "$old" --arg name "${primary:-}" --arg mode off \
+    event_name=${primary:-}
+    case "$1" in
+        failed|success|replacement|internetDown|reserveFail) event_name=${source_profile:-$event_name} ;;
+    esac
+    jq -cen --slurpfile old "$old" --arg name "$event_name" --arg mode off \
         --arg key "${pid:-}/${primary_hash:-}" --arg event "$1" --argjson ts "${2:-$(date +%s)}" \
         --arg reserve "${reserve:-}" --arg follow "${follow_mode:-manual}" --arg reason "${3:-}" \
         --argjson streak "${successes:-0}" -f "$DIR/recovery-log.jq" > "$tmp" &&
@@ -82,9 +86,10 @@ revision=$(printf '%s' "$config" | jq -er '.revision | select(type == "string" a
 primary=$(printf '%s' "$config" | jq -r '.primary')
 reserve=$(printf '%s' "$config" | jq -r '.reserve')
 strategy=$(printf '%s' "$config" | jq -r '.strategy // "fixed"')
+preferred=$reserve
 active_reserve=''
 if [ "$confirmed" = true ]; then
-    [ "$revision" = "$expected_revision" ] && [ "$primary" = "$expected_name" ] || exit 1
+    [ "$revision" = "$expected_revision" ] || exit 1
 fi
 valid_id() {
     case "$1" in ''|before_*|*[!a-zA-Z0-9_-]*) return 1 ;; esac
@@ -164,18 +169,24 @@ queue_switch() (
     printf '%s\n' "$seq" > "$tmp" && mv "$tmp" sequence || exit 1
     tmp=$(mktemp .event.XXXXXX) || exit 1
     jq -cn --argjson seq "$seq" --argjson at "$switched_at" --arg direction "$direction" \
-        --arg primary "$primary" --arg reserve "$reserve" \
+        --arg primary "$event_primary" --arg reserve "$reserve" \
         '[$seq,$at,$direction,$primary,$reserve]' > "$tmp" && mv "$tmp" "$seq.event"
 )
 
 # Revalidate after potentially slow reserve probes. Incoming payload,
 # a successful concurrent probe or a new session vetoes a stale switch.
 still_failed() {
-    [ "$confirmed" = true ] || return 0
+    if [ "$confirmed" != true ]; then
+        [ "$source_profile" != "$primary" ] && [ "$failures" -ge "$LIMIT" ] || return 0
+        # A concurrent successful check cancels a stale replacement.
+        jq -e --arg n "$source_profile" --arg h "$source_hash" '
+            .[$n] | .fingerprint==$h and .available==false' "$DIR/results.json" >/dev/null
+        return $?
+    fi
     [ "$expected_session" = "$(live_identity)" ] &&
     [ "$expected_down" = "$(live_downlink)" ] &&
-    jq -e --arg n "$primary" --arg m "$expected_mode" '.profiles[$n].reconnect==$m' "$DIR/meta.json" >/dev/null &&
-    jq -e --arg n "$primary" --arg s "$expected_session" --arg h "$expected_hash" '
+    jq -e --arg n "$expected_name" --arg m "$expected_mode" '.profiles[$n].reconnect==$m' "$DIR/meta.json" >/dev/null &&
+    jq -e --arg n "$expected_name" --arg s "$expected_session" --arg h "$expected_hash" '
         .[$n] | .session==$s and .fingerprint==$h and .scope=="live" and .available==false' "$DIR/results.json" >/dev/null
 }
 
@@ -225,20 +236,34 @@ switch_vpn() {
         export XKM_FAILOVER_REVISION="$revision" XKM_FAILOVER_FROM="$source_name" XKM_FAILOVER_PID="$pid"
         export XKM_FAILOVER_FROM_HASH="$source_hash" XKM_FAILOVER_TO_HASH="$target_hash"
         export XKM_FAILOVER_DIRECTION="$direction"
+        export XKM_FAILOVER_PRIMARY="$primary" XKM_FAILOVER_PRIMARY_HASH="$primary_hash"
         request control.cgi "$body"
     ) || response=''
+    # Only explicit target-specific preflight failures permit another candidate.
+    # A conflict with manual control or a failed restart must stop this pass.
+    case "$response" in
+        'Status: 4'*)
+            if [ "$direction" = backup ] && [ "$strategy" != fixed ] &&
+               printf '%s\n' "$response" | sed '1,4d' | jq -e '.code=="candidate_rejected"' >/dev/null; then
+                return 12
+            fi ;;
+    esac
     failures=0
     successes=0
     case "$response" in
         'Status: 200 OK'*)
             switched_at=$(date +%s)
+            event_primary=$primary
+            if [ "$direction" = backup ]; then event_primary=$source_name; fi
             queue_switch || logger -t xkm-failover 'Cannot queue local switch event' || :
             if [ "$direction" = return ]; then
                 incident returned "$switched_at"
+            elif [ "$source_name" != "$primary" ]; then
+                incident replacement "$switched_at"
             else
                 incident backup "$switched_at"
             fi
-            last_switch=$(jq -cn --arg primary "$primary" --arg reserve "$reserve" --argjson at "$switched_at" \
+            last_switch=$(jq -cn --arg primary "$event_primary" --arg reserve "$reserve" --argjson at "$switched_at" \
                 --arg direction "$direction" '{primary:$primary,reserve:$reserve,at:$at,direction:$direction}') || exit 1
             if [ "$direction" = return ]; then
                 next_probe=0
@@ -256,7 +281,7 @@ switch_vpn() {
     esac
 }
 
-check_recovery() {
+owned_backup() {
     primary_hash=$(md5sum "$primary_file") || exit 1
     primary_hash=${primary_hash%% *}
     reserve_hash=$(md5sum "$reserve_file") || exit 1
@@ -265,10 +290,11 @@ check_recovery() {
     # created by control.cgi, including both unchanged profile snapshots.
     boot=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null) || boot=''
     if [ -z "$boot" ] || [ "$(cat "$owner" 2>/dev/null)" != "$boot $pid $primary_hash $reserve_hash" ]; then
-        publish reserve_session_changed
-        return $?
+        return 1
     fi
+}
 
+check_recovery() {
     # Cron runs every minute. Use minute slots so probe duration cannot move
     # a two-minute check into the third minute or count the same slot twice.
     slot=$(($(date +%s) / 60 * 60))
@@ -314,87 +340,181 @@ fi
 # Read the service PID under the same lock as traffic.sh and control.cgi.
 # Release it before network I/O. An ambiguous snapshot must never overwrite
 # a pending recovery slot or a consecutive failure count.
-service_pid() (
+read_pid() (
     exec 9>>/opt/var/run/xkeen-manager.flock || exit 1
     flock -n 9 || timeout 10 flock 9 || exit 1
     set -- $(xkm_service_pids 2>/dev/null || :)
-    [ "$#" -le 1 ] || exit 1
+    [ "$#" -le 1 ] || exit 2
     printf '%s' "${1:-}"
 )
+# A dashboard stats query can briefly appear as a second xray. Retry only
+# ambiguous reads, never accept a different service or ignore unknown PIDs.
+service_pid() (
+    count=0
+    while :; do
+        read_pid && exit 0
+        [ "$?" = 2 ] && [ "$count" -lt 2 ] || exit 1
+        count=$((count+1))
+        sleep 1
+    done
+)
 pid=$(service_pid) || exit 0
+source_profile=$primary
+source_path=$primary_file
+source_hash=''
 if [ "$confirmed" = true ]; then
-    [ "$pid" = "${expected_session%%:*}" ] &&
-        cmp -s "$primary_file" "$ACTIVE" && still_failed || exit 1
+    [ "$pid" = "${expected_session%%:*}" ] && still_failed || exit 1
 fi
 if [ -z "$pid" ] || ! cmp -s "$primary_file" "$ACTIVE"; then
     code=waiting_primary
-    if [ "$strategy" != fixed ] && [ -n "$pid" ] && [ -s "$owner" ]; then
-        reserve=$("$WEB/profiles.cgi" | sed '1,3d' | jq -er '
-            [.[] | select(.active)] | select(length==1) | .[0].name') || exit 0
+    if { [ "$strategy" != fixed ] || [ "$follow_mode" = watching ]; } &&
+       [ -n "$pid" ] && [ -s "$owner" ]; then
+        # profiles.cgi already validates the live session and fingerprint.
+        # Reuse a recent success from the dashboard or strict-mode tick.
+        snapshot=$("$WEB/profiles.cgi" | sed '1,3d' | jq -er '
+            [.[] | select(.active)] | select(length==1) | .[0] |
+            (.serverTime - (.check.checked_at // 0)) as $age |
+            .name + (if .check.scope=="live" and .check.available==true and
+                         $age>=0 and $age<45 then " ok" else "" end)') || exit 0
+        if [ "$strategy" = fixed ] && [ "${snapshot%% *}" != "$preferred" ]; then
+            publish waiting_primary
+            exit $?
+        fi
+        reserve=${snapshot%% *}
         valid_id "$reserve" && [ "$reserve" != "$primary" ] || exit 0
         reserve_file=$BASE/04_outbounds_${reserve}.bak
     fi
     if [ -n "$pid" ] && [ -n "$reserve" ] && [ ! -L "$reserve_file" ] && cmp -s "$reserve_file" "$ACTIVE"; then
         active_reserve=$reserve
-        if [ -f "$owner" ] && printf '%s' "$config" | jq -e '.autoReturn == true' >/dev/null; then
-            check_recovery
-            exit $?
-        fi
         code=reserve_active
+        if [ -f "$owner" ] && { [ "$strategy" != fixed ] || [ "$follow_mode" = watching ]; }; then
+            owned_backup || { publish reserve_session_changed; exit $?; }
+            # Only a backup selected by this configuration may be replaced.
+            source_profile=$reserve
+            source_path=$reserve_file
+            source_hash=$reserve_hash
+            if [ "$confirmed" = false ] && [ -z "$managed" ] && [ "$snapshot" = "$reserve ok" ]; then
+                incident success
+                if [ "$follow_mode" = watching ]; then check_recovery; else publish reserve_active; fi
+                exit $?
+            fi
+        fi
     fi
-    publish "$code"
-    exit $?
+    if [ "$source_profile" = "$primary" ]; then publish "$code"; exit $?; fi
+elif grep -q '"watch":{' "$DIR/recovery-log.json" 2>/dev/null; then
+    incident stopwatch
 fi
 
-if grep -q '"watch":{' "$DIR/recovery-log.json" 2>/dev/null; then incident stopwatch; fi
 if [ "$confirmed" = true ]; then
-    primary_hash=$expected_hash
+    [ "$source_profile" = "$expected_name" ] && cmp -s "$source_path" "$ACTIVE" || exit 1
+    source_hash=$expected_hash
     failures=$LIMIT
-elif [ "$managed" = "$primary $pid hold" ]; then
+elif [ "$managed" = "$source_profile $pid hold" ]; then
+    if [ "$source_profile" != "$primary" ] && [ "$follow_mode" = watching ]; then
+        check_recovery
+        exit $?
+    fi
     publish probe_error
     exit $?
 else
     # Profiles without auto-reconnect also use one short burst. Never
     # combine failures across different processes or profile edits.
     while :; do
-        if [ "$managed" = "$primary $pid ok" ] || [ "$managed" = "$primary $pid failed" ]; then
-            result=$(jq -ce --arg n "$primary" --arg pid "$pid" '.[$n] |
+        if [ "$managed" = "$source_profile $pid ok" ] || [ "$managed" = "$source_profile $pid failed" ]; then
+            result=$(jq -ce --arg n "$source_profile" --arg pid "$pid" '.[$n] |
                 select(.scope=="live" and (.session|startswith($pid+":")) and .checked_at>=now-45)' "$DIR/results.json") || exit 0
-        elif ! result=$(probe "$primary"); then
+        elif ! result=$(probe "$source_profile"); then
+            if [ "$source_profile" != "$primary" ] && [ "$follow_mode" = watching ]; then
+                check_recovery
+                exit $?
+            fi
             publish probe_error
             exit $?
         fi
         fingerprint=$(printf '%s' "$result" | jq -r '.fingerprint')
-        [ -z "$primary_hash" ] || [ "$primary_hash" = "$fingerprint" ] || exit 0
-        primary_hash=$fingerprint
+        [ -z "$source_hash" ] || [ "$source_hash" = "$fingerprint" ] || exit 0
+        source_hash=$fingerprint
         if [ "$(printf '%s' "$result" | jq -r '.available')" = true ]; then
             failures=0
             if [ -z "$managed" ]; then incident success; fi
-            publish primary_healthy
+            if [ "$source_profile" = "$primary" ]; then
+                primary_hash=$source_hash
+                publish primary_healthy
+            elif [ "$follow_mode" = watching ]; then
+                check_recovery
+            else
+                publish reserve_active
+            fi
             exit $?
         fi
         if [ -z "$managed" ]; then incident failed; fi
         failures=$((failures+1))
         [ "$failures" -lt "$LIMIT" ] || break
-        publish primary_failed || exit 1
+        if [ "$source_profile" = "$primary" ]; then
+            primary_hash=$source_hash
+            publish primary_failed || exit 1
+        fi
         # The reconnect worker owns retries and incoming-traffic guards.
-        [ -z "$managed" ] || exit 0
+        if [ -n "$managed" ]; then
+            if [ "$source_profile" != "$primary" ] && [ "$follow_mode" = watching ]; then check_recovery; fi
+            exit 0
+        fi
         if [ "$failures" = 1 ]; then sleep 3; else sleep 5; fi
-        [ "$(service_pid)" = "$pid" ] && cmp -s "$primary_file" "$ACTIVE" &&
+        [ "$(service_pid)" = "$pid" ] && cmp -s "$source_path" "$ACTIVE" &&
             jq -e --arg rev "$revision" '.enabled and .revision==$rev' "$DIR/failover.json" >/dev/null || exit 0
     done
 fi
 
+# When the automatic backup itself has failed, a fresh reply from the
+# original primary takes precedence. Keep six replies for a healthy backup.
+# Limit extra checks during a long scan to one per recovery interval.
+rescue_due=0
+rescue_primary() {
+    [ "$source_profile" != "$primary" ] && [ "$follow_mode" = watching ] || return 0
+    now=$(date +%s)
+    [ "$now" -ge "$rescue_due" ] || return 0
+    rescue_due=$((now + INTERVAL))
+    next_probe=$((rescue_due / 60 * 60))
+    # Keep the watch tied to the actual active reserve, including on a miss.
+    reserve=$source_profile
+    if ! answer=$(probe "$primary"); then
+        incident probeError
+    elif [ "$(printf '%s' "$answer" | jq -r '.fingerprint')" != "$primary_hash" ]; then
+        publish switch_skipped
+        exit $?
+    elif [ "$(printf '%s' "$answer" | jq -r '.available')" = true ]; then
+        successes=1
+        incident answer
+        switch_vpn return "$source_profile" "$source_hash" "$primary" "$primary_hash"
+        exit $?
+    else
+        incident miss
+    fi
+    reserve=$preferred
+}
+rescue_primary
+if [ "$source_profile" != "$primary" ] && [ "$strategy" = fixed ]; then
+    reserve_down reserve_unavailable
+fi
+
 # A working preferred backup wins even if another profile has lower latency.
 code=no_candidate
-if [ "$strategy" != fastest ] && [ -f "$reserve_file" ] && [ ! -L "$reserve_file" ]; then
+if [ "$source_profile" = "$primary" ]; then
+    primary_hash=$source_hash
+else
+    reserve=$preferred
+    reserve_file=$BASE/04_outbounds_${reserve}.bak
+fi
+if [ "$strategy" != fastest ] && [ "$reserve" != "$source_profile" ] && [ -f "$reserve_file" ] && [ ! -L "$reserve_file" ]; then
     if ! result=$(probe "$reserve"); then
         if [ "$strategy" = fixed ]; then publish reserve_probe_error; exit $?; fi
         code=reserve_check_error
     elif [ "$(printf '%s' "$result" | jq -r '.available')" = true ]; then
         reserve_hash=$(printf '%s' "$result" | jq -r '.fingerprint')
-        switch_vpn backup "$primary" "$primary_hash" "$reserve" "$reserve_hash"
-        exit $?
+        switch_vpn backup "$source_profile" "$source_hash" "$reserve" "$reserve_hash"
+        rc=$?
+        [ "$rc" = 12 ] || exit "$rc"
+        code=reserve_check_error
     elif [ "$strategy" = fixed ]; then
         reserve_down reserve_unavailable
     fi
@@ -419,11 +539,13 @@ if [ "$strategy" != fixed ]; then
     while IFS= read -r candidate; do
         valid_id "$candidate" || continue
         file=$BASE/04_outbounds_${candidate}.bak
-        [ -f "$file" ] && [ ! -L "$file" ] && ! cmp -s "$file" "$primary_file" || continue
+        [ -f "$file" ] && [ ! -L "$file" ] && ! cmp -s "$file" "$primary_file" &&
+            ! cmp -s "$file" "$source_path" || continue
         # A manual switch or configuration change cancels a long search.
-        [ "$(service_pid)" = "$pid" ] && cmp -s "$primary_file" "$ACTIVE" &&
+        [ "$(service_pid)" = "$pid" ] && cmp -s "$source_path" "$ACTIVE" &&
             jq -e --arg rev "$revision" '.enabled and .revision==$rev' "$DIR/failover.json" >/dev/null ||
             { publish switch_skipped; exit $?; }
+        rescue_primary </dev/null
         if ! result=$(probe "$candidate" </dev/null); then
             code=reserve_check_error
             continue
@@ -431,11 +553,14 @@ if [ "$strategy" != fixed ]; then
         [ "$(printf '%s' "$result" | jq -r '.available')" = true ] || continue
         reserve=$candidate
         reserve_hash=$(printf '%s' "$result" | jq -r '.fingerprint')
-        switch_vpn backup "$primary" "$primary_hash" "$reserve" "$reserve_hash"
-        exit $?
+        switch_vpn backup "$source_profile" "$source_hash" "$reserve" "$reserve_hash"
+        rc=$?
+        [ "$rc" = 12 ] || exit "$rc"
+        code=reserve_check_error
     done <<EOF
 $candidates
 EOF
+    rescue_primary
     if [ "$code" = no_candidate ]; then reserve_down "$code"; fi
     publish "$code"
     exit $?

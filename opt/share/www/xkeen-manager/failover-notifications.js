@@ -104,6 +104,7 @@
         const fieldset = form.querySelector('fieldset');
         const actions = form.querySelector('.notification-actions');
         const toggle = form.querySelector('.xkm-failover-toggle');
+        const saveButton = form.querySelector('button[type=submit]');
         const test = form.querySelector('.notification-test');
         const testHint = form.querySelector('.notification-test-hint');
         const status = form.querySelector('[role=status]');
@@ -219,7 +220,7 @@
         function editValues() {
             return Object.fromEntries([...inputs].map(([name, input]) => [
                 name,
-                input.type === 'number' ? input.valueAsNumber :
+                input.type === 'number' && input.value ? input.valueAsNumber :
                     input.type === 'password' ? input.value : input.value.trim()
             ]));
         }
@@ -230,6 +231,7 @@
             const values = editValues();
             const dirty = Object.entries(values).some(([name, value]) =>
                 value !== (inputs.get(name).type === 'password' ? '' : (current[name] ?? '')));
+            saveButton.disabled = !writable || !dirty;
             test.disabled = !current.hasSecret || dirty;
             testHint.hidden = !test.disabled;
             updateProbe?.(values);
@@ -335,10 +337,16 @@
             toggle.addEventListener('click', resetChoices);
         }
 
-        form.addEventListener('input', updateControls);
+        function edited(event) {
+            if (event.target !== form && !inputs.has(event.target.name)) return;
+            status.textContent = '';
+            updateControls();
+        }
+        form.addEventListener('input', edited);
+        form.addEventListener('change', edited);
         form.onsubmit = event => {
             event.preventDefault();
-            save(current.enabled);
+            if (!saveButton.disabled) save(current.enabled);
         };
         toggle.onclick = () => {
             if (current.enabled) {
@@ -371,10 +379,16 @@
             const input=document.createElement('input'), saveName=document.createElement('button'), feedback=document.createElement('small');
             input.maxLength=80; input.value=data.routerName||'';
             input.placeholder=ru?'Системное имя':'System hostname';
-            input.disabled=saveName.disabled=!writable;
+            input.disabled=!writable;
+            const updateName=()=>{
+                saveName.disabled=input.disabled || input.value.trim()===(panel.dataset.routerName||'');
+            };
+            input.oninput=()=>{feedback.textContent='';updateName()};
+            updateName();
+            saveName.className='primary';
             saveName.textContent=t('save');saveName.type='button';
             saveName.onclick=async()=>{
-                saveName.disabled=true;
+                input.disabled=saveName.disabled=true;
                 try{
                     const name=input.value.trim();
                     await request({routerName:name});
@@ -383,7 +397,7 @@
                     feedback.textContent=t('notification_saved');
                 }
                 catch(e){feedback.textContent=e.message}
-                finally{saveName.disabled=false}
+                finally{input.disabled=!writable;updateName()}
             };
             device.append(input);loadStatus.after(device,saveName,feedback);
             for (const channel of Object.keys(fields)) {

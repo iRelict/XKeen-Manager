@@ -185,8 +185,14 @@ function paintCheck(row, profile) {
     const delay = row.cells[5];
     const button = row.querySelector('.profile-connect');
     syncConnectButton(row);
-    const failedTest = !profile.active && profile.stability && !vpnReachable(profile.stability);
-    const passedTest = !profile.active && vpnReachable(profile.stability);
+    const result = profile.check;
+    const score = profile.stability;
+    // After failover the primary is inactive, but recovery checks keep running.
+    // On equal timestamps keep the more comprehensive stability result.
+    const shortCheck = Number.isFinite(result?.checked_at) && typeof result.available === 'boolean' &&
+        (!Number.isFinite(score?.at) || result.checked_at > score.at);
+    const useTest = !profile.active && score && !shortCheck;
+    const passedTest = useTest && vpnReachable(score);
     if (vpnTransition?.name === profile.name) {
         row.classList.add('vpn-pending');
         row.classList.toggle('retrying', !!vpnTransition.retry);
@@ -208,7 +214,6 @@ function paintCheck(row, profile) {
         row.removeAttribute('aria-busy');
         if (button) button.textContent = xkmT(profile.active ? 'disconnect' : 'connect');
     }
-    const result = profile.check;
     const age = routerNow(profile) - result?.checked_at;
     const ru = document.documentElement.lang === 'ru';
     const dot = document.createElement('span');
@@ -235,7 +240,7 @@ function paintCheck(row, profile) {
         state = 'checking';
         message = ru ? 'Проверяем…' : 'Checking…';
         color = '#e4b83a';
-    } else if (failedTest) {
+    } else if (useTest && !passedTest) {
         const hits = profile.stability.hits;
         state = hits ? 'unstable' : 'offline';
         message = hits ? (ru ? 'Нестабилен' : 'Unstable') : xkmT('unreachable');
@@ -248,7 +253,7 @@ function paintCheck(row, profile) {
             color = '#e4b83a';
             message += xkmT('stale');
         }
-    } else if (result?.checked_at && (profile.active || result.available === false)) {
+    } else if (result?.checked_at && (profile.active || shortCheck)) {
         if (profile.active && (age < 0 || age >= activeExpiry)) {
             message = ru ? 'Данные устарели' : 'Outdated';
         } else {
@@ -303,12 +308,12 @@ function paintCheck(row, profile) {
     delay.removeAttribute('title');
     delay.textContent = '—';
     if (probing) return;
-    if (profile.stability) {
-        const {hits, at, latency, retries} = profile.stability;
+    if (score && (profile.active || useTest)) {
+        const {hits, at, latency, retries} = score;
         const label = document.createElement('small');
         label.className = 'stabilityHint17';
         const clock = new Date(at * 1000);
-        const summary = ru ? 'Успешных запросов · ' + hits + ' из 9' : 'Requests passed · ' + hits + ' of 9';
+        const summary = ru ? 'Тест стабильности · ' + hits + ' из 9' : 'Stability test · ' + hits + ' of 9';
         label.textContent = summary + ' · ' + clock.toLocaleString(xkmLocale(),
             {day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
         label.title = summary + (retries ? (ru ? ' · Повторов ' : ' · Retries ') + retries : '');
@@ -319,7 +324,7 @@ function paintCheck(row, profile) {
             delay.title = ru ? 'Медиана успешных коротких запросов' : 'Median of successful short requests';
         }
     }
-    if (!profile.active) return;
+    if (!profile.active && !shortCheck) return;
     if (!result?.checked_at) return;
     if (state === 'online' && result.latency != null) {
         delay.textContent = xkmNumber(result.latency) + xkmT('ms');
@@ -333,7 +338,8 @@ function paintCheck(row, profile) {
     timestamp.textContent = checkedAt.toLocaleString(xkmLocale(), {
         day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit'
     });
-    if (result.scope) timestamp.textContent += ' · ' + (live ? 'Xray' : (ru ? 'Короткая проверка' : 'Short check'));
+    if (!profile.active) timestamp.textContent = (ru ? 'Последняя проверка · ' : 'Last check · ') + timestamp.textContent;
+    else if (result.scope) timestamp.textContent = (live ? (ru ? 'Рабочий VPN' : 'Live VPN') : (ru ? 'Короткая проверка' : 'Short check')) + ' · ' + timestamp.textContent;
     cell.appendChild(timestamp);
 }
 
