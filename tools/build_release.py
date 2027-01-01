@@ -34,11 +34,30 @@ def installer_command(tag, filename, digest):
     return 'sh -c ' + shlex.quote(script) + '\n'
 
 
+WEB = 'opt/share/www/xkeen-manager/'
+ASSET = re.compile(rb'((?:src|href)=")([a-zA-Z0-9_.-]+\.(?:js|css))(?:\?v=[^"]*)?"')
+
+
+def version_assets(buffers):
+    """Fingerprint the actual packaged bytes, independent of the release tag."""
+    def reference(match):
+        name = WEB + match[2].decode('ascii')
+        if name not in buffers:
+            raise ValueError(f'Missing panel asset: {name}')
+        digest = hashlib.sha256(buffers[name]).hexdigest()[:16].encode('ascii')
+        return match[1] + match[2] + b'?v=' + digest + b'"'
+
+    for page in ('index.html', 'index-v140.html', 'first-run.html'):
+        if WEB + page in buffers:
+            buffers[WEB + page] = ASSET.sub(reference, buffers[WEB + page])
+
+
 def build(tag, output):
     revision = git('rev-parse', '--verify', f'refs/tags/{tag}^{{commit}}').decode().strip()
     prefix = f'xkeen-manager-{tag}'
     source = git('archive', '--format=tar', revision)
     buffers = {}
+    timestamps = {}
     with tarfile.open(fileobj=io.BytesIO(source)) as tree:
         for member in tree:
             path = PurePosixPath(member.name)
@@ -46,6 +65,7 @@ def build(tag, output):
                 raise ValueError(f'Unsupported entry: {member.name}')
             if member.isfile():
                 buffers[member.name] = tree.extractfile(member).read()
+                timestamps[member.name] = int(member.mtime)
 
     # The panel must distinguish e.g. rc.10 from rc.2 and the stable release.
     page = 'opt/share/www/xkeen-manager/index.html'
@@ -63,10 +83,7 @@ def build(tag, output):
             buffers[twin] = re.sub(rb'(<span class="manager-version">)[^<]+(</span>)',
                                    lambda m: m[1] + version + m[2], buffers[twin])
 
-        for name in (page, twin, 'opt/share/www/xkeen-manager/first-run.html'):
-            if name in buffers:
-                buffers[name] = re.sub(rb'(\.(?:js|css)\?v=)[0-9]+\.[0-9]+\.[0-9]+(?:-dev[0-9]+|-rc\.[0-9]+|-[0-9]+[a-z]?)?(?:&amp;ui=[0-9]+)?(?=")',
-                                       lambda m: m[1] + version[1:], buffers[name])
+    version_assets(buffers)
 
     # Older release tags predate the optional HTTPS wizard.
     if b'tools/https.sh' in buffers['install.sh']:
@@ -115,6 +132,7 @@ def build(tag, output):
             for name, data in sorted(buffers.items()):
                 entry = tarfile.TarInfo(name)
                 entry.size = len(data)
+                entry.mtime = timestamps[name]
                 entry.mode = modes.get(name, 0o644)
                 archive.addfile(entry, io.BytesIO(data))
 

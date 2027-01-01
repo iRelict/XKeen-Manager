@@ -107,7 +107,9 @@ def test(work, args, cli=False, reuse=False):
     assert extras == expected, extras
 
     assert (work / WEB / "index.html").read_bytes()==(work / WEB / "first-run.html").read_bytes()
-    assert (work / WEB / "panel-ready.html").read_bytes() != (work / WEB / "index.html").read_bytes()
+    ready = (work / WEB / "panel-ready.html").read_bytes()
+    assert ready != (work / WEB / "index.html").read_bytes()
+    assert ready == (work / WEB / "index-v140.html").read_bytes()
     assert "первого VPN" in run(s, "auto", answers="1\n")
     assert 'Удалить XKeen Manager' in run(s, "auto", answers='2\n\n')
     assert pending.exists()
@@ -235,7 +237,7 @@ esac""")
         profile=existing
     else:
         post(s, dict(body, mode="foreign" if cli else "selective"), 200)
-    assert (work / WEB / "index.html").read_bytes() == (Path(__file__).resolve().parents[1]/WEB/"index.html").read_bytes()
+    assert (work / WEB / "index.html").read_bytes() == ready
     assert not (work / WEB / "panel-ready.html").exists()
     db = json.loads((manager/'routing-profiles.json').read_bytes())['profiles']
     initial_mode = "foreign" if cli or reuse else "selective"

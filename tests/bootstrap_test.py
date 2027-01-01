@@ -22,7 +22,7 @@ def main(shell):
         archive = io.BytesIO()
         with tarfile.open(fileobj=archive, mode='w') as bundle:
             files = subprocess.check_output(['git', 'ls-files', '-z'], cwd=ROOT).decode().split('\0')
-            for path in set(files + ['tools/auto.sh', 'tools/xkm-web.sh', 'tools/bootstrap.sh']):
+            for path in set(files + ['opt/etc/xkeen-manager/asset-versions.sh', 'tools/auto.sh', 'tools/xkm-web.sh', 'tools/bootstrap.sh']):
                 if path and (ROOT/path).is_file():
                     bundle.add(ROOT/path, arcname=path)
         release.git = lambda *a: (b'f'*40 if a[0]=='rev-parse' else archive.getvalue())

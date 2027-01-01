@@ -56,7 +56,7 @@ elif [ "$action" = update ] && [ -x "$prefix/bin/crontab" ] &&
     migrate_tick=yes
 fi
 
-for command in jq flock; do
+for command in jq flock sha256sum awk; do
     command -v "$command" >/dev/null || fail "Missing dependency: $command"
 done
 [ -x "$prefix/sbin/xkeen" ] && [ -x "$prefix/sbin/xray" ] &&
@@ -486,6 +486,15 @@ while read -r mode path; do
         cp -p "$destination" "$work/backup/$path"
     fi
 done < "$work/files"
+
+# Recompute for raw installs and local patches as well as release packages.
+# Do this before publishing anything, including the first-run panel snapshot.
+sh "$work/staged/$manager/asset-versions.sh" "$work/staged/$web" ||
+    fail 'Cannot prepare panel asset versions'
+# Make scripts and styles available before exposing their new URLs.
+awk '$2 !~ /[.]html$/ {print; next} {pages[++n]=$0} END {for(i=1;i<=n;i++) print pages[i]}' \
+    "$work/files" > "$work/ordered"
+mv -f "$work/ordered" "$work/files"
 
 xray_config_snapshot_matches "$conf" "$work/configs" "$tail" "$original_tail" ||
     fail 'Xray configuration changed during validation'

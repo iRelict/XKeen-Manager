@@ -3,6 +3,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import shlex
 import shutil
@@ -76,7 +77,13 @@ class Stand:
         for line in (ROOT / "install.manifest").read_text().splitlines():
             mode, path = line.split()
             installed = self.opt / path
-            assert installed.read_bytes() == (ROOT / "opt" / path).read_bytes(), path
+            expected = (ROOT / "opt" / path).read_bytes()
+            if path.endswith(".html"):
+                def version(m):
+                    asset = installed.parent / m[1].decode("ascii")
+                    return m[1] + b"?v=" + hashlib.sha256(asset.read_bytes()).hexdigest()[:16].encode()
+                expected = re.sub(rb'([\w.-]+\.(?:js|css))\?v=[^"]+', version, expected)
+            assert installed.read_bytes() == expected, path
             if os.name != "nt":
                 assert installed.stat().st_mode & 0o777 == int(mode, 8), path
 
