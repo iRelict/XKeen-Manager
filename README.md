@@ -1,6 +1,6 @@
 # XKeen Manager
 
-[Установка](#установка-и-обновление) · [Резервирование](#резервирование-vpn) · [Журнал событий](#журнал-событий) · [Проверки VPN](#состояние-и-проверки-vpn) · [Скриншоты](#скриншоты) · [Инструкция](INSTALL.md) · [Релиз 2.3.1](RELEASE_NOTES.md) · [Форум Keenetic](https://forum.keenetic.ru/topic/31891-xkeen-manager-%E2%80%94-%D1%86%D0%B5%D0%BD%D1%82%D1%80-%D1%83%D0%BF%D1%80%D0%B0%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D1%8F-vpn-%D0%B8-%D0%BC%D0%B0%D1%80%D1%88%D1%80%D1%83%D1%82%D0%B8%D0%B7%D0%B0%D1%86%D0%B8%D0%B5%D0%B9-%D0%BD%D0%B0-keenetic-netcraze/) · [English](README.en.md)
+[Установка](#установка-и-обновление) · [Резервирование](#резервирование-vpn) · [Журнал событий](#журнал-событий) · [Проверки VPN](#состояние-и-проверки-vpn) · [Скриншоты](#скриншоты) · [Инструкция](INSTALL.md) · [Релиз 2.3.1](RELEASE_NOTES.md#xkeen-manager-231) · [Форум Keenetic](https://forum.keenetic.ru/topic/31891-xkeen-manager-%E2%80%94-%D1%86%D0%B5%D0%BD%D1%82%D1%80-%D1%83%D0%BF%D1%80%D0%B0%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D1%8F-vpn-%D0%B8-%D0%BC%D0%B0%D1%80%D1%88%D1%80%D1%83%D1%82%D0%B8%D0%B7%D0%B0%D1%86%D0%B8%D0%B5%D0%B9-%D0%BD%D0%B0-keenetic-netcraze/) · [English](README.en.md)
 
 **XKeen Manager — центр управления VPN и маршрутизацией на Keenetic и Netcraze.** Панель работает на самом роутере. Откройте её в браузере на компьютере или телефоне, чтобы сменить сервер или настроить маршрут для одного сайта без ручной правки JSON.
 
@@ -178,7 +178,7 @@ sh -c 'set -eu;umask 077;export PATH=/opt/bin:/opt/sbin:$PATH;f=$(mktemp /opt/tm
 
 Если попробовали панель на другом роутере, поделитесь результатом [на форуме Keenetic](https://forum.keenetic.ru/topic/31891-xkeen-manager-%E2%80%94-%D1%86%D0%B5%D0%BD%D1%82%D1%80-%D1%83%D0%BF%D1%80%D0%B0%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D1%8F-vpn-%D0%B8-%D0%BC%D0%B0%D1%80%D1%88%D1%80%D1%83%D1%82%D0%B8%D0%B7%D0%B0%D1%86%D0%B8%D0%B5%D0%B9-%D0%BD%D0%B0-keenetic-netcraze/) или [в GitHub Issues](https://github.com/iRelict/XKeen-Manager/issues). Укажите модель, версии ПО, шаги и текст ошибки. Удалите из сообщения адреса, ключи и токены. Не прикладывайте файл экспорта.
 
-[Новое в 2.3.1](RELEASE_NOTES.md) · [История изменений](CHANGELOG.md) · [Локальные проверки](INSTALL.md#локальные-проверки)
+[Новое в 2.3.1](RELEASE_NOTES.md#xkeen-manager-231) · [История изменений](CHANGELOG.md) · [Локальные проверки](INSTALL.md#локальные-проверки)
 
 ## Лицензия
 
