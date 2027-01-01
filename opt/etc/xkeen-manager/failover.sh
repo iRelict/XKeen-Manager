@@ -110,6 +110,7 @@ next_probe=0
 
 publish() {
     case "$1" in
+        internet_unavailable) incident internetDown "" "$2" ;;
         reserve_active) if [ -f "$owner" ]; then incident paused; else incident stopwatch; fi ;;
         waiting_primary|profile_missing|reserve_session_changed) incident stopwatch ;;
         reserve_unavailable|reserve_probe_error|no_candidate|reserve_check_error) incident reserveFail "" "$1" ;;
@@ -178,7 +179,34 @@ still_failed() {
         .[$n] | .session==$s and .fingerprint==$h and .scope=="live" and .available==false' "$DIR/results.json" >/dev/null
 }
 
+# Only after both VPN paths failed. A verified HTTPS reply of any status
+# (including 3xx/4xx) proves reachability. Never follow redirects or use a
+# proxy. One numeric target keeps this useful during a DNS outage.
+internet_down() {
+    routes=$(ip -4 route show default 2>/dev/null) || return 1
+    wan=$(printf '%s\n' "$routes" | awk '$1=="default" && !/ linkdown| dead/ {
+        for(i=1;i<NF;i++) if($i=="dev"){print $(i+1);exit}
+    }')
+    [ -n "$wan" ] || return 0
+    # Keep successful replies even if another transfer fails. Bound the
+    # whole process as well as each transfer (including DNS resolution).
+    codes=$(timeout 5 curl -q --parallel --parallel-max 3 -4 --silent --head \
+        --proto '=https' --noproxy '*' --interface "if!$wan" \
+        --connect-timeout 2 --max-time 3 --write-out '%{http_code}\n' \
+        -o /dev/null https://ya.ru/ -o /dev/null https://vk.com/ \
+        -o /dev/null https://1.1.1.1/ 2>/dev/null)
+    # A missing tool or unsupported curl option isn't three failed probes.
+    [ "$codes" = "000
+000
+000" ]
+}
+
 reserve_down() {
+    if internet_down; then
+        publish internet_unavailable "$1" || exit 1
+        if [ "$confirmed" = true ]; then exit 11; fi
+        exit 0
+    fi
     publish "$1" || exit 1
     # Do not drain mail before the parent can try the fallback restart.
     if [ "$confirmed" = true ]; then trap - EXIT; exit 10; fi

@@ -47,6 +47,7 @@ window.xkmLocales.ru = Object.freeze({
     "failover_status_primary_healthy": "Основной VPN доступен",
     "failover_status_primary_failed": "Неудачные проверки основного VPN",
     "failover_status_reserve_probe_error": "Проверку резервного VPN выполнить не удалось",
+    "failover_status_internet_unavailable": "Нет ответа через VPN и напрямую. Ждём восстановления связи.",
     "failover_status_reserve_unavailable": "Резервный VPN недоступен. Основной оставлен активным.",
     "failover_status_switched": "Выполнено переключение на резервный VPN",
     "failover_status_switch_skipped": "Переключение пропущено из-за другой операции или изменения профиля",

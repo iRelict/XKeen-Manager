@@ -41,7 +41,21 @@ printf '{"stat":[{"name":"outbound>>>vless-reality>>>traffic>>>downlink","value"
 echo restart >> actions
 touch starting
 echo $(($(cat xray.pid)+1)) > xray.pid""")
-    shell_script(root/'bin/curl', """case "$*" in *--socks5-hostname*)
+    shell_script(root/'bin/ip', """[ "$*" = "-4 route show default" ] || exit 1
+[ ! -f no-route ] || exit 0
+echo 'default dev dead0 linkdown'
+echo 'default via 192.0.2.1 dev wan0'""")
+    shell_script(root/'bin/curl', r"""case "$*" in
+*--parallel*)
+    echo check >> direct
+    case "$*" in
+        *"--parallel-max 3"*"--noproxy * --interface if!wan0"*"--max-time 3"*"https://1.1.1.1/"*) ;;
+        *) exit 2 ;;
+    esac
+    if [ -f offline ]; then printf '000\n000\n000\n'
+    else printf '000\n418\n000\n'; fi
+    exit 28;;
+*--socks5-hostname*)
     echo backup >> probes
     if [ -f resumed ]; then echo 456 > down; fi
     if [ -f backup-up ]; then printf '204 0.125'; exit 0; fi
@@ -149,6 +163,36 @@ if [ "$(wc -l < probes)" -ge "$(cat succeed)" ]; then printf '204 0.125';else pr
         return json.loads((root/HELPERS/'failover-state.json').read_text())
     def active():
         return (root/CONFIGS/'04_outbounds.json').read_bytes()
+    # A provider outage pauses only this decision and does not burn
+    # limited restarts. A fresh backup probe is still allowed next tick.
+    reset('normal')
+    assert not (root/'direct').exists()
+    (root/'offline').touch()
+    for _ in range(2):
+        tick()
+        assert saved()['code']=='internet_unavailable',saved()
+        assert not (root/'actions').exists() and active()==(root/BACKUP).read_bytes()
+        assert json.loads(state.read_text())['attempt']==0
+    assert len((root/'direct').read_text().splitlines())==2
+    event=history()['events'][0]
+    assert event['internetDownAt'] and event['reserveFailures']==2 and event['restarts']==0,event
+    (root/'offline').unlink()
+    tick()
+    assert (root/'actions').read_text()=='restart\n' and status()=='exhausted',saved()
+    assert history()['events'][0]['reserveFailure']=='reserve_unavailable',history()['events'][0]
+    assert history()['events'][0]['internetDownAt']==event['internetDownAt']
+    (root/'direct').unlink()
+    reset('persistent')
+    (root/'no-route').touch()
+    tick()
+    assert saved()['code']=='internet_unavailable' and not (root/'direct').exists()
+    assert not (root/'actions').exists()
+    (root/'no-route').unlink()
+    (root/'succeed').write_text('1')
+    tick()
+    assert saved()['code']=='primary_healthy' and history()['events'][0]['status']=='restored'
+    assert not (root/'actions').exists() and not (root/'direct').exists()
+    print('PASS WAN outage, no route, budget preserved, one HTTPS response and recovery',flush=True)
     # An unavailable backup can take longer than the restart guard permits.
     # Advance only the shell clock after the first backup request.
     shell_script(root/'bin/date', """if [ "$1" = +%s ] && [ -f slow ] && grep -q backup probes 2>/dev/null; then
@@ -179,6 +223,8 @@ else exec /bin/date "$@"; fi""")
     assert saved()['code']=='reserve_probe_error' and not (root/'actions').exists()
     netstat.write_text(routine)
     reset('persistent')
+    (root/'direct').unlink()
+    (root/'offline').touch()
     (root/'backup-up').touch()
     (root/'resumed').touch()
     tick()
@@ -188,6 +234,7 @@ else exec /bin/date "$@"; fi""")
     reset('persistent')
     tick()
     assert saved()['code']=='switched',saved()
+    assert not (root/'direct').exists()
     assert active()==other.read_bytes()
     assert (root/'probes').read_text().splitlines()==['hit']*6+['backup']
     assert (root/'actions').read_text()=='restart\n'

@@ -47,6 +47,7 @@ window.xkmLocales.en = Object.freeze({
     "failover_status_primary_healthy": "Primary VPN is reachable",
     "failover_status_primary_failed": "Failed primary VPN checks",
     "failover_status_reserve_probe_error": "The backup VPN check could not run",
+    "failover_status_internet_unavailable": "No response with or without VPN. Waiting for connectivity.",
     "failover_status_reserve_unavailable": "Backup VPN is unreachable. The primary remains active.",
     "failover_status_switched": "Switched to the backup VPN",
     "failover_status_switch_skipped": "Switch skipped because another operation was running or a profile changed",

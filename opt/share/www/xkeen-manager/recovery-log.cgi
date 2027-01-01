@@ -12,7 +12,7 @@ log=$dir/recovery-log.json
 [ -f "$log" ] || log=/dev/null
 data=$(jq -cen --slurpfile meta "$dir/meta.json" --slurpfile log "$log" '
     def public: {name,mode,status,start,end,failed,restarts,restartAt,backup,backupAt,follow,source,
-        reserveFailedAt,reserveFailure,reserveFailures,probes,answers,misses,errors,streak,lastProbe,
+        internetDownAt,reserveFailedAt,reserveFailure,reserveFailures,probes,answers,misses,errors,streak,lastProbe,
         firstReply,lastMiss,stableFrom,confirmedAt,returnedAt,returnFailedAt,stoppedAt}
         | with_entries(select(.value!=null));
     ($log[0] // {since:null,totals:{},events:[]}) |

@@ -42,7 +42,12 @@ exec /bin/sleep "$@"
             "tag": "vless-reality", "protocol": "vless", "settings": {"fixture": marker}
         }]}))
     shutil.copyfile(root / BACKUP, root / ACTIVE)
+    shell_script(root / "bin/ip", "echo default dev wan0")
     shell_script(root / "bin/curl", r'''
+case "$*" in *--parallel*)
+    if [ -f offline ]; then printf '000\n000\n000\n'; else printf '000\n000\n204\n'; fi
+    exit 28;;
+esac
 for file in opt/tmp/xkeen-probe.*/test.json; do
     name=$(jq -er '.outbounds[0].settings.fixture' "$file") || exit 1
 done
@@ -310,6 +315,9 @@ def test_fastest(stand):
     for name in ("primary", "backup", "slow"):
         (root / f"{name}.http").write_text("000")
     tick(stand, "no_candidate", 3)
+    (root / "offline").touch()
+    tick(stand, "internet_unavailable", 3)
+    (root / "offline").unlink()
     assert (root / ACTIVE).read_bytes() == (root / BACKUP).read_bytes()
     assert_status(stand.cgi("control.cgi", name="slow", action="connect"), 200)
     tick(stand, "waiting_primary")

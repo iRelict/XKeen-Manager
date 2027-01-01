@@ -77,8 +77,9 @@ elif $event=="backup" then
     close("switched") |
     .events[-1] += {backup:$reserve,backupAt:$ts,follow:$ARGS.named.follow,probes:0,answers:0,misses:0,errors:0} |
     .watch={name:$name,at:$ts}
-elif $event=="reserveFail" then
+elif $event=="reserveFail" or $event=="internetDown" then
     if .pending.name==$name then
+        if $event=="internetDown" then .pending.internetDownAt //= $ts else . end |
         .pending.reserveFailedAt=$ts | .pending.reserveFailure=$ARGS.named.reason | .pending.reserveFailures+=1
     else . end
 elif ($event | IN("answer","miss","probeError","returned","paused","return_failed")) then

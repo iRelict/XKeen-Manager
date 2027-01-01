@@ -1266,6 +1266,7 @@ function log17(selected,back,single=false){
   function at(label,ts){if(ts)line(label,stamp(ts))}
   const note=label=>body.append(node('small','muted17',label));
   at(T('Сбой обнаружен','Failure detected'),e.start);
+  if(e.internetDownAt)at(T('Нет ответа без VPN','No direct internet response'),e.internetDownAt);
   if(e.reserveFailedAt){
    const reason=['reserve_unavailable','no_candidate'].includes(e.reserveFailure)?T('Резерв недоступен','Backup unavailable'):
     e.reserveFailure==='switch_failed'?T('Не удалось переключиться','Switch failed'):

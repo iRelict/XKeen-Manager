@@ -118,6 +118,14 @@ reserve_first() {
     probe_start=$(date +%s)
     rc=0
     "$dir/failover.sh" --confirmed "$rev" "$name" "$session" "$hash" "$after" "$mode" >&2 || rc=$?
+    if [ "$rc" -eq 11 ]; then
+        # Both VPNs and the direct path failed. Pause until the next tick.
+        # Do not spend the limited restart budget on a WAN outage.
+        attempt=$prior_attempt
+        streak=0
+        publish retry
+        finish handled
+    fi
     if [ "$rc" -ne 10 ]; then
         [ "$rc" -eq 0 ] || exit 1
         finish handled
@@ -129,6 +137,7 @@ reserve_first() {
     jq -e --arg rev "$rev" '.enabled and .revision==$rev' "$dir/failover.json" >/dev/null || exit 1
 }
 fallback_rev=''
+prior_attempt=$attempt
 # One short burst per outage. Subsequent attempts run on the minute job.
 # Three failures with no received payload are required for each restart.
 while :; do
