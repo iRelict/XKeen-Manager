@@ -4,7 +4,7 @@
 
 **Manage VPN connections and routing on Keenetic and Netcraze routers.** XKeen Manager runs on the router. Open the panel in a browser on your phone or computer to switch servers or route a single site without editing JSON by hand.
 
-> **Development branch `work/2.4.0-wan`** · These changes have not been released yet. This README describes the branch. The setup command and screenshots refer to the published **2.3.1** release.
+> **Development branch `work/2.4.0-wan`** · These changes have not been released yet. The screenshots show this branch. The setup command still installs the published **2.3.1** release.
 
 - **Connections.** Paste a `hysteria2://`, `hy2://` or `vless://` link or load Xray JSON. Test another profile while the current VPN stays connected.
 - **[VPN failover](#vpn-failover).** Choose a backup or let Manager find a reachable VPN with the lowest recent latency. If a temporary backup fails, Manager keeps looking.
@@ -13,7 +13,7 @@
 - **[Event log](#event-log) and traffic.** Follow the full sequence of switches in one timeline and compare data usage by profile in Statistics.
 - **Notifications and migration.** Get switch alerts via Telegram or email. Transfer profiles, rules and traffic history to another router over HTTPS.
 
-![XKeen Manager 2.3.1 with an active Hysteria 2 connection, VLESS backup and seven days of traffic](docs/screenshots/en/vpn-profiles.png)
+![XKeen Manager with four VPN profiles, the Helsinki connection timer, a latency graph and seven days of traffic](docs/screenshots/en/vpn-profiles.png)
 
 The panel supports English and Russian. Your browser remembers your choice. [Hysteria 2](docs/hysteria2.md) requires UDP connectivity to the server and a compatible Xray build. Manager supports TLS and Salamander.
 
@@ -54,17 +54,17 @@ If no eligible VPN responds, Manager tests direct internet access over HTTPS. If
 
 Open **VPN failover → Event log → All VPNs**. One timeline shows failures, profile switches, manual connections and disconnections, Xray restarts and returns to the primary VPN. The summary counts failures, switches and automatic returns for the selected period.
 
-For example, select **Oldest first** to follow a failure through to recovery.
+Select **Oldest first** to follow the sequence of switches. This example matches the [event log screenshot](docs/screenshots/en/vpn-log.png).
 
 | Local time | What happened |
 | --- | --- |
-| 18:00:00 | Primary VPN A stopped responding. |
-| 18:00:20 | A → B. The selected backup took over. |
-| 18:04:10 | B → C. When B failed, Manager found temporary backup C. |
-| 18:07:30 | C → D. After another failure, temporary backup D took over. |
-| 18:20:20 | D → A. Manager returned to the primary VPN. |
+| 18:00:00 | Helsinki, the primary VPN, stopped responding. |
+| 18:00:20 | Helsinki → Berlin. The selected backup took over. |
+| 18:04:10 | Berlin → Vienna. When Berlin failed, Manager found a temporary backup. |
+| 18:07:30 | Vienna → Prague. After another failure, a second temporary backup took over. |
+| 18:20:20 | Prague → Helsinki. Manager returned to the primary VPN. |
 
-In this example, the first switch took **20 seconds**. The **Across all backups** figure is **20 minutes**. It runs from the switch to B until the return to A, including the time spent waiting for A to stabilize. Expand an entry to see the timestamp and profiles involved. Older entries may lack some details.
+The first switch took **20 seconds**. The **Across all backups** figure is **20 minutes**, from the switch to Berlin until the return to Helsinki. This includes outages on the backups and the wait for the primary VPN to stabilize. Expand an entry to see the timestamp and profiles involved. Older entries may lack some details.
 
 - **Period.** Pick a preset or choose **Custom date and time**. The **Through** field includes the entire minute. Leave it blank to include new events each time you refresh. The browser remembers the period for this panel address.
 - **Single profile.** Select a VPN instead of **All VPNs** for its outage summary and event type filter. The timeline uses each event’s timestamp. The profile report uses the start time of each outage. Opening **History → Outages and recovery** from a profile shows only that VPN.
@@ -136,7 +136,7 @@ The offline suite covers fresh installation, upgrades from 1.6.17 with existing 
 
 ## Screenshots
 
-Expand a section to see **version 2.3.1** with sample data. This branch replaces the old outage log with a [unified event log](#event-log).
+Expand a section to see the panel with sample profiles, addresses and statistics. The settings and footer still show the last release number, **2.3.1**.
 
 <details>
 <summary><strong>Hysteria 2 and VLESS · adding a profile</strong></summary>
@@ -150,17 +150,19 @@ Open **VPN profiles → Add profile** and choose an import method.
 </details>
 
 <details>
-<summary><strong>Failover and outage log in version 2.3.1</strong></summary>
+<summary><strong>VPN failover · event log and stability tests</strong></summary>
 
-In this example, the primary uses Hysteria 2 and the backup uses VLESS. If you select the backup manually, it stays active.
+Manager switched to the selected backup, Berlin, then to Vienna and Prague in turn. The [event log](#event-log) shows all four switches, including the return to Helsinki.
 
-| Primary and backup | Check schedule |
+| Backup selection and automatic return | Event log · All VPNs |
 | --- | --- |
-| ![Backup selection and automatic return](docs/screenshots/en/vpn-failover.png) | ![When the manager checks profiles, the backup and the primary](docs/screenshots/en/vpn-checks.png) |
+| ![Try Berlin first, then the available VPN with the lowest latency](docs/screenshots/en/vpn-failover.png) | ![Three failures, four switches and a return to Helsinki after 20 minutes on backups](docs/screenshots/en/vpn-log.png) |
 
-**Why did the router stay on backup longer than the outage lasted?** The primary responded 3 minutes after the outage began. The manager waited for six consecutive successful checks before switching back. The router spent 12 minutes and 5 seconds on backup.
+Select ⓘ next to **Automatic checks** to see the schedule. To view individual requests, select **••• → Check → Check stability** in the profile row.
 
-<img src="docs/screenshots/en/vpn-log.png" width="430" alt="Outage log with event filter, switch, first response and return times">
+| Check schedule | Stability test · Helsinki |
+| --- | --- |
+| ![When Manager checks profiles, the backup and the primary VPN](docs/screenshots/en/vpn-checks.png) | ![Three rounds of Google, Cloudflare and GitHub checks with all nine requests successful](docs/screenshots/en/vpn-stability.png) |
 
 </details>
 
