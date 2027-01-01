@@ -1478,8 +1478,8 @@ async function run(browser) {
 
     const updatePage=origin+'index.html?xkm-language=ru';
     const notice=page.locator('section.release17').first();
-    const currentTag=fs.readFileSync(path.join(www,'index.html'),'utf8').match(/class="manager-version">v(\d+)\./)[1];
-    const futureTag=patch=>'v'+(Number(currentTag)+1)+'.0.'+patch;
+    const panelTag=fs.readFileSync(path.join(www,'index.html'),'utf8').match(/class="manager-version">([^<]+)/)[1];
+    const futureTag=patch=>'v'+(Number(panelTag.slice(1).split('.')[0])+1)+'.0.'+patch;
     const testRelease={tag_name:futureTag(0),digest:'sha256:'+'a'.repeat(64),body:'## Изменения\n\n- **VPN**\n- <img> Исправления'};
     responses['update.cgi?daily']=testRelease;
     await page.goto(updatePage);
@@ -1511,7 +1511,19 @@ async function run(browser) {
     await notice.getByText(/Предыдущая версия восстановлена/).waitFor();
     assert.deepEqual(sent.filter(([file])=>file==='update.cgi'),[['update.cgi',{tag:futureTag(2),digest:'a'.repeat(64),confirmed:true}]]);
     responses['update.cgi?daily']={tag_name:'v1.7.0'};
-    console.log('PASS release notes, defer, skip, explicit consent and rollback');
+    responses['update.cgi?status']={job:'test-id',stage:'done',tag:panelTag};
+    const success=page.locator('dialog[open].xkm-message-dialog');
+    for(const job of ['test-id','']){
+        // Resume an installation, then simulate a reload from a pre-fix panel.
+        await page.evaluate(value=>localStorage.setItem('xkm.release.job',value),job);
+        await page.reload();
+        await success.getByText('XKeen Manager успешно обновлён до версии '+panelTag.slice(1)+'.').waitFor();
+        await success.getByRole('button',{name:'OK'}).click();
+        await page.reload();
+        await page.waitForLoadState('domcontentloaded');
+        assert.equal(await success.count(),0);
+    }
+    console.log('PASS release notes, defer, skip, explicit consent, rollback and one-time success');
 
     await page.goto(origin+'index.html?xkm-language=ru');
     stabilityHits=9;stabilityChange=false;

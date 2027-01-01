@@ -35,6 +35,7 @@ function xkmUpdates(installed,T,anchor,request) {
     const key='xkm.release.';
     const get=name=>{try{return localStorage.getItem(key+name)}catch{return null}};
     const save=(name,value)=>{try{localStorage.setItem(key+name,value)}catch{}};
+    const clearJob=()=>{try{localStorage.removeItem(key+'job')}catch{}};
     let busy=false, revision=0, settingsBox;
     function element(tag,value,cls=''){
         const el=document.createElement(tag);
@@ -122,6 +123,36 @@ function xkmUpdates(installed,T,anchor,request) {
             T('Нет проверяемого пакета для этой версии.','No verifiable package for this release.')));
         container.hidden=false;
     }
+    function showSuccess(tag){
+        const version=tag.replace(/^v/,'');
+        return xkmDialog.alert(T(
+            'XKeen Manager успешно обновлён до версии '+version+'.',
+            'XKeen Manager was successfully updated to version '+version+'.'));
+    }
+    async function status(){
+        const r=await fetch('update.cgi?status',{headers:{'X-XKeen-Manager':'1'},cache:'no-store',signal:AbortSignal.timeout(8000)});
+        if(!r.ok)throw Error();
+        return r.json();
+    }
+    async function reportResult(pending){
+        let tag;
+        try{
+            tag=sessionStorage.getItem(key+'completed');
+            sessionStorage.removeItem(key+'completed');
+        }catch{}
+        if(tag){
+            if(tag===installed)await showSuccess(tag);
+            else await xkmDialog.alert(T(
+                'Версия панели после обновления не совпадает с ожидаемой. Обновите страницу и проверьте версию.',
+                'The loaded panel version differs from the expected update. Reload the page and check the version.'));
+        }else if(pending===''){
+            // Older panels cleared the job to an empty string immediately before reloading.
+            clearJob();
+            if(performance.getEntriesByType('navigation')[0]?.type!=='reload')return;
+            const state=await status();
+            if(state?.job && state.stage==='done' && state.tag===installed)await showSuccess(installed);
+        }
+    }
     async function follow(job){
         const progress=element('p','','releaseProgress17');
         progress.role='status';
@@ -147,18 +178,20 @@ function xkmUpdates(installed,T,anchor,request) {
         while(Date.now()<deadline){
             await new Promise(resolve=>setTimeout(resolve,1500));
             let state;
-            try{
-                const r=await fetch('update.cgi?status',{headers:{'X-XKeen-Manager':'1'},cache:'no-store',signal:AbortSignal.timeout(8000)});
-                state=await r.json();
-            }catch{continue}
-            if(state.job!==job||!Object.hasOwn(stages,state.stage))continue;
+            try{state=await status()}catch{continue}
+            if(state?.job!==job||!Object.hasOwn(stages,state.stage))continue;
+            if(state.stage==='done' && !/^v\d+\.\d+\.\d+$/.test(state.tag))continue;
             progress.textContent=stages[state.stage];
             if(['checking','downloading','waiting','installing'].includes(state.stage))continue;
-            save('job','');
-            if(state.stage==='done')location.reload();
+            clearJob();
+            if(state.stage==='done'){
+                try{sessionStorage.setItem(key+'completed',state.tag)}
+                catch{await showSuccess(state.tag)}
+                location.reload();
+            }
             return;
         }
-        save('job','');
+        clearJob();
         progress.textContent=T('Нет ответа. Обновите страницу для проверки состояния.','No response. Reload to check progress.');
     }
     async function check(target){
@@ -177,6 +210,9 @@ function xkmUpdates(installed,T,anchor,request) {
     if(pending){
         busy=true;
         follow(pending).finally(()=>{busy=false});
-    }else check().catch(()=>{});
+    }else{
+        reportResult(pending).catch(()=>{});
+        check().catch(()=>{});
+    }
     return check;
 }

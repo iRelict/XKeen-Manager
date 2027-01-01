@@ -46,44 +46,65 @@ function checker(locale) {
 }
 
 // Resume a pending install after a reload and advance the polling clock locally.
-async function followUpdate(locale, timeout) {
+async function followUpdate(locale, timeout, loaded='v2.4.2') {
     let now=0, progress, reloaded=false, job='test';
-    const messages=[];
+    const messages=[],alerts=[],session=new Map();
     const context={
         AbortSignal, Date:{now:()=>now},
         setTimeout(resolve,ms){now+=ms;resolve()},
         localStorage:{
             getItem:key=>key==='xkm.release.job'?job:null,
-            setItem(key,value){assert.equal(key,'xkm.release.job');job=value}
+            removeItem(key){assert.equal(key,'xkm.release.job');job=null}
         },
+        sessionStorage:{
+            getItem:key=>session.get(key),
+            setItem:(key,value)=>session.set(key,value),
+            removeItem:key=>session.delete(key)
+        },
+        xkmDialog:{alert:text=>alerts.push(text)},
         location:{reload(){reloaded=true}},
         document:{createElement:()=>({
             replaceChildren(child){progress=child},
             scrollIntoView(){}
         })},
         fetch:async url=>{
+            if(url==='update.cgi?daily')return {ok:true,json:async()=>({tag_name:loaded})};
             assert.equal(url,'update.cgi?status');
             assert.equal(job,'test');
             messages.push(progress.textContent);
             const stage=timeout ? (now<=120000?'waiting':'busy') :
                 now<=120000?'downloading':now<=240000?'waiting':now<=315000?'installing':'done';
-            return {json:async()=>({job,stage})};
+            return {ok:true,json:async()=>({job,stage,tag:'v2.4.2'})};
         }
     };
     vm.createContext(context);
     vm.runInContext(script,context);
-    context.xkmUpdates('v2.4.0',(ru,en)=>locale==='en'?en:ru,{after(){}});
+    context.xkmUpdates('v2.4.1',(ru,en)=>locale==='en'?en:ru,{after(){}});
     await new Promise(resolve=>setImmediate(resolve));
-    assert.equal(job,'');
+    assert.equal(job,null);
+    assert.deepEqual(alerts,[]);
     assert.equal(reloaded,!timeout);
     assert(messages.some(s=>s.includes(locale==='en'?'Manager busy':'Менеджер занят')));
-    if(timeout)assert.match(progress.textContent,locale==='en'?/two minutes/:/две минуты/);
-    else assert.match(progress.textContent,locale==='en'?/Updated/:/Обновление установлено/);
+    if(timeout){
+        assert.match(progress.textContent,locale==='en'?/two minutes/:/две минуты/);
+        assert.equal(session.size,0);
+        return;
+    }
+    assert.match(progress.textContent,locale==='en'?/Updated/:/Обновление установлено/);
+    for(let i=0;i<2;i++){
+        context.xkmUpdates(loaded,(ru,en)=>locale==='en'?en:ru,{after(){}});
+        await new Promise(resolve=>setImmediate(resolve));
+        assert.equal(alerts.length,1);
+        assert.equal(session.size,0);
+    }
+    if(loaded==='v2.4.2')assert.match(alerts[0],locale==='en'?/successfully updated to version 2\.4\.2/:/успешно обновлён до версии 2\.4\.2/);
+    else assert.match(alerts[0],locale==='en'?/differs/:/не совпадает/);
 }
 
 (async()=>{
     for (const locale of ['ru','en']) {
         await followUpdate(locale,false);
+        await followUpdate(locale,false,'v2.4.1');
         await followUpdate(locale,true);
         const check=checker(locale);
         const newer=locale==='en'?/Update available/:/Доступно обновление/;
@@ -101,6 +122,8 @@ async function followUpdate(locale, timeout) {
             assert.match(await check('v1.9.9',local),none);
         }
         assert.match(await check('v2.0.0','v2.0.0'),none);
+        assert.match(await check('v2.4.2','v2.4.1'),newer);
+        assert.match(await check('v2.4.2','v2.4.2'),none);
         assert.match(await check('v2.4.1','v2.4.0'),newer);
         assert.match(await check('v2.4.1','v2.4.1'),none);
         assert.match(await check('v2.2.1','v1.7.2'),newer);
