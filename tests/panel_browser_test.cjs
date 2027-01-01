@@ -402,6 +402,76 @@ async function testCheckAndReserve(page) {
     console.log('PASS disconnect colour, live batch progress and fastest strategy');
 }
 
+async function testPreferredPair(page,responses) {
+    const original=responses['profiles.cgi'], previous=responses['failover.cgi'];
+    const actions=[];
+    responses['profiles.cgi']=[...original.map(p=>({...p})), ...['C','D'].map(name=>({...original[1],name,title:'Server '+name}))];
+    let reject=true;
+    const intercept=async route=>{
+        const req=route.request();
+        if(req.method()!=='POST')return route.fallback();
+        const file=new URL(req.url()).pathname.slice(1), body=req.postDataJSON();
+        actions.push([file,body]);
+        let result={};
+        if(file==='failover.cgi'){
+            if(reject)return route.fulfill({status:409,json:{message:'conflict'}});
+            responses[file]=result={config:body,status:null};
+        }else if(file==='metadata.cgi'){
+            responses['profiles.cgi']=body.order.map(id=>responses['profiles.cgi'].find(p=>p.name===id));
+        }else if(file==='control.cgi'){
+            for(const p of responses['profiles.cgi'])p.active=p.name===body.name;
+        }else if(file==='check.cgi'){
+            const p=responses['profiles.cgi'].find(p=>p.name===body.name);
+            p.check={available:true,latency:20,checked_at:Math.floor(Date.now()/1000)};
+            result={available:true};
+        }
+        await route.fulfill({json:result});
+    };
+    const files=['failover.cgi','control.cgi','metadata.cgi','check.cgi'];
+    for(const f of files)await page.route(origin+f,intercept);
+    await page.setViewportSize({width:1360,height:940});
+    await page.goto(origin+'index.html?xkm-language=ru');
+    const tile=page.locator('.tile17').first(), form=page.locator('dialog[open] .xkm-failover');
+    const strategy=form.locator('select[name=strategy]'), save=form.locator('button[type=submit]');
+    await tile.click();
+    await form.locator('select[name=strategy]:enabled').waitFor();
+    assert.equal(await strategy.locator('option').count(),3);
+    await strategy.selectOption('preferred');
+    await form.locator('select[name=primary]').selectOption('D');
+    await form.locator('select[name=reserve]').selectOption('C');
+    assert.match(await form.locator('.strategy-help').innerText(),/резерв.*задержки/);
+    assert.equal(actions.length,0);
+    await save.click();
+    await form.getByText(/conflict/).waitFor();
+    assert.deepEqual(actions.map(a=>a[0]),['failover.cgi']);
+    reject=false;
+    await save.click();
+    await page.locator('.vpn-notice[data-state=online]').waitFor();
+    assert.deepEqual(actions.slice(1).map(a=>a[0]),['failover.cgi','metadata.cgi','control.cgi','check.cgi']);
+    assert.deepEqual(actions[1][1],{enabled:true,autoReturn:true,primary:'D',reserve:'C',strategy:'preferred'});
+    assert.deepEqual(actions[2][1].order,['D','C','A','B']);
+    assert.equal(actions[3][1].name,'D');
+    assert.equal(actions[3][1].action,'connect');
+    const main=page.locator('#profiles tr:first-child[data-failover-role=primary].active');
+    await main.waitFor();
+    assert.equal(await main.getAttribute('data-profile'),'D');
+    assert.equal(await page.locator('#profiles tr:nth-child(2) .xkm-failover-role').innerText(),'Резервный VPN');
+    assert(await main.locator('.name').evaluate(el=>parseFloat(getComputedStyle(el).paddingLeft)>=6));
+    assert(await main.locator('.xkm-failover-role').evaluate(el=>+getComputedStyle(el).fontWeight>=600));
+    await tile.click();
+    await form.locator('select[name=strategy]:enabled').waitFor();
+    await save.click();
+    await form.locator('button[type=submit]:enabled').waitFor();
+    assert.deepEqual(actions.slice(5).map(a=>a[0]),['failover.cgi']);
+    await page.setViewportSize({width:375,height:844});
+    assert(await page.locator('dialog[open]').evaluate(el=>el.scrollWidth<=el.clientWidth));
+    await page.keyboard.press('Escape');
+    for(const f of files)await page.unroute(origin+f,intercept);
+    responses['profiles.cgi']=original;
+    responses['failover.cgi']=previous;
+    console.log('PASS preferred pair, failed save, automatic order, activation, no duplicate restart');
+}
+
 async function testLogPeriod(page,log,responses,calls) {
     const original=responses['recovery-log.cgi'];
     const range=log.locator('.logPeriod17 select'),from=log.locator('.logPeriod17 input').first(),to=log.locator('.logPeriod17 input').last();
@@ -594,6 +664,7 @@ async function run(browser) {
     await testOrder(page, responses, sent);
     await testSwitch(page, responses);
     await testCheckAndReserve(page);
+    await testPreferredPair(page,responses);
     await page.goto(origin+'first-run.html');
     await page.locator('#link').fill(link);
     const submitted=page.waitForRequest(req=>req.method()==='POST' && req.url()===origin+'first-run.cgi');

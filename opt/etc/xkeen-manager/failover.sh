@@ -92,7 +92,7 @@ valid_id() {
 }
 valid_id "$primary" || exit 1
 case "$strategy" in
-    fixed) valid_id "$reserve" && [ "$reserve" != "$primary" ] || exit 1 ;;
+    fixed|preferred) valid_id "$reserve" && [ "$reserve" != "$primary" ] || exit 1 ;;
     fastest) [ -z "$reserve" ] || exit 1 ;;
     *) exit 1 ;;
 esac
@@ -328,7 +328,7 @@ if [ "$confirmed" = true ]; then
 fi
 if [ -z "$pid" ] || ! cmp -s "$primary_file" "$ACTIVE"; then
     code=waiting_primary
-    if [ "$strategy" = fastest ] && [ -n "$pid" ] && [ -s "$owner" ]; then
+    if [ "$strategy" != fixed ] && [ -n "$pid" ] && [ -s "$owner" ]; then
         reserve=$("$WEB/profiles.cgi" | sed '1,3d' | jq -er '
             [.[] | select(.active)] | select(length==1) | .[0].name') || exit 0
         valid_id "$reserve" && [ "$reserve" != "$primary" ] || exit 0
@@ -385,13 +385,28 @@ else
     done
 fi
 
-if [ "$strategy" = fastest ]; then
+# A working preferred backup wins even if another profile has lower latency.
+code=no_candidate
+if [ "$strategy" != fastest ] && [ -f "$reserve_file" ] && [ ! -L "$reserve_file" ]; then
+    if ! result=$(probe "$reserve"); then
+        if [ "$strategy" = fixed ]; then publish reserve_probe_error; exit $?; fi
+        code=reserve_check_error
+    elif [ "$(printf '%s' "$result" | jq -r '.available')" = true ]; then
+        reserve_hash=$(printf '%s' "$result" | jq -r '.fingerprint')
+        switch_vpn backup "$primary" "$primary_hash" "$reserve" "$reserve_hash"
+        exit $?
+    elif [ "$strategy" = fixed ]; then
+        reserve_down reserve_unavailable
+    fi
+fi
+
+if [ "$strategy" != fixed ]; then
     # profiles.cgi discards stale fingerprints. Use list position to break ties.
     publish searching || exit 1
-    candidates=$("$WEB/profiles.cgi" | sed '1,3d' | jq -er --arg primary "$primary" '
+    candidates=$("$WEB/profiles.cgi" | sed '1,3d' | jq -er --arg primary "$primary" --arg tried "$reserve" '
         now as $now |
         [to_entries[] | .key as $idx | .value |
-         select(.name != $primary and (.active|not)) |
+         select(.name != $primary and .name != $tried and (.active|not)) |
          (if .stability and (.stability.at > (.check.checked_at // 0)) then
              {checked_at:.stability.at,available:(.stability |
                   .hits==9 or ((.rounds|length)==3 and all(.rounds[]; .>=2))),latency:.stability.latency}
@@ -401,7 +416,6 @@ if [ "$strategy" = fastest ]; then
           elif $fresh and $c.available==false then 2 else 1 end) as $rank |
          {name,idx:$idx,rank:$rank,ms:(if $rank==0 then $c.latency else 0 end)}] |
         sort_by([.rank,.ms,.idx]) | map(.name) | join("\n")') || { publish reserve_check_error; exit $?; }
-    code=no_candidate
     while IFS= read -r candidate; do
         valid_id "$candidate" || continue
         file=$BASE/04_outbounds_${candidate}.bak
@@ -426,14 +440,3 @@ EOF
     publish "$code"
     exit $?
 fi
-
-if ! result=$(probe "$reserve"); then
-    publish reserve_probe_error
-    exit $?
-fi
-if [ "$(printf '%s' "$result" | jq -r '.available')" != true ]; then
-    reserve_down reserve_unavailable
-fi
-reserve_hash=$(printf '%s' "$result" | jq -r '.fingerprint')
-
-switch_vpn backup "$primary" "$primary_hash" "$reserve" "$reserve_hash"

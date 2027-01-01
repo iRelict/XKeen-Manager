@@ -137,7 +137,7 @@ function openDrawer(label,content,back=()=>drawer.close()){
  const close=action('×',()=>drawer.close(),'plain17');close.setAttribute('aria-label',xkmT('close'));
  const head=node('div','between17 drawerHead17');head.append(backArrow17(back),node('h2','',label),close);
  drawer.replaceChildren(head,content);drawer.setAttribute('aria-label',label);
- opened=content;if(content.tagName==='DETAILS')content.open=true;
+ opened=content;if(content.tagName==='DETAILS'&&!content.open)content.open=true;
  drawer.showModal();drawer.scrollTop=0;
 }
 let outsideDown=false;
@@ -188,7 +188,7 @@ function showFailover(role){
    message=text('Статус недоступен','Status unavailable');tone='error';
   }else if(code&&code!=='waiting_primary'){
    message=xkmT('failover_status_'+code);tone='error';
-  }else if(role==='reserve')message=text('Резерв активен','Backup VPN active');
+  }else if(role==='reserve'||role==='alternate')message=text('Резерв активен','Backup VPN active');
   else if(role==='primary'){message=text('Основной VPN активен','Primary VPN active');tone='ok'}
   else message=xkmT(code?'failover_status_waiting_primary':'failover_waiting_job');
  }
@@ -779,7 +779,8 @@ function sync(){
  counter.textContent=rows.length;
  const main=rows.find(r=>r.dataset.failoverRole==='primary'),backup=rows.find(r=>r.dataset.failoverRole==='reserve');
  const target=backup?q('.name',backup).value:fail.dataset.strategy==='fastest'?xkmT('failover_fastest'):'';
- const pair=main&&target?q('.name',main).value+' → '+target:'';
+ const fallback=fail.dataset.strategy==='preferred'?' → '+(current?.dataset.failoverRole==='alternate'?q('.name',current).value:xkmT('failover_automatic')):'';
+ const pair=main&&target?q('.name',main).value+' → '+target+fallback:'';
  if(fail.dataset.enabled==='true'){
   const label=pair||text('Включено','On');
   const auto=fail.dataset.autoReturn==='true'?text('Автовозврат','Auto-return'):'';

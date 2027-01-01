@@ -113,6 +113,7 @@ body.x17{--bg:#0d1015;--surface:#161a21;--line:#282e38;--mint:#68e4c1;--muted:#a
 }
 
 .x17 #profiles .name{border:1px solid transparent;background:none;padding:4px 0;font-weight:600;width:100%}
+.x17 #profiles tr[data-failover-role] .name{margin-left:-8px;padding-inline:7px;width:calc(100% + 8px);max-width:calc(100% + 8px)}
 .x17 #profiles .name:is(:hover,:focus){border-color:#405161}
 .x17 #profiles tr:has(.profile-tags) td{padding-block:12px}
 .x17 .profile-tags{display:flex;flex-wrap:wrap;gap:4px;margin:3px 0 2px}
@@ -147,7 +148,12 @@ body.x17{--bg:#0d1015;--surface:#161a21;--line:#282e38;--mint:#68e4c1;--muted:#a
     background:#193631;border:1px solid var(--mint);border-radius:8px;
     color:var(--mint);font-weight:600;box-shadow:0 6px 18px #0005
 }
-.x17 .dot{width:7px;height:7px}.x17 #profiles small{font-size:12px!important}.x17 .xkm-failover-role{border:0;font-size:12px;margin:0;background:none;color:var(--muted);padding:0}
+.x17 .dot{width:7px;height:7px}.x17 #profiles small{font-size:12px!important}.x17 .xkm-failover-role{display:block;width:fit-content;border:0;border-radius:6px;font-size:12px;font-weight:650;margin:0;background:#203955;color:#b9daff;padding:3px 8px}
+.x17 [data-failover-role=primary] .xkm-failover-role{background:#164036;color:#83f5d2}
+.x17 .drawer17 .xkm-failover-fields .strategy-help,.x17 .drawer17 .xkm-failover-fields .apply-help{margin:0;font-size:13px;line-height:1.45;overflow-wrap:anywhere}
+.x17 .drawer17 .xkm-failover-fields{grid-template-columns:minmax(0,1fr)}
+.x17 .drawer17 .xkm-failover-fields select{text-overflow:ellipsis}
+.x17 .drawer17 .xkm-failover-fields button.primary{white-space:normal}
 .x17 .drawer17,.x17 dialog.xkm-modal{background:#171c24;color:#edf3fa;border:1px solid #323a45;border-radius:15px}
 .x17 .drawer17{margin:0 0 0 auto;max-height:100dvh;height:100dvh;max-width:100%;width:min(480px,100%);border-radius:17px 0 0 17px;padding:24px;overflow:auto}
 .x17 dialog::backdrop{background:#04080dba;backdrop-filter:blur(3px)}

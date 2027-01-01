@@ -35,7 +35,7 @@ case "$REQUEST_METHOD" in
                     (. >= 65 and . <= 90) or (. >= 97 and . <= 122)) and (startswith("before_") | not);
             select(length == 1) | .[0] |
             select((.enabled | type) == "boolean") |
-            select((has("strategy") | not) or .strategy=="fixed" or .strategy=="fastest") |
+            select((has("strategy") | not) or .strategy=="fixed" or .strategy=="preferred" or .strategy=="fastest") |
             .strategy //= "fixed" |
             if .strategy=="fastest" then
                 .reserve="" | if (.primary | valid_name) then . else select(.enabled==false) | .primary="" end

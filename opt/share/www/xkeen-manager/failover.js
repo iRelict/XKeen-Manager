@@ -15,6 +15,7 @@
         .xkm-failover-toggle:focus-visible { outline:2px solid #8ccaff; outline-offset:2px; }
         .xkm-failover p { margin:10px 0 0; color:#a7bacd; }
         .xkm-failover p:empty { display:none; }
+        .xkm-failover .strategy-help, .xkm-failover .apply-help { flex-basis:100%; }
         .xkm-failover-role { display:table; margin:4px 0 0; padding:2px 6px; border:1px solid #388e64; border-radius:4px; background:#163225; color:#80e7ac; font-size:12px; }
         #profiles tr[data-failover-role] .name { color:#80e7ac; border-color:#388e64; }
     `;
@@ -30,10 +31,12 @@
                 <label>${xkmT('failover_strategy')}
                     <select name="strategy">
                         <option value="fixed">${xkmT('failover_fixed')}</option>
+                        <option value="preferred">${xkmT('failover_preferred')}</option>
                         <option value="fastest">${xkmT('failover_fastest')}</option>
                     </select>
                 </label>
                 <label class="reserve-choice">${xkmT('failover_reserve')} <select name="reserve"></select></label>
+                <p class="strategy-help"></p>
                 <label class="failOption17">${xkmT('failover_switch')}
                     <button type="button" class="xkm-failover-toggle" aria-label="${xkmT('failover_switch')}" aria-pressed="false">${xkmT('failover_turn_on')}</button>
                 </label>
@@ -41,6 +44,7 @@
                     <button type="button" class="xkm-failover-toggle" name="autoReturn" aria-label="${xkmT('failover_auto_return')}" aria-pressed="false" disabled>${xkmT('failover_turn_on')}</button>
                 </label>
                 <p class="failover-help" hidden>${xkmT('failover_return_help')}</p>
+                <p class="apply-help">${xkmT('failover_apply_help')}</p>
                 <button type="submit" class="primary">${xkmT('failover_save_choice')}</button>
             </fieldset>
         </form>
@@ -60,6 +64,7 @@
         const fastest = strategy.value === 'fastest';
         panel.querySelector('.reserve-choice').hidden = fastest;
         reserve.disabled = fastest;
+        panel.querySelector('.strategy-help').textContent = xkmT('failover_' + strategy.value + '_help');
     }
     strategy.onchange = updateStrategy;
     function selectedPair() {
@@ -81,10 +86,10 @@
     window.xkmPaintFailoverRoles = () => {
         for (const row of table.querySelectorAll('#profiles tr')) {
             const id = row.dataset.profile;
-            const backup = saved.strategy === 'fastest'
-                ? (row.classList.contains('active') && panel.liveStatus?.activeReserve === id)
-                : saved.reserve === id;
-            const role = saved.enabled && (saved.primary === id ? 'primary' : backup && 'reserve');
+            const automatic = row.classList.contains('active') && panel.liveStatus?.activeReserve === id;
+            const backup = saved.reserve === id || (saved.strategy === 'fastest' && automatic);
+            const alternate = saved.strategy === 'preferred' && automatic && !backup;
+            const role = saved.enabled && (saved.primary === id ? 'primary' : backup ? 'reserve' : alternate && 'alternate');
             if (role) row.dataset.failoverRole = role;
             else delete row.dataset.failoverRole;
             let badge = row.querySelector('.xkm-failover-role');
@@ -191,13 +196,36 @@
         }
     }
 
-    async function save(config) {
+    async function applySelection(config) {
+        const profiles = await readProfiles();
+        const first = [config.primary, config.reserve].filter(Boolean);
+        const ids = profiles.map(p => p.name);
+        if (!first.every(id => ids.includes(id))) throw new Error(xkmT('failover_status_profile_missing'));
+        const connect = !profiles.some(p => p.name === config.primary && p.active);
+        if (first.some((id,i) => ids[i] !== id)) {
+            const order = [...first, ...ids.filter(id => !first.includes(id))];
+            await metadataRequest({action:'order', order});
+            if (!connect) await loadProfiles();
+        }
+        if (connect) {
+            if (switching || checking || vpnTransition) throw new Error(xkmT('notification_busy'));
+            // Reuse the normal connection flow, including cancellation and live verification.
+            panel.closest('dialog[open]')?.close();
+            await switchProfile(config.primary);
+        }
+    }
+
+    async function save(config, apply = false) {
         if (busy) return;
-        if (config.enabled && config.strategy === 'fastest' && (!config.primary || names.size < 2)) {
+        if (apply && (moving || switching || checking || vpnTransition)) {
+            feedback.textContent = xkmT('notification_busy');
+            return;
+        }
+        if ((config.enabled || apply) && config.strategy === 'fastest' && (!config.primary || names.size < 2)) {
             feedback.textContent = xkmT('failover_choose_main');
             return;
         }
-        if (config.enabled && config.strategy !== 'fastest' && (!config.primary || !config.reserve || config.primary === config.reserve)) {
+        if ((config.enabled || apply) && config.strategy !== 'fastest' && (!config.primary || !config.reserve || config.primary === config.reserve)) {
             feedback.textContent = xkmT('failover_choose_pair');
             return;
         }
@@ -208,6 +236,14 @@
             const data = await request(config);
             fill(data.config);
             showStatus(data);
+            if (apply) {
+                try {
+                    await applySelection(data.config);
+                } catch (error) {
+                    feedback.textContent = xkmT('failover_partial') + ' ' + error.message;
+                    return;
+                }
+            }
             feedback.textContent = xkmT('failover_saved');
         } catch (error) {
             feedback.textContent = xkmT('failover_error') + ' ' + error.message;
@@ -218,7 +254,7 @@
     }
 
     toggle.onclick = () => saved.enabled ? save({...saved, enabled: false, autoReturn: false}) :
-        save({enabled: true, ...selectedPair()});
+        save({enabled: true, ...selectedPair()}, true);
 
     autoReturn.onclick = () => {
         if (primary.value !== saved.primary || selectedPair().reserve !== saved.reserve ||
@@ -231,10 +267,12 @@
 
     form.onsubmit = event => {
         event.preventDefault();
-        save({enabled: saved.enabled, ...selectedPair(), autoReturn: !!saved.autoReturn});
+        save({enabled: saved.enabled, ...selectedPair(), autoReturn: !!saved.autoReturn}, true);
     };
 
-    panel.addEventListener('toggle', () => { if (panel.open) load(); });
+    // Disable the fields before the first interaction. A delayed toggle event
+    // can otherwise overwrite a selection made just after opening the drawer.
+    new MutationObserver(() => { if (panel.open) load(); }).observe(panel, {attributes:true, attributeFilter:['open']});
     load();
     let polling = false;
     async function pollStatus() {

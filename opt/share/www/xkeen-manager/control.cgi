@@ -137,6 +137,7 @@ failover_snapshot_matches() {
             --arg direction "$XKM_FAILOVER_DIRECTION" '
             def allowed($candidate):
                 if .strategy=="fastest" then .reserve=="" and $candidate!=.primary
+                elif .strategy=="preferred" then (.reserve|length)>0 and .reserve!=.primary and $candidate!=.primary
                 else (.strategy // "fixed")=="fixed" and .reserve==$candidate end;
             .enabled == true and .revision == $revision and
             (if $direction == "return" then .autoReturn == true and .primary == $to and allowed($from)

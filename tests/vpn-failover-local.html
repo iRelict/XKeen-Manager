@@ -12,6 +12,10 @@
 <script src="../opt/share/www/xkeen-manager/locale-v140.js"></script>
 <script>
     let submitted;
+    let moving=false, switching=false, checking=false, vpnTransition=null;
+    const connections=[];
+    async function readProfiles(){ return (await fetch('profiles.cgi')).json(); }
+    async function switchProfile(id){ connections.push(id); }
     let notificationSubmitted;
     const probes = [];
     let testChannel;
@@ -80,9 +84,8 @@
         check(autoReturn.disabled && autoReturn.getAttribute('aria-pressed') === 'false',
             'Auto-return defaults to off and requires failover');
         const primaryBottom = fields.namedItem('primary').getBoundingClientRect().bottom;
-        check(Math.abs(primaryBottom - toggle.getBoundingClientRect().bottom) < 1 &&
-            Math.abs(primaryBottom - fields.namedItem('reserve').getBoundingClientRect().bottom) < 1,
-            'The desktop controls share a baseline');
+        check(Math.abs(primaryBottom - fields.namedItem('reserve').getBoundingClientRect().bottom) < 1 &&
+            fields.namedItem('strategy').options.length === 3, 'Primary, backup and three strategies');
         const offColor = getComputedStyle(toggle).backgroundColor;
         toggle.click();
         check(!submitted && panel.querySelector('[role="status"]').textContent.includes('два разных'),
@@ -91,6 +94,7 @@
         fields.namedItem('reserve').value = 'backup';
         toggle.click();
         await set();
+        check(connections.join() === 'office', 'Enabling connects the primary');
         check(submitted?.enabled && submitted.primary === 'office' && submitted.reserve === 'backup',
             'The primary and backup profile IDs reach the settings endpoint');
         check(toggle.getAttribute('aria-pressed') === 'true' && offColor !== getComputedStyle(toggle).backgroundColor &&
@@ -117,6 +121,7 @@
         check(!submitted.enabled && submitted.primary === 'office' && submitted.reserve === 'backup' &&
             !document.querySelector('[data-failover-role]') && toggle.getAttribute('aria-pressed') === 'false',
             'Turning failover off keeps the saved pair and removes both highlights');
+        check(connections.join() === 'office', 'Auto-return and disabling never connect');
         const settings = panel.querySelector('.xkm-notifications');
         settings.querySelector('summary').click();
         await set();

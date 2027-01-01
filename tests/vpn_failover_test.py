@@ -280,6 +280,45 @@ PATH=${PATH#*:} exec timeout "$@"
     print("PASS manual choice during the sixth probe wins under the switch lock", flush=True)
 
 
+def test_preferred(stand):
+    root = stand.work
+    common = dict(enabled=True, primary="fixture", autoReturn=True, strategy="preferred")
+    assert_status(stand.cgi("failover.cgi", **common, reserve=""), 400)
+    assert_status(stand.cgi("failover.cgi", **common, reserve="fixture"), 400)
+    assert_status(stand.cgi("failover.cgi", **common, reserve="backup"), 200)
+    (root / HELPERS / 'meta.json').write_text('{"profiles":{},"order":[]}')
+    checks = {}
+    for name, latency in (("fast", 10), ("slow", 80)):
+        path = root / BACKUP.with_name(f"04_outbounds_{name}.bak")
+        path.write_text((root / BACKUP).read_text().replace("primary", name))
+        (root / f"{name}.http").write_text("204")
+        checks[name] = dict(fingerprint=hashlib.md5(path.read_bytes()).hexdigest(),
+                            available=True, latency=latency, checked_at=int(time.time()) - 10)
+    (root / HELPERS / "results.json").write_text(json.dumps(checks))
+    log = root / "probes.log"
+    assert tick(stand, "switched")["activeReserve"] == "backup"
+    assert set(log.read_text().splitlines()) == {"primary", "backup"}
+    assert_status(stand.cgi("control.cgi", name="fixture", action="connect"), 200)
+    (root / "backup.http").write_text("000")
+    log.write_text("")
+    switched = tick(stand, "switched")
+    assert switched["activeReserve"] == switched["lastSwitch"]["reserve"] == "fast"
+    assert list(dict.fromkeys(log.read_text().splitlines())) == ["primary", "backup", "fast"]
+    assert json.loads((root / HELPERS / "failover.json").read_bytes())["reserve"] == "backup"
+    (root / "primary.http").write_text("204")
+    for n in range(1,7):
+        switched["nextProbe"] = int(time.time()) // 60 * 60
+        (root / STATE).write_text(json.dumps(switched))
+        switched = tick(stand, "recovering" if n < 6 else "returned")
+    assert (root / ACTIVE).read_bytes() == (root / BACKUP).read_bytes()
+    for name in ("primary", "fast", "slow"):
+        (root / f"{name}.http").write_text("000")
+    tick(stand, "no_candidate", 3)
+    (root / "offline").touch()
+    tick(stand, "internet_unavailable", 3)
+    print("PASS preferred backup, fallback by latency, actual return, all down and WAN guard")
+
+
 def test_fastest(stand):
     root = stand.work
     common = dict(enabled=True, primary="fixture", autoReturn=True)
@@ -332,6 +371,8 @@ def main():
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="xkm-undo-") as temp:
         test_cancel(stand_for(Path(temp), args))
+    with tempfile.TemporaryDirectory(prefix="xkm-preferred-") as temp:
+        test_preferred(stand_for(Path(temp), args))
     with tempfile.TemporaryDirectory(prefix="xkm-fast-") as temp:
         test_fastest(stand_for(Path(temp), args))
     with tempfile.TemporaryDirectory(prefix="xkm-failover-") as temp:
