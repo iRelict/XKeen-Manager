@@ -1221,7 +1221,40 @@ function log17(selected,back,single=false){
  updated.role='status';
  pick.setAttribute('aria-label',xkmT('profile'));
  const reload=T('Обновить','Refresh'),refresh=action(reload,load);
- tools.append(pick,refresh);panel.append(tools,updated,list);
+ const range=node('select'),from=node('input'),dates=node('div','logPeriod17');
+ const rangeLabel=node('label','',T('Период','Period')),fromLabel=node('label','',T('Начало периода (местное время)','Start (local time)'));
+ for(const [id,title] of [
+  ['today',T('Сегодня','Today')],['last24',T('Последние 24 часа','Last 24 hours')],
+  ['week',T('Текущая неделя','Current week')],['last7',T('Последние 7 дней','Last 7 days')],
+  ['month',T('Текущий месяц','Current month')],['last30',T('Последние 30 дней','Last 30 days')],
+  ['total',T('Всё время','All time')],['custom',T('С указанной даты и времени','From date and time')]
+ ])range.add(new Option(title,id));
+ range.value='total';
+ from.type='datetime-local';
+ fromLabel.hidden=true;
+ rangeLabel.append(range);fromLabel.append(from);dates.append(rangeLabel,fromLabel);
+ range.onchange=()=>{
+  fromLabel.hidden=range.value!=='custom';
+  if(!fromLabel.hidden&&!from.value){
+   const now=new Date();
+   from.value=dayKey(+now-now.getTimezoneOffset()*60000)+'T00:00';
+  }
+  if(data)render();
+ };
+ from.oninput=()=>{if(data)render()};
+ function periodStart(now){
+  if(range.value==='total')return null;
+  if(range.value==='custom')return from.validity.valid?Date.parse(from.value)/1000:NaN;
+  if(range.value==='last24')return now-86400;
+  const day=new Date(now*1000);
+  day.setHours(0,0,0,0);
+  if(range.value==='week')day.setDate(day.getDate()-(day.getDay()+6)%7);
+  if(range.value==='month')day.setDate(1);
+  if(range.value==='last7')day.setDate(day.getDate()-6);
+  if(range.value==='last30')day.setDate(day.getDate()-29);
+  return day.getTime()/1000;
+ }
+ tools.append(pick,refresh);panel.append(tools,updated,dates,list);
  host.append(panel);
  openDrawer(outageTitle,host,back);
  const stamp=s=>new Date(s*1000).toLocaleString(lang,{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false});
@@ -1388,7 +1421,14 @@ function log17(selected,back,single=false){
    list.replaceChildren(node('p','',T('Сбоев в журнале нет','No incidents recorded')));
    return;
   }
-  const entries=data.events.filter(e=>e.name===selected).sort((a,b)=>(b.start||b.end)-(a.start||a.end));
+  const now=Math.floor(Date.now()/1000),start=periodStart(now);
+  if(Number.isNaN(start)||start>now){
+   list.replaceChildren(node('p','warn17',start>now?T('Выберите дату и время не позднее текущих.','Choose a start no later than now.'):
+    T('Укажите дату и время начала периода.','Enter a start date and time.')));
+   return;
+  }
+  const history=data.events.filter(e=>e.name===selected);
+  const entries=history.filter(e=>start===null||e.start>=start&&e.start<=now).sort((a,b)=>(b.start||b.end)-(a.start||a.end));
   const stats=node('div','recoveryTotals17'),scope=node('div','probeSummary17');
   const switched=entries.filter(e=>e.status==='switched');
   const restored=entries.filter(e=>e.status==='restored').length;
@@ -1398,10 +1438,15 @@ function log17(selected,back,single=false){
   const onBackup=returns.reduce((n,e)=>n+Math.max(0,e.returnedAt-(e.backupAt||e.end)),0);
   scope.append(node('b','',T('Сводка по профилю · ','Profile summary · ')+(profile.title||profile.name)));
   const total=data.totals[selected]?.incidents||0;
-  if(total>entries.length)scope.append(node('small','muted17',T('Показано последних событий ','Latest events shown ')+entries.length+T(' из ',' of ')+total));
-  else if(data.since)scope.append(node('small','muted17',T('С ','Since ')+stamp(data.since)));
+  if(start!==null)scope.append(node('small','muted17',T('Сбои с ','Outages starting from ')+stamp(start)));
+  if(total>history.length)scope.append(node('small','muted17',T('В журнале сохранено событий ','Events retained ')+history.length+T(' из ',' of ')+total));
+  else if(data.since&&(start===null||start<data.since))scope.append(node('small','muted17',T('Данные с ','Data since ')+stamp(data.since)));
   list.replaceChildren(scope);
-  if(!entries.length){list.append(node('p','',T('Сбоев в журнале нет','No incidents recorded')));return}
+  if(!entries.length){
+   list.append(node('p','',start===null?T('Сбоев в журнале нет','No incidents recorded'):
+    T('За выбранный период в журнале нет записей о сбоях.','No incidents recorded for this period.')));
+   return;
+  }
   for(const [count,label] of [[entries.length,T('Всего сбоев','Incidents')],[restored,T('Восстановлено без резерва','Recovered without backup')],
    [switched.length,T('Перешли на резерв','Switched to backup')],[unknown,T('Нет данных об исходе','Outcome not recorded')],[waiting,T('В процессе','In progress')]]){
    if(!count)continue;

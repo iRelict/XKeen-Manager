@@ -402,6 +402,62 @@ async function testCheckAndReserve(page) {
     console.log('PASS disconnect colour, live batch progress and fastest strategy');
 }
 
+async function testLogPeriod(page,log,responses,calls) {
+    const original=responses['recovery-log.cgi'];
+    const range=log.locator('.logPeriod17 select'),from=log.locator('input[type=datetime-local]');
+    const refresh=log.getByRole('button',{name:/^(Обновить|Refresh)$/});
+    const rows=log.locator('article'),counts=log.locator('.recoveryTotals17 strong');
+    assert.equal(await range.inputValue(),'total');
+    assert(await from.isHidden());
+    const starts=await page.evaluate(()=>{
+        window.savedNow=Date.now;
+        Date.now=()=>+new Date('2027-01-02T02:00:00');
+        return ['2026-12-03T23:59','2026-12-04T00:00','2026-12-27T00:00','2026-12-28T00:00',
+            '2027-01-01T00:00','2027-01-01T01:29:59','2027-01-01T01:30','2027-01-01T02:00','2027-01-02T00:00']
+            .map(d=>Date.parse(d)/1000);
+    });
+    try {
+        responses['recovery-log.cgi']={...original,totals:{A:{incidents:11}},
+            events:[original.events.find(e=>e.name==='B'),...starts.map(start=>({name:'A',start,end:start+15,status:'restored',restarts:0}))]};
+        await refresh.click();
+        await log.locator('.logProfile17:enabled').waitFor();
+        const before=calls.filter(f=>f==='recovery-log.cgi').length;
+        for(const [id,n] of [['today',1],['last24',2],['week',6],['last7',7],['month',5],['last30',8],['total',9]]){
+            await range.selectOption(id);
+            assert.equal(await rows.count(),n,id);
+            assert.deepEqual(await counts.allTextContents(),[String(n),String(n)]);
+        }
+        await range.selectOption('custom');
+        await from.fill('2027-01-01T01:30');
+        assert.equal(await rows.count(),3);
+        assert.match(await log.locator('.probeSummary17').innerText(),/9 (из|of) 11/);
+        assert.match(await log.locator('.incidentFilter17 small').innerText(),/3 (из|of) 3/);
+        assert(await page.locator('dialog[open]').evaluate(e=>e.scrollWidth<=e.clientWidth));
+        await from.fill('');
+        assert.equal(await rows.count(),0);
+        assert(await log.locator('p.warn17').isVisible());
+        await from.fill('2027-01-03T00:00');
+        assert(await log.locator('p.warn17').isVisible());
+        await from.fill('2027-01-01T01:30');
+        await log.locator('.logProfile17').selectOption('B');
+        assert.equal(await rows.count(),0);
+        assert.equal(await counts.count(),0);
+        assert.match(await log.innerText(),/За выбранный период|No incidents recorded for this period/);
+        await log.locator('.logProfile17').selectOption('A');
+        assert.equal(await rows.count(),3);
+        assert.equal(calls.filter(f=>f==='recovery-log.cgi').length,before);
+        await refresh.click();
+        await log.locator('.logProfile17:enabled').waitFor();
+        assert.equal(await from.inputValue(),'2027-01-01T01:30');
+        assert.equal(await rows.count(),3);
+        await range.selectOption('total');
+        assert.equal(await rows.count(),9);
+    } finally {
+        responses['recovery-log.cgi']=original;
+        await page.evaluate(()=>{Date.now=window.savedNow;delete window.savedNow});
+    }
+}
+
 async function run(browser) {
     const page = await browser.newPage({locale:'ru-RU',serviceWorkers:'block'});
     page.setDefaultTimeout(7500);
@@ -981,6 +1037,7 @@ async function run(browser) {
         assert.equal(sent.length,priorJournal);
         await journalButton.click();
         await log.locator('.logProfile17:enabled').waitFor();
+        await testLogPeriod(page,log,responses,calls);
         await page.keyboard.press('Escape');
         await page.locator('.tile17').first().click();
         await page.waitForFunction(()=>document.querySelector('dialog[open] select[name=primary]')?.value==='A');
