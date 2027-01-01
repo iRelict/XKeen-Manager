@@ -404,7 +404,7 @@ async function testCheckAndReserve(page) {
 
 async function testLogPeriod(page,log,responses,calls) {
     const original=responses['recovery-log.cgi'];
-    const range=log.locator('.logPeriod17 select'),from=log.locator('input[type=datetime-local]');
+    const range=log.locator('.logPeriod17 select'),from=log.locator('.logPeriod17 input').first(),to=log.locator('.logPeriod17 input').last();
     const refresh=log.getByRole('button',{name:/^(Обновить|Refresh)$/});
     const rows=log.locator('article'),counts=log.locator('.recoveryTotals17 strong');
     assert.equal(await range.inputValue(),'total');
@@ -450,7 +450,39 @@ async function testLogPeriod(page,log,responses,calls) {
         await log.locator('.logProfile17:enabled').waitFor();
         assert.equal(await from.inputValue(),'2027-01-01T01:30');
         assert.equal(await rows.count(),3);
+        const reopen=async()=>{
+            await page.locator('dialog[open] .drawerHead17 .back17').click();
+            await page.locator('dialog[open] .outageButton17').click();
+            await log.locator('.logProfile17:enabled').waitFor();
+        };
+        await reopen();
+        assert.equal(await range.inputValue(),'custom');
+        assert.equal(await from.inputValue(),'2027-01-01T01:30');
+        assert.equal(await rows.count(),3);
+        await to.fill('2027-01-01T01:29');
+        assert(await log.locator('p.warn17').isVisible());
+        await to.fill('2027-01-01T01:30');
+        assert.equal(await rows.count(),1);
+        await from.fill('2027-01-01T00:00');
+        await to.fill('2027-01-01T01:29');
+        assert.equal(await rows.count(),2); // Includes 01:29:59.
+        await reopen();
+        assert.equal(await to.inputValue(),'2027-01-01T01:29');
+        assert.equal(await rows.count(),2);
+        await to.fill('');
+        assert.equal(await rows.count(),5);
+        await from.fill('2027-01-01T01:30');
+        await range.selectOption('last24');
+        await reopen();
+        assert.equal(await range.inputValue(),'last24');
+        assert.equal(await rows.count(),2);
+        await range.selectOption('custom');
+        assert.equal(await from.inputValue(),'2027-01-01T01:30');
+        assert.equal(await to.inputValue(),'');
+        assert.equal(await rows.count(),3);
         await range.selectOption('total');
+        await reopen();
+        assert.equal(await range.inputValue(),'total');
         assert.equal(await rows.count(),9);
     } finally {
         responses['recovery-log.cgi']=original;

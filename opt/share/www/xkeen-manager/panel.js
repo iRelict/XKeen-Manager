@@ -1221,30 +1221,56 @@ function log17(selected,back,single=false){
  updated.role='status';
  pick.setAttribute('aria-label',xkmT('profile'));
  const reload=T('Обновить','Refresh'),refresh=action(reload,load);
- const range=node('select'),from=node('input'),dates=node('div','logPeriod17');
- const rangeLabel=node('label','',T('Период','Period')),fromLabel=node('label','',T('Начало периода (местное время)','Start (local time)'));
+ const range=node('select'),from=node('input'),to=node('input'),dates=node('div','logPeriod17');
+ const rangeLabel=node('label','',T('Период','Period'));
+ const fromLabel=node('label','',T('С (местное время)','From (local time)'));
+ const toLabel=node('label','',T('До (необязательно)','Through (optional)'));
  for(const [id,title] of [
   ['today',T('Сегодня','Today')],['last24',T('Последние 24 часа','Last 24 hours')],
   ['week',T('Текущая неделя','Current week')],['last7',T('Последние 7 дней','Last 7 days')],
   ['month',T('Текущий месяц','Current month')],['last30',T('Последние 30 дней','Last 30 days')],
-  ['total',T('Всё время','All time')],['custom',T('С указанной даты и времени','From date and time')]
+  ['total',T('Всё время','All time')],['custom',T('Указать дату и время','Custom date and time')]
  ])range.add(new Option(title,id));
  range.value='total';
- from.type='datetime-local';
- fromLabel.hidden=true;
- rangeLabel.append(range);fromLabel.append(from);dates.append(rangeLabel,fromLabel);
+ from.type=to.type='datetime-local';
+ const periodKey='xkm-outage-period';
+ try{
+  const saved=JSON.parse(localStorage.getItem(periodKey));
+  if(saved&&Array.from(range.options).some(o=>o.value===saved.range)){
+   from.value=saved.from||'';
+   to.value=saved.to||'';
+   if(saved.range!=='custom'||!dateError())range.value=saved.range;
+  }
+ }catch{}
+ fromLabel.hidden=toLabel.hidden=range.value!=='custom';
+ rangeLabel.append(range);fromLabel.append(from);
+ toLabel.append(to,node('small','muted17',T('Включая указанную минуту. Пустое поле — до текущего момента.','Includes the entire minute. Leave blank for the current time.')));
+ dates.append(rangeLabel,fromLabel,toLabel);
  range.onchange=()=>{
-  fromLabel.hidden=range.value!=='custom';
+  fromLabel.hidden=toLabel.hidden=range.value!=='custom';
   if(!fromLabel.hidden&&!from.value){
    const now=new Date();
    from.value=dayKey(+now-now.getTimezoneOffset()*60000)+'T00:00';
   }
-  if(data)render();
+  periodChanged();
  };
- from.oninput=()=>{if(data)render()};
+ from.oninput=to.oninput=periodChanged;
+ function dateError(){
+  if(!from.value||!from.validity.valid)return T('Укажите дату и время начала периода.','Enter a start date and time.');
+  const first=Date.parse(from.value);
+  if(first>Date.now())return T('Выберите дату и время не позднее текущих.','Choose a start no later than now.');
+  if(!to.validity.valid)return T('Укажите дату и время окончания или очистите поле.','Enter an end date and time or clear the field.');
+  if(to.value&&Date.parse(to.value)<first)return T('Конец периода раньше начала.','The end is before the start.');
+ }
+ function periodChanged(){
+  if(range.value!=='custom'||!dateError()){
+   try{localStorage.setItem(periodKey,JSON.stringify({range:range.value,from:from.value,to:to.value}))}catch{}
+  }
+  if(data)render();
+ }
  function periodStart(now){
   if(range.value==='total')return null;
-  if(range.value==='custom')return from.validity.valid?Date.parse(from.value)/1000:NaN;
+  if(range.value==='custom')return Date.parse(from.value)/1000;
   if(range.value==='last24')return now-86400;
   const day=new Date(now*1000);
   day.setHours(0,0,0,0);
@@ -1422,13 +1448,15 @@ function log17(selected,back,single=false){
    return;
   }
   const now=Math.floor(Date.now()/1000),start=periodStart(now);
-  if(Number.isNaN(start)||start>now){
-   list.replaceChildren(node('p','warn17',start>now?T('Выберите дату и время не позднее текущих.','Choose a start no later than now.'):
-    T('Укажите дату и время начала периода.','Enter a start date and time.')));
+  const error=range.value==='custom'&&dateError();
+  if(error){
+   list.replaceChildren(node('p','warn17',error));
    return;
   }
+  const end=range.value==='custom'&&to.value?Date.parse(to.value)/1000+59:null;
   const history=data.events.filter(e=>e.name===selected);
-  const entries=history.filter(e=>start===null||e.start>=start&&e.start<=now).sort((a,b)=>(b.start||b.end)-(a.start||a.end));
+  const until=Math.min(now,end??now);
+  const entries=history.filter(e=>start===null||e.start>=start&&e.start<=until).sort((a,b)=>(b.start||b.end)-(a.start||a.end));
   const stats=node('div','recoveryTotals17'),scope=node('div','probeSummary17');
   const switched=entries.filter(e=>e.status==='switched');
   const restored=entries.filter(e=>e.status==='restored').length;
@@ -1438,7 +1466,7 @@ function log17(selected,back,single=false){
   const onBackup=returns.reduce((n,e)=>n+Math.max(0,e.returnedAt-(e.backupAt||e.end)),0);
   scope.append(node('b','',T('Сводка по профилю · ','Profile summary · ')+(profile.title||profile.name)));
   const total=data.totals[selected]?.incidents||0;
-  if(start!==null)scope.append(node('small','muted17',T('Сбои с ','Outages starting from ')+stamp(start)));
+  if(start!==null)scope.append(node('small','muted17',T('Сбои с ','Outages starting from ')+stamp(start)+(end===null?'':T(' по ',' through ')+stamp(end))));
   if(total>history.length)scope.append(node('small','muted17',T('В журнале сохранено событий ','Events retained ')+history.length+T(' из ',' of ')+total));
   else if(data.since&&(start===null||start<data.since))scope.append(node('small','muted17',T('Данные с ','Data since ')+stamp(data.since)));
   list.replaceChildren(scope);
