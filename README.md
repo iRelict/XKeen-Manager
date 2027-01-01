@@ -23,7 +23,11 @@
 
 **Обновление через панель.** В версии 2.3.1 откройте по HTTPS «Настройки панели» → «Проверить обновления» и подтвердите установку 2.4.0.
 
-**Установка и обновление по SSH.** [Скачайте команду установки 2.4.0](https://github.com/iRelict/XKeen-Manager/releases/download/v2.4.0/xkeen-manager-v2.4.0-command.txt), откройте файл и вставьте всю строку в терминал Entware под `root`. Команда проверит SHA-256 загрузчика, а загрузчик проверит архив 2.4.0.
+**Установка и обновление по SSH.** Выполните команду целиком в Entware под `root`. Она проверит SHA-256 загрузчика, а загрузчик проверит архив 2.4.0.
+
+```sh
+sh -c 'set -eu;umask 077;export PATH=/opt/bin:/opt/sbin:$PATH;f=$(mktemp /opt/tmp/xkm.XXXXXX);trap "rm -f \"$f\"" EXIT;u=https://github.com/iRelict/XKeen-Manager/releases/download/v2.4.0/xkeen-manager-v2.4.0-setup.sh;if command -v curl >/dev/null;then curl -q -fSL --max-time 120 --proto =https --proto-redir =https -o "$f" "$u";else wget -O "$f" "$u";fi;echo "5f3bf22b48d6fa723e37f0eba09c771d5b1620f3e5a0d4e44c03495a22d73e45  $f"|sha256sum -c - && sh "$f"'
+```
 
 Если удобнее скачать файлы вручную, следуйте [инструкции по установке из архива](INSTALL.md#установка-из-архива).
 
