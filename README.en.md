@@ -23,7 +23,11 @@ The panel supports English and Russian. Your browser remembers your choice. [Hys
 
 **Update through the panel.** Open the panel over HTTPS, choose **Panel settings → Check for updates** and confirm the upgrade to 2.4.2. Keep the tab open. When the page reloads, you’ll see “XKeen Manager was successfully updated to version 2.4.2.” Click **OK** to dismiss the message. It won’t appear again on subsequent reloads.
 
-**Install or upgrade over SSH.** [Download the 2.4.2 command](https://github.com/iRelict/XKeen-Manager/releases/download/v2.4.2/xkeen-manager-v2.4.2-command.txt), open the file and paste the entire line into an interactive Entware SSH session as `root`. The command verifies the setup script’s SHA-256 digest. The script then verifies the 2.4.2 archive.
+**Install or upgrade over SSH.** Paste the entire command into an interactive Entware SSH session as `root`. The command verifies the setup script’s SHA-256 digest. The script then verifies the 2.4.2 archive.
+
+```sh
+sh -c 'set -eu;umask 077;export PATH=/opt/bin:/opt/sbin:$PATH;f=$(mktemp /opt/tmp/xkm.XXXXXX);trap "rm -f \"$f\"" EXIT;u=https://github.com/iRelict/XKeen-Manager/releases/download/v2.4.2/xkeen-manager-v2.4.2-setup.sh;if command -v curl >/dev/null;then curl -q -fSL --max-time 120 --proto =https --proto-redir =https -o "$f" "$u";else wget -O "$f" "$u";fi;echo "5e34acbdb6acb20b848f43e70378925b737f9163daadd7f35967aef61a42db4f  $f"|sha256sum -c - && sh "$f"'
+```
 
 - **First install.** Enter the router's LAN IPv4 address, choose an available HTTPS port (default `8443`) and set a password for the panel's `admin` account. Open the URL printed by the wizard. [Verify the certificate fingerprint](HTTPS.md) before signing in.
 - **First connection.** If the wizard prints a first-run link, open it, select a saved profile or paste a `vless://`, `hysteria2://` or `hy2://` link or load a single VLESS or Hysteria 2 outbound in Xray JSON. Choose a routing mode and run the connection test to start XKeen.
