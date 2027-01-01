@@ -122,6 +122,8 @@ async function followUpdate(locale, timeout, loaded='v2.4.2') {
             assert.match(await check('v1.9.9',local),none);
         }
         assert.match(await check('v2.0.0','v2.0.0'),none);
+        for (const installed of ['v2.4.1','v2.4.2']) assert.match(await check('v2.4.3',installed),newer);
+        assert.match(await check('v2.4.3','v2.4.3'),none);
         assert.match(await check('v2.4.2','v2.4.1'),newer);
         assert.match(await check('v2.4.2','v2.4.2'),none);
         assert.match(await check('v2.4.1','v2.4.0'),newer);

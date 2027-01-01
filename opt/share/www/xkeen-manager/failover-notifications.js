@@ -21,6 +21,9 @@
         .notification-channels label { display:grid; gap:4px; }
         .notification-channels input, .notification-channels select { box-sizing:border-box; width:100%; min-width:0; color-scheme:dark; }
         .notification-load[data-secure] { color:#52df97; }
+        .device17 label { display:grid; gap:4px; margin-top:10px; }
+        .device17 select { width:100%; min-width:0; }
+        .device17 small { display:block; margin-top:6px; }
         .notification-probe-results:empty { display:none; }
         .notification-probe-results { overflow-wrap:anywhere; }
         .notification-probe-results [data-reachable=true] { color:#52df97; }
@@ -59,6 +62,78 @@
     };
     let loaded = false;
     let loading = false;
+    let zoneDirty = false;
+
+    function offsetLabel(minutes) {
+        const n = Math.abs(minutes);
+        const pad = value => String(value).padStart(2, '0');
+        return 'UTC' + (minutes < 0 ? '−' : '+') + pad(Math.floor(n / 60)) + ':' + pad(n % 60);
+    }
+
+    function deviceSettings(data, writable) {
+        const device = document.createElement('div');
+        device.className = 'device17';
+        device.innerHTML = `
+            <label>${t('notification_device_name')}<input maxlength="80" placeholder="${t('notification_hostname')}"></label>
+            <label>${t('notification_timezone')}<select name="utcOffsetMinutes"></select></label>
+            <small></small>`;
+        const input = device.querySelector('input'), zone = device.querySelector('select');
+        const save = document.createElement('button'), feedback = document.createElement('small');
+        save.className = 'primary';
+        save.type = 'button';
+        save.textContent = t('save');
+        feedback.setAttribute('role', 'status');
+        input.value = data.routerName || '';
+        let savedOffset = data.utcOffsetMinutes ?? 0;
+        const local = -new Date().getTimezoneOffset();
+        // Include fractional civil offsets, including seasonal ones.
+        const offsets = new Set([savedOffset, local, -570, -210, -150, 210, 270, 330, 345, 390, 525, 570, 630, 765, 825]);
+        for (let h = -12; h <= 14; h++) offsets.add(h * 60);
+        for (const minutes of [...offsets].sort((a,b) => a-b)) {
+            const city = minutes === 180 ? ' · ' + t('notification_moscow') : '';
+            zone.add(new Option(offsetLabel(minutes) + city, minutes));
+        }
+        zone.value = String(savedOffset);
+        device.querySelector('small').textContent = t('notification_timezone_hint') + ' ' + offsetLabel(local);
+        input.disabled = zone.disabled = !writable;
+        function update() {
+            const dirty = Number(zone.value) !== savedOffset;
+            if (zoneDirty !== dirty) {
+                zoneDirty = dirty;
+                panel.dispatchEvent(new Event('zonechange'));
+            }
+            save.disabled = input.disabled || (!zoneDirty && input.value.trim() === panel.dataset.routerName);
+        }
+        zone.addEventListener('previewoffset', ({detail: minutes}) => {
+            if (!Number.isInteger(minutes) || minutes < -720 || minutes > 840 || minutes % 15) return;
+            if (!offsets.has(minutes)) {
+                offsets.add(minutes);
+                zone.add(new Option(offsetLabel(minutes), minutes));
+            }
+            zone.value = String(minutes);
+            zone.dispatchEvent(new Event('change'));
+        });
+        input.oninput = zone.onchange = () => { feedback.textContent = ''; update(); };
+        save.onclick = async () => {
+            const changes = {};
+            if (input.value.trim() !== panel.dataset.routerName) changes.routerName = input.value.trim();
+            if (zoneDirty) changes.utcOffsetMinutes = Number(zone.value);
+            input.disabled = zone.disabled = save.disabled = true;
+            try {
+                const result = await request(changes);
+                if ('routerName' in changes) panel.dataset.routerName = input.value = result.routerName;
+                if (zoneDirty) savedOffset = result.utcOffsetMinutes;
+                feedback.textContent = t('notification_saved');
+            } catch (error) {
+                feedback.textContent = error.message;
+            } finally {
+                input.disabled = zone.disabled = !writable;
+                update();
+            }
+        };
+        update();
+        loadStatus.after(device, save, feedback);
+    }
 
     // The dashboard needs only saved switches. Discard a slow initial response
     // if the form has already loaded a newer configuration.
@@ -232,7 +307,8 @@
             const dirty = Object.entries(values).some(([name, value]) =>
                 value !== (inputs.get(name).type === 'password' ? '' : (current[name] ?? '')));
             saveButton.disabled = !writable || !dirty;
-            test.disabled = !current.hasSecret || dirty;
+            test.disabled = !current.hasSecret || dirty || zoneDirty;
+            testHint.textContent = t(zoneDirty ? 'notification_timezone_unsaved' : 'notification_test_unsaved');
             testHint.hidden = !test.disabled;
             updateProbe?.(values);
         }
@@ -344,6 +420,7 @@
         }
         form.addEventListener('input', edited);
         form.addEventListener('change', edited);
+        panel.addEventListener('zonechange', updateControls);
         form.onsubmit = event => {
             event.preventDefault();
             if (!saveButton.disabled) save(current.enabled);
@@ -372,34 +449,7 @@
             const data = await request();
             showChannels(data);
             const writable = data.writable && location.protocol === 'https:';
-            const ru=document.documentElement.lang==='ru';
-            const device=document.createElement('label');
-            device.className='device17';
-            device.textContent=ru?'Имя устройства в панели и уведомлениях':'Device name in panel and notifications';
-            const input=document.createElement('input'), saveName=document.createElement('button'), feedback=document.createElement('small');
-            input.maxLength=80; input.value=data.routerName||'';
-            input.placeholder=ru?'Системное имя':'System hostname';
-            input.disabled=!writable;
-            const updateName=()=>{
-                saveName.disabled=input.disabled || input.value.trim()===(panel.dataset.routerName||'');
-            };
-            input.oninput=()=>{feedback.textContent='';updateName()};
-            updateName();
-            saveName.className='primary';
-            saveName.textContent=t('save');saveName.type='button';
-            saveName.onclick=async()=>{
-                input.disabled=saveName.disabled=true;
-                try{
-                    const name=input.value.trim();
-                    await request({routerName:name});
-                    panel.dataset.routerName=name;
-                    input.value=name;
-                    feedback.textContent=t('notification_saved');
-                }
-                catch(e){feedback.textContent=e.message}
-                finally{input.disabled=!writable;updateName()}
-            };
-            device.append(input);loadStatus.after(device,saveName,feedback);
+            deviceSettings(data, writable);
             for (const channel of Object.keys(fields)) {
                 container.append(channelForm(channel, data[channel], writable, data.interfaces || [], data.interfaceInfo || {}));
             }

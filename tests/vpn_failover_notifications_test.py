@@ -65,6 +65,18 @@ def check_settings(stand, config, settings):
     # The closed card must never receive the account/host fields from the form.
     flags = {"telegram": {"enabled": True}, "smtp": {"enabled": True}}
     assert api(QUERY_STRING="summary") == flags
+    assert api()["utcOffsetMinutes"] == 0
+    unchanged = config.read_bytes()
+    for bad in (-735, 855, 1, 180.5, "180", False, None, {}, []):
+        api({"utcOffsetMinutes":bad}, status=400)
+    api({"utcOffsetMinutes":180}, HTTPS="off", status=403)
+    api({"utcOffsetMinutes":180, "smtp":{}}, status=400)
+    assert config.read_bytes() == unchanged
+    assert api({"routerName":"Дом", "utcOffsetMinutes":180})["utcOffsetMinutes"] == 180
+    assert api({"routerName":"Home"})["utcOffsetMinutes"] == 180
+    assert api({"utcOffsetMinutes":0})["routerName"] == "Home"
+    assert json.loads(config.read_bytes()) == {**json.loads(unchanged), "routerName":"Home", "utcOffsetMinutes":0}
+    print("PASS shared time zone, validation, access controls and preservation of both channels")
     api(QUERY_STRING="summary", REMOTE_USER="", status=403)
     api(QUERY_STRING="summary", HTTP_HOST="outside.invalid", status=403)
     if os.name != "nt":
@@ -253,15 +265,37 @@ printf '%s\n' "$options" >> curl-args.log
         assert (root / "transfers.log").read_text().splitlines() == ["telegram", "smtp", "telegram"]
         assert json.loads(pending.read_bytes())["channels"]["telegram"]["status"] == "sent"
         assert "Переключение на резервный VPN" in telegram["text"]
+        assert "Время: 2027-01-15 08:00:00 UTC\n" in telegram["text"]
+        api({"utcOffsetMinutes":180})
         before_return = (root / "transfers.log").read_text().splitlines()
         run(stand, "enqueue", json.dumps({**json.loads(event), "direction": "return"}))
         run(stand, "drain")
         recovered = json.loads((root / "telegram.json").read_bytes())["text"]
         assert "Возврат на основной VPN" in recovered and "Устройство:" in recovered
+        assert "Время: 2027-01-15 11:00:00 UTC+03:00" in recovered
         headers, body = (root / "email.eml").read_bytes().split(b"\r\n\r\n", 1)
         assert b"VPN recovery" in headers and base64.b64decode(body).decode() == recovered
         after_return = (root / "transfers.log").read_text().splitlines()
         assert after_return == before_return + ["telegram", "smtp"]
+
+        for offset, expected in [(180, "2027-01-01 01:30:45 UTC+03:00"),
+                                 (345, "2027-01-01 04:15:45 UTC+05:45"),
+                                 (-210, "2026-12-31 19:00:45 UTC-03:30"),
+                                 (-720, "2026-12-31 10:30:45 UTC-12:00"),
+                                 (840, "2027-01-01 12:30:45 UTC+14:00")]:
+            api({"utcOffsetMinutes":offset})
+            run(stand, "enqueue", json.dumps({**json.loads(event), "at":1798756245}))
+            run(stand, "drain")
+            text = json.loads((root / "telegram.json").read_bytes())["text"]
+            assert "Время: " + expected in text, text
+            assert base64.b64decode((root / "email.eml").read_bytes().split(b"\r\n\r\n", 1)[1]).decode() == text
+            assert json.loads(pending.read_bytes())["event"]["at"] == 1798756245
+        api({"utcOffsetMinutes":-210})
+        run(stand, "enqueue", json.dumps({**json.loads(event), "at":1798761600}))
+        run(stand, "drain")
+        assert "2026-12-31 20:30:00 UTC-03:30" in json.loads((root / "telegram.json").read_bytes())["text"]
+        after_return = (root / "transfers.log").read_text().splitlines()
+        print("PASS event time in Telegram and SMTP, fractional offsets and year rollover")
 
         config.write_text(json.dumps({"telegram": {**settings["telegram"], "enabled": False}}), encoding="utf-8")
         previous = pending.read_bytes()
@@ -306,6 +340,7 @@ printf '%s\n' "$options" >> curl-args.log
         assert all(not any(x in cmd for x in ["--user","--config","--mail","--upload","password","fixture","@","--insecure"]) for cmd in calls)
         api({"channel":"smtp", "enabled":False, **smtp})
         print("PASS SMTP probe checks saved routes without credentials, messages or state changes")
+        api({"utcOffsetMinutes":180})
         config_before = config.read_bytes()
         for rc, reason in ((6, "network"), (7, "network"), (28, "network"), (60, "network"), (22, "api")):
             (root / "telegram-error").write_text(str(rc))
@@ -315,9 +350,11 @@ printf '%s\n' "$options" >> curl-args.log
         assert (root / "transfers.log").read_text().splitlines()[-1] == "telegram"
         message = json.loads((root / "telegram.json").read_bytes())
         assert message["chat_id"] == "-900" and "Тестовое уведомление" in message["text"]
+        assert "Время: " in message["text"] and "UTC+03:00" in message["text"]
         assert api({"channel": "smtp", "action": "test"}) == {"code": "notification_test_sent"}
         assert (root / "transfers.log").read_text().splitlines()[-2:] == ["telegram", "smtp"]
         assert b"Subject: XKeen Manager test notification" in (root / "email.eml").read_bytes()
+        assert b"UTC+03:00" in base64.b64decode((root / "email.eml").read_bytes().split(b"\r\n\r\n", 1)[1])
         (root / "telegram-rejected").touch()
         assert api({"channel": "telegram", "action": "test"}, status=502) == {"code": "notification_test_failed"}
         assert config.read_bytes() == config_before and pending.read_bytes() == pending_before

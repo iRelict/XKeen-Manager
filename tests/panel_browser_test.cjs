@@ -31,7 +31,7 @@ async function testSaveButtons(page) {
             if(reject)return route.fulfill({status:409,json:{code:'notification_busy'}});
             const {channel,token,password,...body}=route.request().postDataJSON();
             if(channel)Object.assign(settings[channel],body);
-            else settings.routerName=body.routerName;
+            else Object.assign(settings,body);
         }
         await route.fulfill({json:settings});
     };
@@ -51,6 +51,31 @@ async function testSaveButtons(page) {
     assert(await name.isEnabled());
     await device.fill('Home ');
     await assertSaved(name);
+    const zone=box.locator('select[name=utcOffsetMinutes]');
+    assert.equal(await zone.inputValue(),'0');
+    const previewOffset=minutes=>zone.evaluate((el,detail)=>el.dispatchEvent(new CustomEvent('previewoffset',{detail})),minutes);
+    await previewOffset(345);
+    assert.equal(await zone.inputValue(),'345');
+    await previewOffset(900);
+    assert.equal(await zone.inputValue(),'345');
+    await zone.selectOption('180');
+    assert(await name.isEnabled());
+    assert(await tg.locator('.notification-test').isDisabled());
+    assert(await smtp.locator('.notification-test').isDisabled());
+    await zone.selectOption('0');
+    await assertSaved(name);
+    await zone.selectOption('180');
+    await name.click();
+    await box.locator('.device17 select:enabled').waitFor();
+    assert(await name.isEnabled());
+    assert.equal(settings.utcOffsetMinutes,undefined);
+    reject=false;
+    await name.click();
+    await tg.locator('.notification-test:enabled').waitFor();
+    await assertSaved(name);
+    assert.equal(settings.utcOffsetMinutes,180);
+    assert.equal(settings.routerName,'Home');
+    reject=true;
     await chat.fill('54321');
     assert(await save.isEnabled());
     assert(await tg.locator('.notification-test').isDisabled());
@@ -83,7 +108,8 @@ async function testSaveButtons(page) {
     await name.click();
     await box.locator('.device17 input:enabled').waitFor();
     await assertSaved(name);
-    assert.equal(writes,4);
+    assert.equal(writes,6);
+    assert.equal(settings.utcOffsetMinutes,180);
     await page.unroute(url,intercept);
     await page.keyboard.press('Escape');
     await page.evaluate(()=>document.querySelector('#ul-add').click());
@@ -1197,6 +1223,9 @@ async function run(browser) {
         }
         await page.locator('.tile17').nth(1).click();
         await channel.waitFor({state:'attached'});
+        const zone=page.getByLabel(en?'Time zone for Telegram and email':'Часовой пояс для Telegram и почты');
+        assert.equal(await zone.locator('option[value="180"]').textContent(),en?'UTC+03:00 · Moscow':'UTC+03:00 · Москва');
+        assert(await zone.evaluate(el=>el.getBoundingClientRect().right<=innerWidth));
         assert.equal(calls.slice(first).filter(x=>x==='failover-notifications.cgi').length,1);
         if (telegram && !smtp) {
             responses['failover-notifications.cgi'].telegram.enabled=false;

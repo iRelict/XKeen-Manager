@@ -269,10 +269,13 @@ case "${REQUEST_METHOD:-}" in
                 (.username | plain and (contains(":") | not)) and (.password | plain) and
                 (.from | address) and (.to | address);
             select(length == 1) | .[0] |
-            if type=="object" and keys==["routerName"] then
-                .routerName as $name |
-                select($name|type=="string" and length<=80 and all(explode[]; .>=32 and .!=127)) |
-                ($stored[0] // {}) + {routerName:$name}
+            if type=="object" and (has("routerName") or has("utcOffsetMinutes")) then
+                select((keys - ["routerName","utcOffsetMinutes"]) == []) |
+                select((has("routerName") | not) or
+                    (.routerName | type=="string" and length<=80 and all(explode[]; .>=32 and .!=127))) |
+                select((has("utcOffsetMinutes") | not) or
+                    (.utcOffsetMinutes | type=="number" and . >= -720 and . <= 840 and . == floor and . % 15 == 0)) |
+                ($stored[0] // {}) + .
             else
             select(type == "object" and (.channel == "telegram" or .channel == "smtp") and
                 (.enabled | type == "boolean")) as $input |
@@ -314,7 +317,9 @@ jq --arg confirm "$confirm" -cs --argjson writable "$writable" --argjson interfa
     def string: if type == "string" then . else "" end;
     (.[0] // {}) |
     (if $confirm != "" then {httpsConfirm:$confirm} else {} end) +
-    {routerName:(.routerName|string), writable:$writable, interfaces:$interfaces,
+    {routerName:(.routerName|string), utcOffsetMinutes:(.utcOffsetMinutes |
+        if type=="number" and . >= -720 and . <= 840 and . == floor and . % 15 == 0 then . else 0 end),
+     writable:$writable, interfaces:$interfaces,
      interfaceInfo:($info | with_entries(select(.key as $name | $interfaces | index($name) != null))),
      telegram:(.telegram | {enabled:enabled, chat_id:(.chat_id | string),
         hasSecret:(.token | string | length > 0)}),

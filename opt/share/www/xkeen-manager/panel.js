@@ -1756,7 +1756,7 @@ async function snapshot17(){
   vpn.push({name:p.name,title:p.title,comment:p.comment,reconnect:p.reconnect||"off",active:p.active,config});
  }
  const {options,custom,assignments,enabled}=live;
- const notifications={routerName:channels.routerName||'',telegram:{chat_id:channels.telegram?.chat_id||''},smtp:{}};
+ const notifications={routerName:channels.routerName||'',utcOffsetMinutes:channels.utcOffsetMinutes??0,telegram:{chat_id:channels.telegram?.chat_id||''},smtp:{}};
  for(const k of ['host','port','interface','tls','username','from','to'])notifications.smtp[k]=channels.smtp?.[k]??'';
  return {format:'xkm-1.7',traffic:await trafficSnapshot(),killSwitch:{mode:guard.mode},notifications,created:new Date().toISOString(),vpn,profiles:routes.profiles,live:{options,custom,assignments,enabled},lists:lists.lists,failover:fail.config,auto:auto.enabled,autoInterval:auto.managed?auto.interval:undefined,lang,period:period.value};
 }
@@ -1876,6 +1876,7 @@ function restorePreview(data){
     const deviceInput=q('.device17 input',notify);
     deviceInput.value=String(data.notifications.routerName||'').slice(0,80);
     deviceInput.dispatchEvent(new Event('input'));
+    q('.device17 select',notify)?.dispatchEvent(new CustomEvent('previewoffset',{detail:data.notifications.utcOffsetMinutes}));
     for(const [i,keys] of [['chat_id'],['host','port','interface','tls','username','from','to']].entries()){
      const form=all('form',notify)[i],values=data.notifications[i?'smtp':'telegram'];
      for(const k of keys){

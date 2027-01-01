@@ -1,10 +1,10 @@
 # XKeen Manager
 
-[Русский](README.md) · [Setup](#one-command-setup) · [VPN failover](#vpn-failover) · [Event log](#event-log) · [VPN checks](#vpn-status-and-checks) · [Screenshots](#screenshots) · [Release 2.4.2](RELEASE_NOTES.md#xkeen-manager-242) · [Keenetic forum (Russian)](https://forum.keenetic.ru/topic/31891-xkeen-manager-%E2%80%94-%D1%86%D0%B5%D0%BD%D1%82%D1%80-%D1%83%D0%BF%D1%80%D0%B0%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D1%8F-vpn-%D0%B8-%D0%BC%D0%B0%D1%80%D1%88%D1%80%D1%83%D1%82%D0%B8%D0%B7%D0%B0%D1%86%D0%B8%D0%B5%D0%B9-%D0%BD%D0%B0-keenetic-netcraze/) · [Changelog](CHANGELOG.md)
+[Русский](README.md) · [Setup](#one-command-setup) · [VPN failover](#vpn-failover) · [Event log](#event-log) · [VPN checks](#vpn-status-and-checks) · [Screenshots](#screenshots) · [Release 2.4.3](RELEASE_NOTES.md#xkeen-manager-243) · [Keenetic forum (Russian)](https://forum.keenetic.ru/topic/31891-xkeen-manager-%E2%80%94-%D1%86%D0%B5%D0%BD%D1%82%D1%80-%D1%83%D0%BF%D1%80%D0%B0%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D1%8F-vpn-%D0%B8-%D0%BC%D0%B0%D1%80%D1%88%D1%80%D1%83%D1%82%D0%B8%D0%B7%D0%B0%D1%86%D0%B8%D0%B5%D0%B9-%D0%BD%D0%B0-keenetic-netcraze/) · [Changelog](CHANGELOG.md)
 
 **Manage VPN connections and routing on Keenetic and Netcraze routers.** XKeen Manager runs on the router. Open the panel in a browser on your phone or computer to switch servers or route a single site without editing JSON by hand.
 
-> **[XKeen Manager 2.4.2](https://github.com/iRelict/XKeen-Manager/releases/tag/v2.4.2)** · After a successful panel update, a confirmation dialog shows the installed version.
+> **[XKeen Manager 2.4.3](https://github.com/iRelict/XKeen-Manager/releases/tag/v2.4.3)** · Choose a time zone for Telegram and email alerts. Switches, recoveries and test messages now show the date, time and UTC offset you select.
 
 - **Connections.** Paste a `hysteria2://`, `hy2://` or `vless://` link or load Xray JSON. Test another profile while the current VPN stays connected.
 - **[VPN failover](#vpn-failover).** Choose a backup or let Manager find a reachable VPN with the lowest recent latency. If a temporary backup fails, Manager keeps looking.
@@ -21,18 +21,14 @@ The panel supports English and Russian. Your browser remembers your choice. [Hys
 
 **Before you install.** Install Entware and XKeen with the Xray core. A fresh XKeen installation with both stock configuration templates also works. [Back up the router and XKeen](INSTALL.md#перед-запуском) and check the available space on `/opt`.
 
-**Update through the panel.** Open the panel over HTTPS, choose **Panel settings → Check for updates** and confirm the upgrade to 2.4.2. Keep the tab open. When the page reloads, you’ll see “XKeen Manager was successfully updated to version 2.4.2.” Click **OK** to dismiss the message. It won’t appear again on subsequent reloads.
+**Update through the panel.** Open the panel over HTTPS, choose **Panel settings → Check for updates** and confirm the upgrade to 2.4.3. Keep the tab open. When the page reloads, you’ll see “XKeen Manager was successfully updated to version 2.4.3.” Click **OK** to dismiss the message. It won’t appear again on subsequent reloads.
 
-**Install or upgrade over SSH.** Paste the entire command into an interactive Entware SSH session as `root`. The command verifies the setup script’s SHA-256 digest. The script then verifies the 2.4.2 archive.
-
-```sh
-sh -c 'set -eu;umask 077;export PATH=/opt/bin:/opt/sbin:$PATH;f=$(mktemp /opt/tmp/xkm.XXXXXX);trap "rm -f \"$f\"" EXIT;u=https://github.com/iRelict/XKeen-Manager/releases/download/v2.4.2/xkeen-manager-v2.4.2-setup.sh;if command -v curl >/dev/null;then curl -q -fSL --max-time 120 --proto =https --proto-redir =https -o "$f" "$u";else wget -O "$f" "$u";fi;echo "5e34acbdb6acb20b848f43e70378925b737f9163daadd7f35967aef61a42db4f  $f"|sha256sum -c - && sh "$f"'
-```
+**Install or upgrade over SSH.** [Download the 2.4.3 command](https://github.com/iRelict/XKeen-Manager/releases/download/v2.4.3/xkeen-manager-v2.4.3-command.txt), open the file and paste the entire line into an interactive Entware SSH session as `root`. The command verifies the setup script’s SHA-256 digest. The script then verifies the 2.4.3 archive.
 
 - **First install.** Enter the router's LAN IPv4 address, choose an available HTTPS port (default `8443`) and set a password for the panel's `admin` account. Open the URL printed by the wizard. [Verify the certificate fingerprint](HTTPS.md) before signing in.
 - **First connection.** If the wizard prints a first-run link, open it, select a saved profile or paste a `vless://`, `hysteria2://` or `hy2://` link or load a single VLESS or Hysteria 2 outbound in Xray JSON. Choose a routing mode and run the connection test to start XKeen.
-- **Upgrade over SSH.** Type **1** in the wizard and press Enter. Pressing Enter alone exits. Reload the page and check for version 2.4.2 in the footer. Verify your active VPN and routes. The wizard preserves HTTPS credentials and custom cron intervals.
-- **Manual download.** Verify the release archive with `sha256sum -c xkeen-manager-v2.4.2.tar.gz.sha256` and extract it to an empty directory. Run `sh install.sh auto` there for the same wizard. See [manual setup](#install-update-and-remove) for existing web servers.
+- **Upgrade over SSH.** Type **1** in the wizard and press Enter. Pressing Enter alone exits. Reload the page and check for version 2.4.3 in the footer. Verify your active VPN and routes. The wizard preserves HTTPS credentials and custom cron intervals.
+- **Manual download.** Verify the release archive with `sha256sum -c xkeen-manager-v2.4.3.tar.gz.sha256` and extract it to an empty directory. Run `sh install.sh auto` there for the same wizard. See [manual setup](#install-update-and-remove) for existing web servers.
 
 **Panel updates.** During packaging and installation, Manager adds the first 16 characters of each file’s SHA-256 hash to the script and stylesheet URLs for the panel and the first-run wizard. A normal page reload picks up changed files even when the version number stays the same.
 
@@ -130,7 +126,7 @@ Removal keeps the live Xray configuration and DAT files in place. It keeps `99_x
 
 ## VPN failover notifications
 
-Open **VPN profiles → Notifications** over HTTPS. Give each router a distinct device name. Save Telegram and SMTP settings separately. The save button turns gray when there are no pending changes. Use **Send test message** to verify each saved channel. Automatic switches between backups also trigger notifications. The SMTP interface is specific to the device. Leave it on automatic routing unless you need a particular connection.
+Open **VPN profiles → Notifications** over HTTPS. Give each router a distinct device name. Save the shared time zone, then configure Telegram and SMTP separately. The save button turns gray when there are no pending changes. Use **Send test message** to verify each saved channel. Automatic switches between backups also trigger notifications. The SMTP interface is specific to the device. Leave it on automatic routing unless you need a particular connection.
 
 To send Telegram messages through the active VLESS or Hysteria 2 profile, run `touch /opt/etc/xkeen-manager/telegram-via-vpn.enabled` via SSH. This mode requires a single `vless-reality` outbound without proxy chaining and a free loopback port 18082. If the VPN is unavailable, delivery fails without falling back to a direct connection. Remove the flag to restore ordinary routing.
 
@@ -201,7 +197,9 @@ Install a database from the catalog, [a local file](docs/screenshots/en/sources-
 <details>
 <summary><strong>Panel settings · migration, Telegram and email</strong></summary>
 
-The device name identifies the router in the panel and in notifications.
+Open **VPN profiles → Notifications**, enter a device name, choose a time zone and click **Save**. Both Telegram and email use the same fixed UTC offset. Send a test message to check the time without switching VPNs.
+
+For example, a switch at 22:30 UTC on December 31 appears as 01:30 on January 1 with **UTC+03:00 · Moscow** selected. Retries keep the original event time. The default is UTC. If your region observes daylight saving time, adjust the offset manually when clocks change.
 
 <img src="docs/screenshots/en/panel-settings.png" width="420" alt="Device name, version and settings transfer">
 

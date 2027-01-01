@@ -1,5 +1,23 @@
 # XKeen Manager — заметки к выпускам
 
+## XKeen Manager 2.4.3
+
+[Скачать 2.4.3](https://github.com/iRelict/XKeen-Manager/releases/tag/v2.4.3) · [Установка и обновление](INSTALL.md#обновление-существующей-установки) · [English guide](README.en.md#one-command-setup)
+
+Теперь Telegram и почта показывают время переключения VPN в выбранном часовом поясе. Например, в Москве событие 31 декабря в 22:30:45 UTC попадает уже на следующий год. В уведомлении будет `2027-01-01 01:30:45 UTC+03:00`. При повторной отправке время события сохраняется.
+
+### Как настроить время уведомлений
+
+1. Откройте панель по HTTPS. В «Настройках панели» нажмите **«Проверить обновления»**, подтвердите установку **2.4.3** и дождитесь окна с номером версии.
+2. Откройте **«VPN-профили» → «Уведомления»**. Выберите часовой пояс, например **UTC+03:00 · Москва**, и нажмите **«Сохранить»**.
+3. Отправьте тестовое сообщение через настроенный канал. В сообщении будут имя устройства, дата и время с точностью до секунды.
+
+<img src="docs/screenshots/ru/notifications-telegram.png" width="420" alt="Выбор UTC+03:00 для Telegram и почты">
+
+Смещение общее для двух каналов и сохраняется при обновлении. Без настройки используется UTC. Для регионов с сезонным переводом часов меняйте смещение вручную. Настройка влияет только на текст сообщений. Время роутера, расписание проверок и журнал событий остаются прежними.
+
+**English.** In **VPN profiles → Notifications**, select the shared UTC offset for Telegram and email, save it and send a test message. The offset defaults to UTC and does not change automatically for daylight saving time. Retries keep the event timestamp.
+
 ## XKeen Manager 2.4.2
 
 [Скачать 2.4.2](https://github.com/iRelict/XKeen-Manager/releases/tag/v2.4.2) · [Инструкция](INSTALL.md#обновление-существующей-установки) · [English guide](README.en.md#one-command-setup)

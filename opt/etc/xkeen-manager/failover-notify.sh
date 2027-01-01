@@ -62,18 +62,35 @@ title() {
     jq -r --arg id "$1" '(.profiles[$id].title // $id) | tostring | .[:128]' "$DIR/meta.json" 2>/dev/null ||
         printf '%s\n' "$1"
 }
+notification_time() {
+    # Shift the event instant only for display. Router TZ and tzdata are not required.
+    offset=$(printf '%s' "$config" | jq -r '.utcOffsetMinutes |
+        if type == "number" and . >= -720 and . <= 840 and . == floor and . % 15 == 0
+        then floor else 0 end') || return 1
+    case "$1" in ''|*[!0-9]*) return 1 ;; esac
+    stamp=$(date -u -d "@$(($1 + offset * 60))" '+%Y-%m-%d %H:%M:%S' 2>/dev/null) || return 1
+    if [ "$offset" -eq 0 ]; then
+        printf '%s UTC' "$stamp"
+    else
+        sign=+
+        if [ "$offset" -lt 0 ]; then sign=-; offset=$((-offset)); fi
+        printf '%s UTC%s%02d:%02d' "$stamp" "$sign" "$((offset / 60))" "$((offset % 60))"
+    fi
+}
+
 device_name=$(printf '%s' "$config" | jq -r '.routerName // empty' 2>/dev/null)
 [ -n "$device_name" ] || device_name=$(hostname)
 subject='XKeen Manager VPN failover'
 if [ "$1" = test ]; then
     subject='XKeen Manager test notification'
-    printf 'XKeen Manager · Тестовое уведомление\nУстройство: %s\n' "$device_name" > "$work/message" || exit 1
+    time=$(notification_time "$(date +%s)") || exit 1
+    printf 'XKeen Manager · Тестовое уведомление\nУстройство: %s\nВремя: %s\n' "$device_name" "$time" > "$work/message" || exit 1
 else
     event=$(printf '%s' "$pending" | jq -c '.event') || exit 1
     primary=$(printf '%s' "$event" | jq -r '.primary')
     reserve=$(printf '%s' "$event" | jq -r '.reserve')
     timestamp=$(printf '%s' "$event" | jq -r '.at')
-    time=$(date -u -d "@$timestamp" '+%Y-%m-%d %H:%M:%S UTC' 2>/dev/null) || time=$timestamp
+    time=$(notification_time "$timestamp") || time=$timestamp
     heading='Переключение на резервный VPN'
     if printf '%s' "$event" | jq -e '.direction == "return"' >/dev/null; then
         heading='Возврат на основной VPN'
